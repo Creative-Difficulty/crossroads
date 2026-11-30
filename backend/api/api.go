@@ -178,6 +178,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Use(auth.RequireRole(db.UserRoleSuperadmin))
 		r.Get("/audit-log", a.superadminAuditLog)
 		r.Get("/reviewer-pay", a.adminReviewerPay)
+		r.Get("/reviewer-pay/reviewers/{userID}/compensation", a.adminReviewerCompensation)
 		r.Post("/reviewer-pay/tickets", a.adminPayTickets)
 		r.Patch("/reviewer-pay/settings", a.adminReviewPaySettings)
 		r.Patch("/reviewer-pay/reviewers/{userID}", a.adminUpdateReviewerPay)

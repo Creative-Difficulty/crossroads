@@ -358,6 +358,30 @@ func TestPayingTicketsAutomatically(t *testing.T) {
 	}
 }
 
+// A superadmin can see a reviewer's Compensation tab as they see it.
+func TestSeeingAReviewersCompensation(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newStageReviewer(t, "UREV", true, false, false)
+	other := e.newStageReviewer(t, "UOTHER", true, false, false)
+	super := e.newSuperadmin(t)
+	e.trialReviews(t, reviewer, "US")
+	url := "/api/superadmin/reviewer-pay/reviewers/" + itoa(reviewer.ID) + "/compensation"
+	var theirs, seen compensation
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/compensation", nil, &theirs)
+	e.mustCall(t, super, http.StatusOK, "GET", url, nil, &seen)
+	if seen.State != theirs.State || seen.State != "trial_check" || len(seen.Days) != len(theirs.Days) || seen.Trial != theirs.Trial {
+		t.Errorf("theirs %+v, seen %+v", theirs, seen)
+	}
+	for _, who := range []*db.User{reviewer, other, e.newAdmin(t)} {
+		if status := e.call(t, who, "GET", url, nil, nil); status != http.StatusForbidden {
+			t.Errorf("%s seeing someone's compensation: %d, want 403", who.Role, status)
+		}
+	}
+	if status := e.call(t, super, "GET", "/api/superadmin/reviewer-pay/reviewers/999999/compensation", nil, nil); status != http.StatusNotFound {
+		t.Errorf("someone who doesn't exist: %d, want 404", status)
+	}
+}
+
 func TestReviewerPayIsForSuperadmins(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t)

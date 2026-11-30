@@ -388,7 +388,33 @@ func (a *API) payRates(ctx context.Context) (ratesJSON, error) {
 // along they are; until an admin passes the trial ("trial_check") nothing's
 // paid; then ("open") everything.
 func (a *API) compensation(w http.ResponseWriter, r *http.Request) {
-	viewer := auth.User(r.Context())
+	a.writeCompensation(w, r, auth.User(r.Context()))
+}
+
+// adminReviewerCompensation is GET
+// /superadmin/reviewer-pay/reviewers/{userID}/compensation: exactly what
+// that reviewer's Compensation tab shows them, for a superadmin to see it
+// from their side. Read only.
+func (a *API) adminReviewerCompensation(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r, "userID")
+	if !ok {
+		return
+	}
+	user, err := a.Queries.GetUser(r.Context(), id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.Error(w, http.StatusNotFound, "That person doesn't exist.")
+		return
+	}
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	a.writeCompensation(w, r, &user)
+}
+
+// writeCompensation answers with viewer's pay, as their Compensation tab
+// shows it.
+func (a *API) writeCompensation(w http.ResponseWriter, r *http.Request, viewer *db.User) {
 	accs, err := accounts(r.Context(), a.Queries, &viewer.ID)
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -434,6 +460,7 @@ func (a *API) compensation(w http.ResponseWriter, r *http.Request) {
 		Cents   int64 `json:"cents"`
 	}
 	out := struct {
+		Name          string        `json:"name"` // whose pay it is
 		State         string        `json:"state"`
 		Trial         trialJSON     `json:"trial"`
 		Method        string        `json:"method"`      // how they'll be paid
@@ -450,7 +477,7 @@ func (a *API) compensation(w http.ResponseWriter, r *http.Request) {
 		Invoices      []invoiceJSON `json:"invoices"`
 		// Tickets are paid automatically after each day ends, so say when.
 		AutoPayTickets bool `json:"auto_pay_tickets"`
-	}{AutoPayTickets: settings.AutoPayReviewTickets, State: state, Trial: trialOf(acc), Method: acc.Method(), Asked: acc.Profile.Method, USDEnabled: acc.Profile.UsdEnabled,
+	}{Name: viewer.Name, AutoPayTickets: settings.AutoPayReviewTickets, State: state, Trial: trialOf(acc), Method: acc.Method(), Asked: acc.Profile.Method, USDEnabled: acc.Profile.UsdEnabled,
 		Rates: rates, Days: []payDayJSON{}, PaidTickets: paid.Tickets, PaidCents: paid.Cents, Invoices: invoices}
 	if state != "locked" {
 		out.Days = payDays(acc)
