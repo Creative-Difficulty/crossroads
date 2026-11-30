@@ -68,8 +68,9 @@
 			position: Number(f.position) || 0,
 			batch_size: f.kind === 'ticket' ? num(f.batch_size) : null,
 			batch_step: f.kind === 'ticket' ? num(f.batch_step) : null,
-			// Grants are always in the Emporium, priced from their rate.
-			emporium: f.kind === 'grant' || (!onePerPerson(f.kind) && f.emporium),
+			// The box alone says whether it's in the Emporium; rail passes and
+			// price locks are always in the shop.
+			emporium: !onePerPerson(f.kind) && f.emporium,
 			grant_cents: f.kind === 'grant' ? Math.round(Number(f.grant_dollars) * 100) : null,
 			grant_cents_per_hour: f.kind === 'grant' ? Math.round(Number(f.grant_rate) * 100) : null,
 			// Rail passes and price locks are for everyone.
@@ -219,10 +220,11 @@
 			</fieldset>
 		{/if}
 		<label class="check"><input type="checkbox" bind:checked={form.active} /> In the shop (active)</label>
+		{#if !onePerPerson(form.kind)}
+			<label class="check"><input type="checkbox" bind:checked={form.emporium} /> Emporium: only sold in the Smugglers' Emporium, not the shop</label>
+		{/if}
 		{#if form.kind === 'grant'}
-			<p class="small muted">Grants are only sold in the Smugglers' Emporium. People choose how many pieces; at {session.me.stamps_per_hour} tickets an hour a piece costs {Math.ceil((Number(form.grant_dollars) * session.me.stamps_per_hour) / Number(form.grant_rate)) || '–'} tickets.</p>
-		{:else if !onePerPerson(form.kind)}
-			<label class="check"><input type="checkbox" bind:checked={form.emporium} /> In the Smugglers' Emporium instead of the shop</label>
+			<p class="small muted">People choose how many pieces; at {session.me.stamps_per_hour} tickets an hour a piece costs {Math.ceil((Number(form.grant_dollars) * session.me.stamps_per_hour) / Number(form.grant_rate)) || '–'} tickets. Grants aren't in the launch sale.</p>
 		{/if}
 		<div class="row">
 			<button class="btn primary">{editing ? 'Save' : 'Create item'}</button>

@@ -325,6 +325,8 @@ func reviewStageLabel(stage db.SubmissionStatus) string {
 		return "Fraud check"
 	case db.SubmissionStatusAwaitingHq:
 		return "HQ sign-off"
+	case db.SubmissionStatusRejectCheck:
+		return "Hard reject check"
 	}
 	return string(stage)
 }

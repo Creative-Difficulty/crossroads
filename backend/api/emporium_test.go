@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/scherepi/crossroads-backend/db"
 )
@@ -41,11 +42,11 @@ func TestSmugglersEmporium(t *testing.T) {
 	reviewer := e.newReviewer(t)
 	maker := e.verifiedUser(t, admin, "UMAKER", 500)
 
-	// A grant defaults to $5 pieces at $6.50 an hour, in the Emporium. At 10
-	// stamps an hour, a piece is 7.7 stamps, rounded up.
+	// A grant defaults to $5 pieces at $6.50 an hour. At 10 stamps an hour,
+	// a piece is 7.7 stamps, rounded up.
 	var grant grantItem
 	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/shop-items",
-		map[string]any{"kind": "grant", "name": "Project grant", "price": 1, "stock": 100}, &grant)
+		map[string]any{"kind": "grant", "name": "Project grant", "price": 1, "stock": 100, "emporium": true}, &grant)
 	if !grant.Emporium || grant.GrantCents == nil || *grant.GrantCents != 500 || *grant.GrantCentsPerHour != 650 || grant.Price != 8 {
 		t.Fatalf("grant: %+v", grant)
 	}
@@ -53,7 +54,6 @@ func TestSmugglersEmporium(t *testing.T) {
 	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/shop-items",
 		map[string]any{"kind": "physical", "name": "Contraband crate", "price": 50, "emporium": true}, &crate)
 	for _, body := range []map[string]any{
-		{"kind": "grant", "name": "Out in the open", "price": 1, "emporium": false},
 		{"kind": "grant", "name": "Capped", "price": 1, "max_per_user": 3},
 		{"kind": "ticket", "name": "Smuggled ticket", "price": 10, "emporium": true},
 		{"kind": "physical", "name": "Fake grant", "price": 10, "grant_cents": 500, "grant_cents_per_hour": 650},
@@ -160,5 +160,54 @@ func TestSmugglersEmporium(t *testing.T) {
 	}
 	if status := e.call(t, reviewer, "PATCH", "/api/admin/users/"+itoa(maker.ID), map[string]any{"emporium_access": true}, nil); status != http.StatusForbidden {
 		t.Errorf("a reviewer let someone in: %d", status)
+	}
+}
+
+// A grant can be in the shop instead: emporium alone says where an item is.
+// There, anyone can buy it, and the launch sale doesn't touch its price.
+func TestGrantInTheShop(t *testing.T) {
+	e := newEnv(t)
+	e.api.SaleEnd = time.Now().Add(time.Hour)
+	admin := e.newAdmin(t)
+	maker := e.verifiedUser(t, admin, "UMAKER", 500)
+
+	var grant grantItem
+	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/shop-items",
+		map[string]any{"kind": "grant", "name": "Open grant", "price": 1}, &grant)
+	if grant.Emporium {
+		t.Fatalf("a new grant went to the Emporium without asking: %+v", grant)
+	}
+
+	var shop []struct {
+		grantItem
+		Sale *struct{} `json:"sale"`
+	}
+	e.mustCall(t, maker, http.StatusOK, "GET", "/api/shop/items", nil, &shop)
+	found := false
+	for _, item := range shop {
+		if item.ID == grant.ID {
+			found = true
+			if item.Price != 8 || item.Sale != nil {
+				t.Errorf("grant in the shop: price %d, sale %v; want 8 and no sale", item.Price, item.Sale)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the shop doesn't list the grant")
+	}
+
+	// $50: 10 pieces at 7.7 stamps, rounded up, with no sale off it.
+	var o grantOrder
+	if status := e.call(t, maker, "POST", "/api/shop/items/"+itoa(grant.ID)+"/orders", map[string]any{"quantity": 10}, &o); status != http.StatusCreated {
+		t.Fatalf("buying a grant in the shop: %d %q", status, o.Error)
+	}
+	if o.Price != 77 || o.GrantCents == nil || *o.GrantCents != 5000 {
+		t.Errorf("grant order: %+v", o)
+	}
+
+	// Moving it to the Emporium takes it out of the shop.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(grant.ID), map[string]any{"emporium": true}, nil)
+	if status := e.call(t, maker, "POST", "/api/shop/items/"+itoa(grant.ID)+"/orders", map[string]any{"quantity": 1}, nil); status != http.StatusNotFound {
+		t.Errorf("bought an Emporium grant from outside it: %d", status)
 	}
 }

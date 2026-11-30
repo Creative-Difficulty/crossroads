@@ -9,7 +9,8 @@
 	import { api, get, peek } from '#lib/api.js';
 	import { session, isAdmin } from '#lib/session.svelte.js';
 	import { hours, date } from '#lib/format.js';
-	import { STAGES, canDecideStage, canHardReject, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
+	import HardRejectActions from '#lib/review/HardRejectActions.svelte';
+	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
 	import RejectionControls from '#lib/review/RejectionControls.svelte';
 	import FixLinks from '#lib/review/FixLinks.svelte';
 	import UnifiedHistory from '#lib/review/UnifiedHistory.svelte';
@@ -797,7 +798,7 @@
 								<div class="row actions">
 									<label class="check"><input type="radio" bind:group={action} value="approve" /> {approveWord}</label>
 									<label class="check" title="They can change the project and ship it again."><input type="radio" bind:group={action} value="reject" /> Soft reject</label>
-									{#if canHardReject(session.me)}<label class="check" title="For fraud: the project can't be shipped again unless HQ or an admin allows it."><input type="radio" bind:group={action} value="hard_reject" /> Hard reject</label>{/if}
+									{#if canHardReject(session.me)}<label class="check" title={canManageRejections(session.me) ? "For fraud: the project can't be shipped again unless HQ or an admin allows it." : "For fraud: HQ or an admin checks it first. Once they agree, the project can't be shipped again; its owner isn't told until then."}><input type="radio" bind:group={action} value="hard_reject" /> Hard reject</label>{/if}
 									{#if stage !== 'review'}<label class="check" title="Back to {approvedBy}, who approved it, with a note saying what to change."><input type="radio" bind:group={action} value="send_back" /> Send back to {approvedBy}</label>{/if}
 								</div>
 								{#if action === 'reject'}
@@ -878,6 +879,12 @@
 				{:else if stage}
 					<h2>{STAGES[stage].label}</h2>
 					<p class="callout info small">{d.cant_decide_reason}</p>
+				{:else if sub.status === 'reject_check'}
+					<h2>Hard reject check</h2>
+					<p class="callout warn small">Hard-rejected, waiting for HQ or an admin to check it. Nothing has happened to the project yet, and its owner hasn't been told.</p>
+					{#if canManageRejections(session.me) && d.user.id !== session.me.id}
+						<HardRejectActions submissionId={sub.id} projectName={d.project.name} ownerName={d.user.name} held onchange={load} />
+					{/if}
 				{:else if !result}
 					<p class="callout info small">This ship has been decided: {STATUS_LABELS[sub.status] ?? sub.status}{sub.approved_seconds != null ? `, ${hours(sub.approved_seconds)}` : ''}.</p>
 				{/if}

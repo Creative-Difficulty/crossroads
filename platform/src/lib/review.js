@@ -26,8 +26,10 @@ export const STAGES = {
 export const canDecideStage = (me, stage) => !!me?.[STAGES[stage]?.perm];
 
 // A hard reject (for fraud) stops the project being shipped again: any
-// reviewer can do it, at any stage they can decide. HQ and admins see every
-// rejection, can let a project be shipped again, and can undo a rejection.
+// reviewer can do it, at any stage they can decide. One from someone without
+// HQ powers waits for HQ or an admin to check it (backend/api/hardrejects.go)
+// before it takes effect. HQ and admins see every rejection, can let a
+// project be shipped again, and can undo a rejection.
 export const canHardReject = (me) => !!(me?.can_review || me?.can_fraud_review || me?.can_hq_review);
 export const canManageRejections = (me) => !!me?.can_hq_review;
 // Pre-reviews (backend/api/prereview.go): the fraud check, HQ and admins,
@@ -53,10 +55,11 @@ export const STATUS_LABELS = {
 	fraud_check: 'Fraud check',
 	awaiting_hq: 'Waiting for HQ',
 	approved: 'Approved',
-	rejected: 'Rejected'
+	rejected: 'Rejected',
+	reject_check: 'Hard reject, being checked'
 };
 export const statusTone = (status) =>
-	({ pending: 'info', fraud_check: 'warn', awaiting_hq: 'info', approved: 'good', rejected: 'warn' })[status] ?? '';
+	({ pending: 'info', fraud_check: 'warn', awaiting_hq: 'info', approved: 'good', rejected: 'warn', reject_check: 'warn' })[status] ?? '';
 
 // What each timeline event says, for the timeline on the review page.
 export const EVENT_LABELS = {

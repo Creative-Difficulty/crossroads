@@ -136,14 +136,18 @@ var skStatuses = map[string][]db.SubmissionStatus{
 	"pending":    {db.SubmissionStatusPending},
 	"pending_hq": {db.SubmissionStatusFraudCheck, db.SubmissionStatusAwaitingHq},
 	"approved":   {db.SubmissionStatusApproved},
-	"rejected":   {db.SubmissionStatusRejected},
+	"rejected":   {db.SubmissionStatusRejected, db.SubmissionStatusRejectCheck},
 	"all":        db.AllSubmissionStatusValues(),
 }
 
+// A hard reject waiting for its check is rejected, as far as reviewers go:
+// there's nothing left to decide.
 func skStatus(s db.SubmissionStatus) string {
 	switch s {
 	case db.SubmissionStatusFraudCheck, db.SubmissionStatusAwaitingHq:
 		return "pending_hq"
+	case db.SubmissionStatusRejectCheck:
+		return "rejected"
 	}
 	return string(s)
 }
@@ -275,6 +279,8 @@ func (a *API) skProjects(r *http.Request, projects []db.Project, owners []db.Use
 					sp.Tags = append(sp.Tags, skTag{"Fraud check", "#ef4444"})
 				case db.SubmissionStatusAwaitingHq:
 					sp.Tags = append(sp.Tags, skTag{"Awaiting HQ", "#8b5cf6"})
+				case db.SubmissionStatusRejectCheck:
+					sp.Tags = append(sp.Tags, skTag{"Hard reject check", "#ef4444"})
 				}
 				sp.Metadata["crossroadsStatus"] = string(s.Status)
 				sp.Metadata["fraudReasons"] = s.FraudReasons

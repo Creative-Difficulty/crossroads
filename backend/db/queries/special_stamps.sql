@@ -117,5 +117,5 @@ select exists (
 
 -- name: PendingSubmissionForProject :one
 -- The project's ship in review, at any stage.
-select * from submissions where project_id = $1 and status in ('pending', 'fraud_check', 'awaiting_hq')
+select * from submissions where project_id = $1 and status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check')
 for update;

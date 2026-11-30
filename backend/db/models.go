@@ -485,11 +485,12 @@ func AllStampEntryKindValues() []StampEntryKind {
 type SubmissionStatus string
 
 const (
-	SubmissionStatusPending    SubmissionStatus = "pending"
-	SubmissionStatusFraudCheck SubmissionStatus = "fraud_check"
-	SubmissionStatusAwaitingHq SubmissionStatus = "awaiting_hq"
-	SubmissionStatusApproved   SubmissionStatus = "approved"
-	SubmissionStatusRejected   SubmissionStatus = "rejected"
+	SubmissionStatusPending     SubmissionStatus = "pending"
+	SubmissionStatusFraudCheck  SubmissionStatus = "fraud_check"
+	SubmissionStatusAwaitingHq  SubmissionStatus = "awaiting_hq"
+	SubmissionStatusApproved    SubmissionStatus = "approved"
+	SubmissionStatusRejected    SubmissionStatus = "rejected"
+	SubmissionStatusRejectCheck SubmissionStatus = "reject_check"
 )
 
 func (e *SubmissionStatus) Scan(src interface{}) error {
@@ -533,7 +534,8 @@ func (e SubmissionStatus) Valid() bool {
 		SubmissionStatusFraudCheck,
 		SubmissionStatusAwaitingHq,
 		SubmissionStatusApproved,
-		SubmissionStatusRejected:
+		SubmissionStatusRejected,
+		SubmissionStatusRejectCheck:
 		return true
 	}
 	return false
@@ -546,6 +548,7 @@ func AllSubmissionStatusValues() []SubmissionStatus {
 		SubmissionStatusAwaitingHq,
 		SubmissionStatusApproved,
 		SubmissionStatusRejected,
+		SubmissionStatusRejectCheck,
 	}
 }
 
@@ -675,6 +678,17 @@ type FeedbackTemplate struct {
 	UpdatedAt time.Time
 }
 
+type HardRejectCheck struct {
+	ShipEventID  int64
+	SubmissionID int64
+	Verdict      *string
+	CheckedBy    *int64
+	CheckedAt    *time.Time
+	Note         *string
+	Held         bool
+	CreatedAt    time.Time
+}
+
 type Milestone struct {
 	ID              int64
 	Name            string
@@ -752,22 +766,55 @@ type ProjectHackatimeProject struct {
 	ProjectID        int64
 }
 
+type ReviewCrunchPeriod struct {
+	ID               int64
+	Name             string
+	StartsAt         time.Time
+	EndsAt           time.Time
+	TicketsPerReview int32
+	CentsPerReview   int32
+	CreatedBy        *int64
+	CreatedAt        time.Time
+}
+
+type ReviewInvoice struct {
+	ID         int64
+	ReviewerID int64
+	Cents      int32
+	Reviews    int32
+	FirstDay   time.Time
+	LastDay    time.Time
+	CreatedAt  time.Time
+	CanceledAt *time.Time
+	CanceledBy *int64
+	PaymentID  *int64
+}
+
+type ReviewInvoiceEvent struct {
+	InvoiceID   int64
+	ShipEventID int64
+	Cents       int32
+	SoftReject  bool
+}
+
 type ReviewPayment struct {
 	ID         int64
 	ReviewerID int64
-	PaidBy     int64
+	PaidBy     *int64
 	Currency   string
 	Reviews    int32
-	Rate       int32
+	Rate       *int32
 	Amount     int32
 	LedgerID   *int64
 	Note       string
 	CreatedAt  time.Time
+	Trial      bool
 }
 
 type ReviewPaymentEvent struct {
 	ShipEventID int64
 	PaymentID   int64
+	Amount      *int32
 }
 
 type ReviewSetting struct {
@@ -777,12 +824,23 @@ type ReviewSetting struct {
 	LongDaySeconds         int32
 	UpdatedAt              time.Time
 	PrereviewsForReviewers bool
+	AutoPayReviewTickets   bool
+	AutoPayReviewTicketsBy *int64
 }
 
 type ReviewSkip struct {
 	UserID       int64
 	SubmissionID int64
 	SkippedAt    time.Time
+}
+
+type ReviewerPayProfile struct {
+	UserID        int64
+	Method        string
+	UsdEnabled    bool
+	TrialPassedAt *time.Time
+	TrialPassedBy *int64
+	UpdatedAt     time.Time
 }
 
 type RoleInvite struct {

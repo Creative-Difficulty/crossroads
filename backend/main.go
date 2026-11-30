@@ -230,6 +230,9 @@ func main() {
 
 	// Participants riding the landing page's trains (api/riders.go).
 	go apiRoutes.RunRiders(ctx, 10*time.Minute)
+	// Reviewer pay in tickets, when a superadmin has switched it to
+	// automatic (api/compensation.go).
+	go apiRoutes.RunReviewTicketPayouts(ctx, 10*time.Minute)
 
 	// Each project's Hackatime time per day, for the admin activity page.
 	poller := &activity.Poller{Pool: pool, Queries: db.New(pool), Hackatime: apiRoutes.Hackatime, Start: hoursStart}

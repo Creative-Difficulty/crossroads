@@ -8,7 +8,8 @@ import (
 
 // Until API.SaleEnd, everything in the shop is salePercent off, except
 // tickets and price locks: the ticket's price is what qualifying costs, so
-// it stays put, and so does the lock on it.
+// it stays put, and so does the lock on it. Grants aren't either, in the
+// shop or not: their price is their rate per approved hour.
 const salePercent = 10
 
 type saleJSON struct {
@@ -20,7 +21,8 @@ type saleJSON struct {
 // onSale says whether item is discounted at now.
 func (a *API) onSale(item db.ShopItem, now time.Time) bool {
 	// The Emporium isn't part of the launch sale.
-	return now.Before(a.SaleEnd) && !item.Emporium && item.Kind != db.ShopItemKindTicket && item.Kind != db.ShopItemKindPriceLock
+	return now.Before(a.SaleEnd) && !item.Emporium && item.Kind != db.ShopItemKindTicket && item.Kind != db.ShopItemKindPriceLock &&
+		item.Kind != db.ShopItemKindGrant
 }
 
 // salePrice is price with the sale's discount, rounded down so it's never

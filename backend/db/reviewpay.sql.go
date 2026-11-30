@@ -7,23 +7,155 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
+const addReviewInvoiceEvents = `-- name: AddReviewInvoiceEvents :execrows
+insert into review_invoice_events (invoice_id, ship_event_id, cents, soft_reject)
+select $1::bigint, unnest($2::bigint[]), unnest($3::int[]), unnest($4::boolean[])
+`
+
+type AddReviewInvoiceEventsParams struct {
+	InvoiceID int64
+	EventIds  []int64
+	Cents     []int32
+	Soft      []bool
+}
+
+func (q *Queries) AddReviewInvoiceEvents(ctx context.Context, arg AddReviewInvoiceEventsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addReviewInvoiceEvents,
+		arg.InvoiceID,
+		arg.EventIds,
+		arg.Cents,
+		arg.Soft,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cancelReviewInvoice = `-- name: CancelReviewInvoice :one
+update review_invoices set canceled_at = now(), canceled_by = $2
+where id = $1 and canceled_at is null and payment_id is null
+returning id, reviewer_id, cents, reviews, first_day, last_day, created_at, canceled_at, canceled_by, payment_id
+`
+
+type CancelReviewInvoiceParams struct {
+	ID         int64
+	CanceledBy *int64
+}
+
+func (q *Queries) CancelReviewInvoice(ctx context.Context, arg CancelReviewInvoiceParams) (ReviewInvoice, error) {
+	row := q.db.QueryRow(ctx, cancelReviewInvoice, arg.ID, arg.CanceledBy)
+	var i ReviewInvoice
+	err := row.Scan(
+		&i.ID,
+		&i.ReviewerID,
+		&i.Cents,
+		&i.Reviews,
+		&i.FirstDay,
+		&i.LastDay,
+		&i.CreatedAt,
+		&i.CanceledAt,
+		&i.CanceledBy,
+		&i.PaymentID,
+	)
+	return i, err
+}
+
+const createCrunchPeriod = `-- name: CreateCrunchPeriod :one
+insert into review_crunch_periods (name, starts_at, ends_at, tickets_per_review, cents_per_review, created_by)
+values ($1, $2, $3, $4, $5, $6)
+returning id, name, starts_at, ends_at, tickets_per_review, cents_per_review, created_by, created_at
+`
+
+type CreateCrunchPeriodParams struct {
+	Name             string
+	StartsAt         time.Time
+	EndsAt           time.Time
+	TicketsPerReview int32
+	CentsPerReview   int32
+	CreatedBy        *int64
+}
+
+func (q *Queries) CreateCrunchPeriod(ctx context.Context, arg CreateCrunchPeriodParams) (ReviewCrunchPeriod, error) {
+	row := q.db.QueryRow(ctx, createCrunchPeriod,
+		arg.Name,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.TicketsPerReview,
+		arg.CentsPerReview,
+		arg.CreatedBy,
+	)
+	var i ReviewCrunchPeriod
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.TicketsPerReview,
+		&i.CentsPerReview,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createReviewInvoice = `-- name: CreateReviewInvoice :one
+insert into review_invoices (reviewer_id, cents, reviews, first_day, last_day)
+values ($1, $2, $3, $4, $5)
+returning id, reviewer_id, cents, reviews, first_day, last_day, created_at, canceled_at, canceled_by, payment_id
+`
+
+type CreateReviewInvoiceParams struct {
+	ReviewerID int64
+	Cents      int32
+	Reviews    int32
+	FirstDay   time.Time
+	LastDay    time.Time
+}
+
+func (q *Queries) CreateReviewInvoice(ctx context.Context, arg CreateReviewInvoiceParams) (ReviewInvoice, error) {
+	row := q.db.QueryRow(ctx, createReviewInvoice,
+		arg.ReviewerID,
+		arg.Cents,
+		arg.Reviews,
+		arg.FirstDay,
+		arg.LastDay,
+	)
+	var i ReviewInvoice
+	err := row.Scan(
+		&i.ID,
+		&i.ReviewerID,
+		&i.Cents,
+		&i.Reviews,
+		&i.FirstDay,
+		&i.LastDay,
+		&i.CreatedAt,
+		&i.CanceledAt,
+		&i.CanceledBy,
+		&i.PaymentID,
+	)
+	return i, err
+}
+
 const createReviewPayment = `-- name: CreateReviewPayment :one
-insert into review_payments (reviewer_id, paid_by, currency, reviews, rate, amount, ledger_id, note)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
-returning id, reviewer_id, paid_by, currency, reviews, rate, amount, ledger_id, note, created_at
+insert into review_payments (reviewer_id, paid_by, currency, reviews, rate, amount, ledger_id, note, trial)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+returning id, reviewer_id, paid_by, currency, reviews, rate, amount, ledger_id, note, created_at, trial
 `
 
 type CreateReviewPaymentParams struct {
 	ReviewerID int64
-	PaidBy     int64
+	PaidBy     *int64
 	Currency   string
 	Reviews    int32
-	Rate       int32
+	Rate       *int32
 	Amount     int32
 	LedgerID   *int64
 	Note       string
+	Trial      bool
 }
 
 func (q *Queries) CreateReviewPayment(ctx context.Context, arg CreateReviewPaymentParams) (ReviewPayment, error) {
@@ -36,6 +168,7 @@ func (q *Queries) CreateReviewPayment(ctx context.Context, arg CreateReviewPayme
 		arg.Amount,
 		arg.LedgerID,
 		arg.Note,
+		arg.Trial,
 	)
 	var i ReviewPayment
 	err := row.Scan(
@@ -49,15 +182,264 @@ func (q *Queries) CreateReviewPayment(ctx context.Context, arg CreateReviewPayme
 		&i.LedgerID,
 		&i.Note,
 		&i.CreatedAt,
+		&i.Trial,
 	)
 	return i, err
 }
 
+const deleteCrunchPeriod = `-- name: DeleteCrunchPeriod :execrows
+delete from review_crunch_periods where id = $1
+`
+
+func (q *Queries) DeleteCrunchPeriod(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteCrunchPeriod, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getPayProfile = `-- name: GetPayProfile :one
+select user_id, method, usd_enabled, trial_passed_at, trial_passed_by, updated_at from reviewer_pay_profiles where user_id = $1
+`
+
+func (q *Queries) GetPayProfile(ctx context.Context, userID int64) (ReviewerPayProfile, error) {
+	row := q.db.QueryRow(ctx, getPayProfile, userID)
+	var i ReviewerPayProfile
+	err := row.Scan(
+		&i.UserID,
+		&i.Method,
+		&i.UsdEnabled,
+		&i.TrialPassedAt,
+		&i.TrialPassedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getReviewInvoice = `-- name: GetReviewInvoice :one
+select review_invoices.id, review_invoices.reviewer_id, review_invoices.cents, review_invoices.reviews, review_invoices.first_day, review_invoices.last_day, review_invoices.created_at, review_invoices.canceled_at, review_invoices.canceled_by, review_invoices.payment_id, reviewer.name as reviewer_name, reviewer.email as reviewer_email, reviewer.slack_id as reviewer_slack_id
+from review_invoices
+join users reviewer on reviewer.id = review_invoices.reviewer_id
+where review_invoices.id = $1
+`
+
+type GetReviewInvoiceRow struct {
+	ReviewInvoice   ReviewInvoice
+	ReviewerName    string
+	ReviewerEmail   string
+	ReviewerSlackID *string
+}
+
+func (q *Queries) GetReviewInvoice(ctx context.Context, id int64) (GetReviewInvoiceRow, error) {
+	row := q.db.QueryRow(ctx, getReviewInvoice, id)
+	var i GetReviewInvoiceRow
+	err := row.Scan(
+		&i.ReviewInvoice.ID,
+		&i.ReviewInvoice.ReviewerID,
+		&i.ReviewInvoice.Cents,
+		&i.ReviewInvoice.Reviews,
+		&i.ReviewInvoice.FirstDay,
+		&i.ReviewInvoice.LastDay,
+		&i.ReviewInvoice.CreatedAt,
+		&i.ReviewInvoice.CanceledAt,
+		&i.ReviewInvoice.CanceledBy,
+		&i.ReviewInvoice.PaymentID,
+		&i.ReviewerName,
+		&i.ReviewerEmail,
+		&i.ReviewerSlackID,
+	)
+	return i, err
+}
+
+const listCrunchPeriods = `-- name: ListCrunchPeriods :many
+select id, name, starts_at, ends_at, tickets_per_review, cents_per_review, created_by, created_at from review_crunch_periods order by starts_at desc, id desc
+`
+
+func (q *Queries) ListCrunchPeriods(ctx context.Context) ([]ReviewCrunchPeriod, error) {
+	rows, err := q.db.Query(ctx, listCrunchPeriods)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReviewCrunchPeriod
+	for rows.Next() {
+		var i ReviewCrunchPeriod
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.TicketsPerReview,
+			&i.CentsPerReview,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPayProfiles = `-- name: ListPayProfiles :many
+select user_id, method, usd_enabled, trial_passed_at, trial_passed_by, updated_at from reviewer_pay_profiles
+`
+
+func (q *Queries) ListPayProfiles(ctx context.Context) ([]ReviewerPayProfile, error) {
+	rows, err := q.db.Query(ctx, listPayProfiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReviewerPayProfile
+	for rows.Next() {
+		var i ReviewerPayProfile
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Method,
+			&i.UsdEnabled,
+			&i.TrialPassedAt,
+			&i.TrialPassedBy,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReviewInvoiceEvents = `-- name: ListReviewInvoiceEvents :many
+select ship_event_id, cents from review_invoice_events where invoice_id = $1 order by ship_event_id
+`
+
+type ListReviewInvoiceEventsRow struct {
+	ShipEventID int64
+	Cents       int32
+}
+
+func (q *Queries) ListReviewInvoiceEvents(ctx context.Context, invoiceID int64) ([]ListReviewInvoiceEventsRow, error) {
+	rows, err := q.db.Query(ctx, listReviewInvoiceEvents, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReviewInvoiceEventsRow
+	for rows.Next() {
+		var i ListReviewInvoiceEventsRow
+		if err := rows.Scan(&i.ShipEventID, &i.Cents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReviewInvoiceLines = `-- name: ListReviewInvoiceLines :many
+select ((e.created_at at time zone 'America/New_York')::date)::text as day,
+    ie.soft_reject, ie.cents, count(*)::bigint as reviews
+from review_invoice_events ie
+join ship_events e on e.id = ie.ship_event_id
+where ie.invoice_id = $1
+group by day, ie.soft_reject, ie.cents
+order by day, ie.soft_reject, ie.cents
+`
+
+type ListReviewInvoiceLinesRow struct {
+	Day        string
+	SoftReject bool
+	Cents      int32
+	Reviews    int64
+}
+
+// An invoice's reviews by Eastern day and rate: one line each.
+func (q *Queries) ListReviewInvoiceLines(ctx context.Context, invoiceID int64) ([]ListReviewInvoiceLinesRow, error) {
+	rows, err := q.db.Query(ctx, listReviewInvoiceLines, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReviewInvoiceLinesRow
+	for rows.Next() {
+		var i ListReviewInvoiceLinesRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.SoftReject,
+			&i.Cents,
+			&i.Reviews,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReviewInvoices = `-- name: ListReviewInvoices :many
+select review_invoices.id, review_invoices.reviewer_id, review_invoices.cents, review_invoices.reviews, review_invoices.first_day, review_invoices.last_day, review_invoices.created_at, review_invoices.canceled_at, review_invoices.canceled_by, review_invoices.payment_id, reviewer.name as reviewer_name
+from review_invoices
+join users reviewer on reviewer.id = review_invoices.reviewer_id
+where $1::bigint is null or review_invoices.reviewer_id = $1
+order by review_invoices.id desc
+limit 200
+`
+
+type ListReviewInvoicesRow struct {
+	ReviewInvoice ReviewInvoice
+	ReviewerName  string
+}
+
+// Invoices, the newest first: one reviewer's, or everyone's.
+func (q *Queries) ListReviewInvoices(ctx context.Context, reviewerID *int64) ([]ListReviewInvoicesRow, error) {
+	rows, err := q.db.Query(ctx, listReviewInvoices, reviewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReviewInvoicesRow
+	for rows.Next() {
+		var i ListReviewInvoicesRow
+		if err := rows.Scan(
+			&i.ReviewInvoice.ID,
+			&i.ReviewInvoice.ReviewerID,
+			&i.ReviewInvoice.Cents,
+			&i.ReviewInvoice.Reviews,
+			&i.ReviewInvoice.FirstDay,
+			&i.ReviewInvoice.LastDay,
+			&i.ReviewInvoice.CreatedAt,
+			&i.ReviewInvoice.CanceledAt,
+			&i.ReviewInvoice.CanceledBy,
+			&i.ReviewInvoice.PaymentID,
+			&i.ReviewerName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReviewPayments = `-- name: ListReviewPayments :many
-select review_payments.id, review_payments.reviewer_id, review_payments.paid_by, review_payments.currency, review_payments.reviews, review_payments.rate, review_payments.amount, review_payments.ledger_id, review_payments.note, review_payments.created_at, reviewer.name as reviewer_name, payer.name as paid_by_name
+select review_payments.id, review_payments.reviewer_id, review_payments.paid_by, review_payments.currency, review_payments.reviews, review_payments.rate, review_payments.amount, review_payments.ledger_id, review_payments.note, review_payments.created_at, review_payments.trial, reviewer.name as reviewer_name, coalesce(payer.name, '')::text as paid_by_name
 from review_payments
 join users reviewer on reviewer.id = review_payments.reviewer_id
-join users payer on payer.id = review_payments.paid_by
+left join users payer on payer.id = review_payments.paid_by
 where review_payments.currency = any($1::text[])
 order by review_payments.id desc
 limit 100
@@ -89,6 +471,7 @@ func (q *Queries) ListReviewPayments(ctx context.Context, currencies []string) (
 			&i.ReviewPayment.LedgerID,
 			&i.ReviewPayment.Note,
 			&i.ReviewPayment.CreatedAt,
+			&i.ReviewPayment.Trial,
 			&i.ReviewerName,
 			&i.PaidByName,
 		); err != nil {
@@ -151,101 +534,83 @@ func (q *Queries) ListReviewersForPay(ctx context.Context) ([]ListReviewersForPa
 	return items, nil
 }
 
-const lockUnpaidReviews = `-- name: LockUnpaidReviews :many
-select e.id from ship_events e
-where e.actor_id = $1
-    and e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
-    and not e.redo
-    and ((e.created_at at time zone 'America/New_York')::date)::text = any($2::text[])
-    and not exists (select 1 from review_payment_events p where p.ship_event_id = e.id)
-order by e.id
-for update of e
-`
-
-type LockUnpaidReviewsParams struct {
-	ReviewerID *int64
-	Days       []string
-}
-
-// A reviewer's unpaid reviews on some days (YYYY-MM-DD, Eastern), locked so
-// two payments can't take the same ones.
-func (q *Queries) LockUnpaidReviews(ctx context.Context, arg LockUnpaidReviewsParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, lockUnpaidReviews, arg.ReviewerID, arg.Days)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const markReviewsPaid = `-- name: MarkReviewsPaid :execrows
-insert into review_payment_events (ship_event_id, payment_id)
-select unnest($1::bigint[]), $2::bigint
-`
-
-type MarkReviewsPaidParams struct {
-	EventIds  []int64
-	PaymentID int64
-}
-
-func (q *Queries) MarkReviewsPaid(ctx context.Context, arg MarkReviewsPaidParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markReviewsPaid, arg.EventIds, arg.PaymentID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const reviewerPayDays = `-- name: ReviewerPayDays :many
-select e.actor_id::bigint as reviewer_id,
+const listReviewsForPay = `-- name: ListReviewsForPay :many
+select e.id, e.actor_id::bigint as reviewer_id, e.kind, e.blocks_resubmit, e.created_at, e.submission_id,
     ((e.created_at at time zone 'America/New_York')::date)::text as day,
-    count(*) as reviews,
-    count(*) filter (where p.ship_event_id is null) as unpaid
+    c.verdict as check_verdict,
+    (c.ship_event_id is not null)::boolean as checked,
+    pe.payment_id as paid_by_payment,
+    coalesce(pe.amount, rp.rate) as paid_amount, -- per review; a flat-rate payment's rate; null for the trial's
+    rp.currency as paid_currency,
+    coalesce(rp.trial, false)::boolean as paid_in_trial,
+    coalesce(open_invoice.invoice_id, 0)::bigint as invoice_id, -- 0: on none
+    coalesce(open_invoice.cents, 0)::integer as invoice_cents
 from ship_events e
-left join review_payment_events p on p.ship_event_id = e.id
+left join hard_reject_checks c on c.ship_event_id = e.id
+left join review_payment_events pe on pe.ship_event_id = e.id
+left join review_payments rp on rp.id = pe.payment_id
+left join lateral (
+    select ie.invoice_id, ie.cents from review_invoice_events ie
+    join review_invoices i on i.id = ie.invoice_id
+    where ie.ship_event_id = e.id and i.canceled_at is null and i.payment_id is null
+    limit 1
+) open_invoice on true
 where e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
     and not e.redo
     and e.actor_id is not null
-group by e.actor_id, day
-order by e.actor_id, day desc
+    and ($1::bigint is null or e.actor_id = $1)
+order by e.actor_id, e.created_at, e.id
 `
 
-type ReviewerPayDaysRow struct {
-	ReviewerID int64
-	Day        string
-	Reviews    int64
-	Unpaid     int64
+type ListReviewsForPayRow struct {
+	ID             int64
+	ReviewerID     int64
+	Kind           ShipEventKind
+	BlocksResubmit bool
+	CreatedAt      time.Time
+	SubmissionID   int64
+	Day            string
+	CheckVerdict   *string
+	Checked        bool
+	PaidByPayment  *int64
+	PaidAmount     *int32
+	PaidCurrency   *string
+	PaidInTrial    bool
+	InvoiceID      int64
+	InvoiceCents   int32
 }
 
-// Each reviewer's reviews by day (midnight to midnight Eastern), newest day
-// first: how many, and how many aren't paid yet. A review is what GET
-// /review/stats counts, except redos: a reviewer changing a review that was
-// sent back to them (migration 39) was already paid for it.
-func (q *Queries) ReviewerPayDays(ctx context.Context) ([]ReviewerPayDaysRow, error) {
-	rows, err := q.db.Query(ctx, reviewerPayDays)
+// Every review (what GET /review/stats counts, except redos: a reviewer
+// changing a review that was sent back to them was already paid for it),
+// with what reviewer pay needs to work out its worth (api/compensation.go):
+// the Eastern day, whether it's a hard reject and what its check said, and
+// whether it's been paid or is on an open invoice. Each reviewer's oldest
+// first. Everyone's, or one reviewer's.
+func (q *Queries) ListReviewsForPay(ctx context.Context, reviewerID *int64) ([]ListReviewsForPayRow, error) {
+	rows, err := q.db.Query(ctx, listReviewsForPay, reviewerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ReviewerPayDaysRow
+	var items []ListReviewsForPayRow
 	for rows.Next() {
-		var i ReviewerPayDaysRow
+		var i ListReviewsForPayRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.ReviewerID,
+			&i.Kind,
+			&i.BlocksResubmit,
+			&i.CreatedAt,
+			&i.SubmissionID,
 			&i.Day,
-			&i.Reviews,
-			&i.Unpaid,
+			&i.CheckVerdict,
+			&i.Checked,
+			&i.PaidByPayment,
+			&i.PaidAmount,
+			&i.PaidCurrency,
+			&i.PaidInTrial,
+			&i.InvoiceID,
+			&i.InvoiceCents,
 		); err != nil {
 			return nil, err
 		}
@@ -255,4 +620,284 @@ func (q *Queries) ReviewerPayDays(ctx context.Context) ([]ReviewerPayDaysRow, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTrialReviews = `-- name: ListTrialReviews :many
+select e.id, e.kind, e.blocks_resubmit, e.created_at, e.submission_id, projects.name as project_name
+from ship_events e
+join submissions on submissions.id = e.submission_id
+join projects on projects.id = submissions.project_id
+where e.actor_id = $1
+    and e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
+    and not e.redo
+order by e.created_at, e.id
+limit 10
+`
+
+type ListTrialReviewsRow struct {
+	ID             int64
+	Kind           ShipEventKind
+	BlocksResubmit bool
+	CreatedAt      time.Time
+	SubmissionID   int64
+	ProjectName    string
+}
+
+// A reviewer's first 10 reviews, for an admin to look over.
+func (q *Queries) ListTrialReviews(ctx context.Context, actorID *int64) ([]ListTrialReviewsRow, error) {
+	rows, err := q.db.Query(ctx, listTrialReviews, actorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrialReviewsRow
+	for rows.Next() {
+		var i ListTrialReviewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.BlocksResubmit,
+			&i.CreatedAt,
+			&i.SubmissionID,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockReviewInvoice = `-- name: LockReviewInvoice :one
+select id, reviewer_id, cents, reviews, first_day, last_day, created_at, canceled_at, canceled_by, payment_id from review_invoices where id = $1 for update
+`
+
+func (q *Queries) LockReviewInvoice(ctx context.Context, id int64) (ReviewInvoice, error) {
+	row := q.db.QueryRow(ctx, lockReviewInvoice, id)
+	var i ReviewInvoice
+	err := row.Scan(
+		&i.ID,
+		&i.ReviewerID,
+		&i.Cents,
+		&i.Reviews,
+		&i.FirstDay,
+		&i.LastDay,
+		&i.CreatedAt,
+		&i.CanceledAt,
+		&i.CanceledBy,
+		&i.PaymentID,
+	)
+	return i, err
+}
+
+const markReviewInvoicePaid = `-- name: MarkReviewInvoicePaid :one
+update review_invoices set payment_id = $2
+where id = $1 and canceled_at is null and payment_id is null
+returning id, reviewer_id, cents, reviews, first_day, last_day, created_at, canceled_at, canceled_by, payment_id
+`
+
+type MarkReviewInvoicePaidParams struct {
+	ID        int64
+	PaymentID *int64
+}
+
+func (q *Queries) MarkReviewInvoicePaid(ctx context.Context, arg MarkReviewInvoicePaidParams) (ReviewInvoice, error) {
+	row := q.db.QueryRow(ctx, markReviewInvoicePaid, arg.ID, arg.PaymentID)
+	var i ReviewInvoice
+	err := row.Scan(
+		&i.ID,
+		&i.ReviewerID,
+		&i.Cents,
+		&i.Reviews,
+		&i.FirstDay,
+		&i.LastDay,
+		&i.CreatedAt,
+		&i.CanceledAt,
+		&i.CanceledBy,
+		&i.PaymentID,
+	)
+	return i, err
+}
+
+const markReviewsPaid = `-- name: MarkReviewsPaid :execrows
+insert into review_payment_events (ship_event_id, payment_id, amount)
+select unnest($1::bigint[]), $2::bigint, unnest($3::int[])
+`
+
+type MarkReviewsPaidParams struct {
+	EventIds  []int64
+	PaymentID int64
+	Amounts   []int32
+}
+
+// amounts lines up with event_ids; a null amount (the trial's) is fine.
+func (q *Queries) MarkReviewsPaid(ctx context.Context, arg MarkReviewsPaidParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markReviewsPaid, arg.EventIds, arg.PaymentID, arg.Amounts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const paidToReviewer = `-- name: PaidToReviewer :one
+select
+    coalesce(sum(amount) filter (where currency = 'tickets'), 0)::bigint as tickets,
+    coalesce(sum(amount) filter (where currency = 'usd'), 0)::bigint as cents
+from review_payments where reviewer_id = $1
+`
+
+type PaidToReviewerRow struct {
+	Tickets int64
+	Cents   int64
+}
+
+// What a reviewer has been paid for reviews: in tickets, and in US cents.
+func (q *Queries) PaidToReviewer(ctx context.Context, reviewerID int64) (PaidToReviewerRow, error) {
+	row := q.db.QueryRow(ctx, paidToReviewer, reviewerID)
+	var i PaidToReviewerRow
+	err := row.Scan(&i.Tickets, &i.Cents)
+	return i, err
+}
+
+const passTrial = `-- name: PassTrial :one
+insert into reviewer_pay_profiles (user_id, trial_passed_at, trial_passed_by) values ($1, now(), $2)
+on conflict (user_id) do update set trial_passed_at = coalesce(reviewer_pay_profiles.trial_passed_at, now()),
+    trial_passed_by = coalesce(reviewer_pay_profiles.trial_passed_by, excluded.trial_passed_by), updated_at = now()
+returning user_id, method, usd_enabled, trial_passed_at, trial_passed_by, updated_at
+`
+
+type PassTrialParams struct {
+	UserID        int64
+	TrialPassedBy *int64
+}
+
+func (q *Queries) PassTrial(ctx context.Context, arg PassTrialParams) (ReviewerPayProfile, error) {
+	row := q.db.QueryRow(ctx, passTrial, arg.UserID, arg.TrialPassedBy)
+	var i ReviewerPayProfile
+	err := row.Scan(
+		&i.UserID,
+		&i.Method,
+		&i.UsdEnabled,
+		&i.TrialPassedAt,
+		&i.TrialPassedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setAutoPayReviewTickets = `-- name: SetAutoPayReviewTickets :one
+update review_settings set auto_pay_review_tickets = $1, auto_pay_review_tickets_by = $2 returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by
+`
+
+type SetAutoPayReviewTicketsParams struct {
+	AutoPayReviewTickets   bool
+	AutoPayReviewTicketsBy *int64
+}
+
+func (q *Queries) SetAutoPayReviewTickets(ctx context.Context, arg SetAutoPayReviewTicketsParams) (ReviewSetting, error) {
+	row := q.db.QueryRow(ctx, setAutoPayReviewTickets, arg.AutoPayReviewTickets, arg.AutoPayReviewTicketsBy)
+	var i ReviewSetting
+	err := row.Scan(
+		&i.ID,
+		&i.FraudCheckEverything,
+		&i.LargeShipSeconds,
+		&i.LongDaySeconds,
+		&i.UpdatedAt,
+		&i.PrereviewsForReviewers,
+		&i.AutoPayReviewTickets,
+		&i.AutoPayReviewTicketsBy,
+	)
+	return i, err
+}
+
+const setPayMethod = `-- name: SetPayMethod :one
+insert into reviewer_pay_profiles (user_id, method) values ($1, $2)
+on conflict (user_id) do update set method = excluded.method, updated_at = now()
+returning user_id, method, usd_enabled, trial_passed_at, trial_passed_by, updated_at
+`
+
+type SetPayMethodParams struct {
+	UserID int64
+	Method string
+}
+
+func (q *Queries) SetPayMethod(ctx context.Context, arg SetPayMethodParams) (ReviewerPayProfile, error) {
+	row := q.db.QueryRow(ctx, setPayMethod, arg.UserID, arg.Method)
+	var i ReviewerPayProfile
+	err := row.Scan(
+		&i.UserID,
+		&i.Method,
+		&i.UsdEnabled,
+		&i.TrialPassedAt,
+		&i.TrialPassedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setUSDEnabled = `-- name: SetUSDEnabled :one
+insert into reviewer_pay_profiles (user_id, usd_enabled) values ($1, $2)
+on conflict (user_id) do update set usd_enabled = excluded.usd_enabled, updated_at = now()
+returning user_id, method, usd_enabled, trial_passed_at, trial_passed_by, updated_at
+`
+
+type SetUSDEnabledParams struct {
+	UserID     int64
+	UsdEnabled bool
+}
+
+func (q *Queries) SetUSDEnabled(ctx context.Context, arg SetUSDEnabledParams) (ReviewerPayProfile, error) {
+	row := q.db.QueryRow(ctx, setUSDEnabled, arg.UserID, arg.UsdEnabled)
+	var i ReviewerPayProfile
+	err := row.Scan(
+		&i.UserID,
+		&i.Method,
+		&i.UsdEnabled,
+		&i.TrialPassedAt,
+		&i.TrialPassedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateCrunchPeriod = `-- name: UpdateCrunchPeriod :one
+update review_crunch_periods
+set name = $2, starts_at = $3, ends_at = $4, tickets_per_review = $5, cents_per_review = $6
+where id = $1
+returning id, name, starts_at, ends_at, tickets_per_review, cents_per_review, created_by, created_at
+`
+
+type UpdateCrunchPeriodParams struct {
+	ID               int64
+	Name             string
+	StartsAt         time.Time
+	EndsAt           time.Time
+	TicketsPerReview int32
+	CentsPerReview   int32
+}
+
+func (q *Queries) UpdateCrunchPeriod(ctx context.Context, arg UpdateCrunchPeriodParams) (ReviewCrunchPeriod, error) {
+	row := q.db.QueryRow(ctx, updateCrunchPeriod,
+		arg.ID,
+		arg.Name,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.TicketsPerReview,
+		arg.CentsPerReview,
+	)
+	var i ReviewCrunchPeriod
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.TicketsPerReview,
+		&i.CentsPerReview,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }

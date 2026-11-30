@@ -323,7 +323,7 @@ func (q *Queries) EditShipEvent(ctx context.Context, arg EditShipEventParams) (S
 }
 
 const getReviewSettings = `-- name: GetReviewSettings :one
-select id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers from review_settings
+select id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by from review_settings
 `
 
 func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) {
@@ -336,6 +336,8 @@ func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) 
 		&i.LongDaySeconds,
 		&i.UpdatedAt,
 		&i.PrereviewsForReviewers,
+		&i.AutoPayReviewTickets,
+		&i.AutoPayReviewTicketsBy,
 	)
 	return i, err
 }
@@ -734,7 +736,11 @@ func (q *Queries) ListProjectDays(ctx context.Context, arg ListProjectDaysParams
 }
 
 const listProjectShipEvents = `-- name: ListProjectShipEvents :many
-select ship_events.id, ship_events.submission_id, ship_events.kind, ship_events.actor_id, ship_events.stage, ship_events.seconds, ship_events.message, ship_events.internal, ship_events.created_at, ship_events.edited_at, ship_events.deflation_reason, ship_events.blocks_resubmit, ship_events.redo, actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id
+select ship_events.id, ship_events.submission_id, ship_events.kind, ship_events.actor_id, ship_events.stage, ship_events.seconds, ship_events.message, ship_events.internal, ship_events.created_at, ship_events.edited_at, ship_events.deflation_reason, ship_events.blocks_resubmit, ship_events.redo, actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id,
+    exists (
+        select 1 from hard_reject_checks c
+        where c.ship_event_id = ship_events.id and c.held and (c.verdict is null or c.verdict = 'requeued')
+    ) as held_from_owner
 from ship_events
 join submissions on submissions.id = ship_events.submission_id
 left join users actor on actor.id = ship_events.actor_id
@@ -743,13 +749,16 @@ order by ship_events.id
 `
 
 type ListProjectShipEventsRow struct {
-	ShipEvent    ShipEvent
-	ActorName    *string
-	ActorSlackID *string
-	ActorHcaID   *string
+	ShipEvent     ShipEvent
+	ActorName     *string
+	ActorSlackID  *string
+	ActorHcaID    *string
+	HeldFromOwner bool
 }
 
 // A project's whole timeline, oldest first, with who did each thing.
+// held_from_owner: a hard reject its owner hasn't been told about, because
+// it's waiting for its check or the check put the ship back in the queue.
 func (q *Queries) ListProjectShipEvents(ctx context.Context, projectID int64) ([]ListProjectShipEventsRow, error) {
 	rows, err := q.db.Query(ctx, listProjectShipEvents, projectID)
 	if err != nil {
@@ -776,6 +785,7 @@ func (q *Queries) ListProjectShipEvents(ctx context.Context, projectID int64) ([
 			&i.ActorName,
 			&i.ActorSlackID,
 			&i.ActorHcaID,
+			&i.HeldFromOwner,
 		); err != nil {
 			return nil, err
 		}
@@ -1340,7 +1350,7 @@ update review_settings set
     large_ship_seconds = $2,
     long_day_seconds = $3,
     prereviews_for_reviewers = $4
-returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers
+returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by
 `
 
 type UpdateReviewSettingsParams struct {
@@ -1365,6 +1375,8 @@ func (q *Queries) UpdateReviewSettings(ctx context.Context, arg UpdateReviewSett
 		&i.LongDaySeconds,
 		&i.UpdatedAt,
 		&i.PrereviewsForReviewers,
+		&i.AutoPayReviewTickets,
+		&i.AutoPayReviewTicketsBy,
 	)
 	return i, err
 }

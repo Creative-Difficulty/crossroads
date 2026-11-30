@@ -598,8 +598,6 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		return "Grants need grant_cents and grant_cents_per_hour, and nothing else can have them."
 	case isGrant && (*item.GrantCents <= 0 || *item.GrantCentsPerHour <= 0):
 		return "grant_cents and grant_cents_per_hour have to be above 0."
-	case isGrant && !item.Emporium:
-		return "Grants are only sold in the Smugglers' Emporium, so emporium has to be true."
 	case isGrant && item.MaxPerUser != nil:
 		return "Grants are sold in pieces, so they can't have max_per_user. Use stock, in pieces, to cap the budget."
 	case item.Emporium && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
@@ -670,10 +668,11 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		one := int32(1)
 		item.MaxPerUser = &one
 	}
-	// A grant defaults to $5 pieces at $6.50 an hour, in the Emporium.
+	// A grant defaults to $5 pieces at $6.50 an hour. Like anything else, it's
+	// in the shop unless emporium says the Emporium.
 	if fields.Kind != nil && *fields.Kind == db.ShopItemKindGrant {
 		piece, rate := int32(500), int32(650)
-		item.GrantCents, item.GrantCentsPerHour, item.Emporium = &piece, &rate, true
+		item.GrantCents, item.GrantCentsPerHour = &piece, &rate
 	}
 	if problem := fields.apply(&item, a.StampsPerHour); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)

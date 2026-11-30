@@ -381,7 +381,7 @@ select
     ))::bigint as reached_hq,
     count(*) filter (where c.status = 'approved')::bigint as signed_off,
     count(*) filter (where c.status = 'rejected')::bigint as rejected,
-    count(*) filter (where c.status in ('pending', 'fraud_check', 'awaiting_hq'))::bigint as in_review
+    count(*) filter (where c.status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check'))::bigint as in_review
 from cohort c
 `
 

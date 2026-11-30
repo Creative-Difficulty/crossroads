@@ -238,6 +238,10 @@ func (a *API) allowResubmit(ctx context.Context, viewer *db.User, project db.Pro
 	if err != nil {
 		return err
 	}
+	// Letting it back in is disagreeing with a hard reject nobody checked.
+	if err := q.SoftenProjectHardRejects(ctx, db.SoftenProjectHardRejectsParams{ProjectID: project.ID, CheckedBy: &viewer.ID}); err != nil {
+		return err
+	}
 	var restored int64
 	if restore {
 		if restored, err = restoreStamps(ctx, q, project.ID, viewer.ID); err != nil {
@@ -361,6 +365,10 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 	}
 	if _, err := q.AddShipEvent(ctx, db.AddShipEventParams{SubmissionID: s.ID, Kind: db.ShipEventKindReopened,
 		ActorID: &viewer.ID, Stage: db.SubmissionStatusRejected, Internal: &reason}); err != nil {
+		return err
+	}
+	// So is putting it back in the queue.
+	if err := q.RequeueSubmissionHardRejects(ctx, db.RequeueSubmissionHardRejectsParams{SubmissionID: s.ID, CheckedBy: &viewer.ID, Note: &reason}); err != nil {
 		return err
 	}
 	if _, err := q.AllowResubmit(ctx, s.ProjectID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
