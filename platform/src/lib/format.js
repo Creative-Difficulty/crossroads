@@ -15,6 +15,15 @@ export function utcDay(day) {
 	return new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
+// An Eastern day range from the API ("2026-11-23", "2026-11-25") as
+// "Nov 23 – 25", "Nov 30 – Dec 2" or "Nov 23".
+export function dayRange(first, last) {
+	const part = (day, opts) => new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { ...opts, timeZone: 'UTC' });
+	if (first === last) return part(first, { month: 'short', day: 'numeric' });
+	const sameMonth = first.slice(0, 7) === last.slice(0, 7);
+	return `${part(first, { month: 'short', day: 'numeric' })} – ${part(last, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`;
+}
+
 export function money(cents) {
 	return cents == null ? '' : '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0);
 }

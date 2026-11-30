@@ -60,9 +60,11 @@ func TestSoftAndHardRejects(t *testing.T) {
 		t.Errorf("an approval that blocks: %d, want 422", status)
 	}
 	hard["internal_notes"] = "Heartbeats every second for 3 hours."
-	if status, result := e.decide(t, fraud, second, hard); status != http.StatusOK || result.Submission.Status != "rejected" {
+	// The fraud check hasn't HQ powers, so it waits for HQ to check it.
+	if status, result := e.decide(t, fraud, second, hard); status != http.StatusOK || result.Submission.Status != "reject_check" {
 		t.Fatalf("hard reject: %d %+v", status, result)
 	}
+	e.upholdHardReject(t, hq, second)
 
 	if status, _ := shipAgain(); status != http.StatusForbidden {
 		t.Errorf("shipping again after a hard reject: %d, want 403", status)
@@ -95,9 +97,15 @@ func TestSoftAndHardRejects(t *testing.T) {
 	if detail.ResubmitBlock == nil || detail.ResubmitBlock.Reason != "Heartbeats every second for 3 hours." {
 		t.Errorf("resubmit block: %+v", detail.ResubmitBlock)
 	}
-	last := detail.Events[len(detail.Events)-1]
-	if last.Kind != "rejection" || !last.BlocksResubmit {
-		t.Errorf("last event: %+v", last)
+	// (The timeline is the project's: the soft reject of the first ship too.)
+	hardRejections := 0
+	for _, ev := range detail.Events {
+		if ev.Kind == "rejection" && ev.BlocksResubmit {
+			hardRejections++
+		}
+	}
+	if hardRejections != 1 {
+		t.Errorf("%d hard rejections, want 1: %+v", hardRejections, detail.Events)
 	}
 
 	// Only HQ and admins can let it be shipped again.
@@ -149,9 +157,10 @@ func TestFirstStageReviewerHardRejects(t *testing.T) {
 	user, id := e.shipFor(t, "U1", 3)
 	projectID := e.projectOf(t, id)
 	hard := map[string]any{"action": "reject", "feedback": "This time was made by a script.", "internal_notes": "Script.", "block_resubmit": true}
-	if status, result := e.decide(t, reviewer, id, hard); status != http.StatusOK || result.Submission.Status != "rejected" {
+	if status, result := e.decide(t, reviewer, id, hard); status != http.StatusOK || result.Submission.Status != "reject_check" {
 		t.Fatalf("a first-stage reviewer's hard reject: %d %+v", status, result)
 	}
+	e.upholdHardReject(t, e.newStageReviewer(t, "UHQ", true, true, true), id)
 	if status, _, _ := e.submit(t, user, projectID); status != http.StatusForbidden {
 		t.Errorf("shipping again after a first-stage hard reject: %d, want 403", status)
 	}
@@ -287,6 +296,7 @@ func TestUndoingARejection(t *testing.T) {
 	user, id := e.shipFor(t, "U1", 3)
 	projectID := e.projectOf(t, id)
 	e.decide(t, fraud, id, map[string]any{"action": "reject", "feedback": "Script.", "internal_notes": "Script.", "block_resubmit": true})
+	e.upholdHardReject(t, hq, id)
 
 	reopen := "/api/review/submissions/" + itoa(id) + "/reopen"
 	if status := e.call(t, fraud, "POST", reopen, map[string]any{"reason": "Wrong person."}, nil); status != http.StatusForbidden {
@@ -301,7 +311,7 @@ func TestUndoingARejection(t *testing.T) {
 	if d.Submission.Status != "pending" || d.Submission.ApprovedSeconds != nil {
 		t.Errorf("after undoing: %+v", d.Submission)
 	}
-	if got := e.eventKinds(t, hq, id); !slices.Equal(got, []string{"rejection", "reopened"}) {
+	if got := e.eventKinds(t, hq, id); !slices.Equal(got, []string{"rejection", "internal_comment", "reopened"}) {
 		t.Errorf("events are %v", got)
 	}
 	var p struct {

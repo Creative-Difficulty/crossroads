@@ -8,6 +8,11 @@ package api
 //	   └──reject──▶ rejected ◀──reject──────────────┘
 //	             fraud_check and awaiting_hq can also send it back to pending.
 //
+// A hard reject (decision.BlockResubmit) from someone without HQ powers
+// doesn't take effect yet: the ship waits at reject_check, still in review as
+// far as its owner can tell, until HQ or an admin upholds it, softens it or
+// puts the ship back in the queue (hardrejects.go).
+//
 // A reviewer's approval goes to the fraud check when the automatic checks
 // flag it, when the reviewer asks, or when an admin has switched on "every
 // ship goes through the fraud check". Otherwise it waits for HQ, unless the
@@ -48,9 +53,11 @@ func stageName(status db.SubmissionStatus) string {
 	return ""
 }
 
-// inReview is true for a ship at any stage before the end.
+// inReview is true for a ship at any stage before the end, including a hard
+// reject waiting for its check: its owner hasn't been told yet.
 func inReview(status db.SubmissionStatus) bool {
-	return status == db.SubmissionStatusPending || status == db.SubmissionStatusFraudCheck || status == db.SubmissionStatusAwaitingHq
+	return status == db.SubmissionStatusPending || status == db.SubmissionStatusFraudCheck || status == db.SubmissionStatusAwaitingHq ||
+		status == db.SubmissionStatusRejectCheck
 }
 
 // claimLength is how long a claim lasts; the queries hard-code it too.
@@ -87,9 +94,10 @@ func (p permissions) canDecide(status db.SubmissionStatus) bool {
 }
 
 var stageLabels = map[db.SubmissionStatus]string{
-	db.SubmissionStatusPending:    "review",
-	db.SubmissionStatusFraudCheck: "the fraud check",
-	db.SubmissionStatusAwaitingHq: "HQ sign-off",
+	db.SubmissionStatusPending:     "review",
+	db.SubmissionStatusFraudCheck:  "the fraud check",
+	db.SubmissionStatusAwaitingHq:  "HQ sign-off",
+	db.SubmissionStatusRejectCheck: "the hard reject check",
 }
 
 // reviewError is a problem to show the reviewer as is, with its HTTP status.
@@ -240,6 +248,8 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 	switch {
 	case !inReview(s.Status):
 		return out, problem(http.StatusConflict, "This submission has already been %s.", s.Status)
+	case s.Status == db.SubmissionStatusRejectCheck:
+		return out, problem(http.StatusConflict, "It's been hard-rejected, and that's waiting for HQ or an admin to check it.")
 	case d.Stage != "" && d.Stage != s.Status:
 		return out, problem(http.StatusConflict, "Someone else got to this first: it's at %s now. Reload to see what changed.", stageLabels[s.Status])
 	case !perms.canDecide(s.Status):
@@ -270,6 +280,7 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 	var flagged *db.AddShipEventParams
 	var edited *db.AddShipEventParams // HQ's changes to the first review, before its sign-off
 	finalize := false
+	held := false // a hard reject waiting for its check
 	if d.Justification != nil && s.Status != db.SubmissionStatusAwaitingHq {
 		return out, problem(http.StatusUnprocessableEntity, "Only HQ can edit the reviewer's justification, when signing off.")
 	}
@@ -287,8 +298,17 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		case db.SubmissionStatusAwaitingHq:
 			s.HqReviewerID, s.HqReviewedAt = &reviewer.ID, &now
 		}
+		shownSeconds, shownFeedback := s.ApprovedSeconds, s.Feedback
 		s.Status, s.ApprovedSeconds, s.Feedback = db.SubmissionStatusRejected, nil, nonEmpty(d.Feedback)
-		if d.BlockResubmit {
+		switch {
+		case d.BlockResubmit && !perms.HQReview:
+			// Held for HQ or an admin to check: nothing happens to the
+			// project, and its owner isn't told, until then. It keeps the
+			// hours and feedback it showed, so to them it looks just as it
+			// did; the rejection's feedback waits on the event.
+			event.BlocksResubmit, held = true, true
+			s.Status, s.ApprovedSeconds, s.Feedback = db.SubmissionStatusRejectCheck, shownSeconds, shownFeedback
+		case d.BlockResubmit:
 			event.BlocksResubmit = true
 			if err := q.BlockResubmit(ctx, db.BlockResubmitParams{ID: s.ProjectID, ResubmitBlockedBy: &reviewer.ID, ResubmitBlockReason: &d.InternalNotes}); err != nil {
 				return out, err
@@ -436,6 +456,17 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 	}
 	if flagged != nil {
 		if _, err := q.AddShipEvent(ctx, *flagged); err != nil {
+			return out, err
+		}
+	}
+	// Every hard reject gets a check: upheld already when HQ or an admin
+	// made it, waiting otherwise. Reviewer pay goes by it.
+	if event.BlocksResubmit {
+		check := db.AddHardRejectCheckParams{ShipEventID: out.Event.ID, SubmissionID: s.ID, Held: held}
+		if !held {
+			check.Verdict, check.CheckedBy, check.CheckedAt, check.Note = new(verdictUpheld), &reviewer.ID, &now, new("Made by HQ or an admin.")
+		}
+		if err := q.AddHardRejectCheck(ctx, check); err != nil {
 			return out, err
 		}
 	}

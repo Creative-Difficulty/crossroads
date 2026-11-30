@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -513,7 +514,7 @@ type shopItemFields struct {
 	Name         *string          `json:"name"`
 	Description  *string          `json:"description"`
 	ImageURL     optional[string] `json:"image_url"`
-	Price        *int32           `json:"price"`
+	Price        *int64           `json:"price"` // checked to fit an int32 in apply
 	StipendCents optional[int32]  `json:"stipend_cents"`
 	Stock        optional[int32]  `json:"stock"`
 	MaxPerUser   optional[int32]  `json:"max_per_user"`
@@ -545,7 +546,10 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		item.ImageUrl = f.ImageURL.Value
 	}
 	if f.Price != nil {
-		item.Price = *f.Price
+		if *f.Price > math.MaxInt32 {
+			return fmt.Sprintf("price can be at most %d.", math.MaxInt32)
+		}
+		item.Price = int32(max(*f.Price, 0))
 	}
 	if f.StipendCents.Set {
 		item.StipendCents = f.StipendCents.Value
@@ -594,8 +598,6 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		return "Grants need grant_cents and grant_cents_per_hour, and nothing else can have them."
 	case isGrant && (*item.GrantCents <= 0 || *item.GrantCentsPerHour <= 0):
 		return "grant_cents and grant_cents_per_hour have to be above 0."
-	case isGrant && !item.Emporium:
-		return "Grants are only sold in the Smugglers' Emporium, so emporium has to be true."
 	case isGrant && item.MaxPerUser != nil:
 		return "Grants are sold in pieces, so they can't have max_per_user. Use stock, in pieces, to cap the budget."
 	case item.Emporium && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
@@ -666,10 +668,11 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		one := int32(1)
 		item.MaxPerUser = &one
 	}
-	// A grant defaults to $5 pieces at $6.50 an hour, in the Emporium.
+	// A grant defaults to $5 pieces at $6.50 an hour. Like anything else, it's
+	// in the shop unless emporium says the Emporium.
 	if fields.Kind != nil && *fields.Kind == db.ShopItemKindGrant {
 		piece, rate := int32(500), int32(650)
-		item.GrantCents, item.GrantCentsPerHour, item.Emporium = &piece, &rate, true
+		item.GrantCents, item.GrantCentsPerHour = &piece, &rate
 	}
 	if problem := fields.apply(&item, a.StampsPerHour); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)

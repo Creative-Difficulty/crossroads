@@ -109,9 +109,10 @@ func participantKind(kind db.ShipEventKind) string {
 }
 
 // participantStatus is how a participant sees a ship's stage. They aren't
-// told whether it's at the fraud check or waiting for HQ.
+// told whether it's at the fraud check or waiting for HQ, or that a hard
+// reject of it is waiting to be checked.
 func participantStatus(status db.SubmissionStatus) string {
-	if status == db.SubmissionStatusFraudCheck || status == db.SubmissionStatusAwaitingHq {
+	if status == db.SubmissionStatusFraudCheck || status == db.SubmissionStatusAwaitingHq || status == db.SubmissionStatusRejectCheck {
 		return "final_check"
 	}
 	return string(status)
@@ -144,6 +145,12 @@ func toProjectJSON(project db.Project, links []string, submissions []db.Submissi
 }
 
 func toSubmissionJSON(s db.Submission) submissionJSON {
+	// A hard reject waiting for its check looks like the stage it was
+	// rejected at: the final check if it had been approved (it kept its
+	// hours), review if not. Its own feedback isn't on the ship until then.
+	if s.Status == db.SubmissionStatusRejectCheck && s.ApprovedSeconds == nil {
+		s.Status, s.ReviewedAt = db.SubmissionStatusPending, nil
+	}
 	return submissionJSON{
 		ID:                s.ID,
 		Status:            participantStatus(s.Status),
@@ -397,7 +404,8 @@ func (a *API) getProject(w http.ResponseWriter, r *http.Request) {
 	}
 	for i, sub := range out.Submissions {
 		for _, e := range events {
-			if e.ShipEvent.SubmissionID == sub.ID && e.ShipEvent.Message != nil {
+			// Not a hard reject they haven't been told about.
+			if e.ShipEvent.SubmissionID == sub.ID && e.ShipEvent.Message != nil && !e.HeldFromOwner {
 				out.Submissions[i].Messages = append(out.Submissions[i].Messages, messageJSON{
 					Kind: participantKind(e.ShipEvent.Kind), Message: *e.ShipEvent.Message, CreatedAt: e.ShipEvent.CreatedAt,
 				})

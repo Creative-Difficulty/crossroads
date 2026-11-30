@@ -3,7 +3,7 @@
 	// check, and for HQ sign-off. See backend/api/stages.go for the rules.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, get } from '#lib/api.js';
+	import { api, get, peek } from '#lib/api.js';
 	import { session } from '#lib/session.svelte.js';
 	import { hours, date } from '#lib/format.js';
 	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time } from '#lib/review.js';
@@ -11,14 +11,18 @@
 	import PastReviews from '#lib/review/PastReviews.svelte';
 	import Prereviews from '#lib/review/Prereviews.svelte';
 	import ReviewStats from '#lib/review/ReviewStats.svelte';
+	import HardRejectChecks from '#lib/review/HardRejectChecks.svelte';
+	import Compensation from '#lib/review/Compensation.svelte';
 
 	// Besides the three queues: decided ships, (HQ and admins) every
 	// rejection, pre-reviews, and the review stats.
 	const EXTRA = $derived({
 		past: { label: 'Past reviews', blurb: 'Ships that have been decided. Open one to see what happened.' },
 		...(canManageRejections(session.me) ? { rejected: { label: 'Rejected', blurb: 'Every rejected ship. Change a soft reject to hard or back, or undo a rejection.' } } : {}),
+		...(canManageRejections(session.me) ? { checks: { label: 'Hard reject check', blurb: "Reviewers' hard rejects, waiting for HQ or an admin to agree before they take effect." } } : {}),
 		...(canPrereview(session.me) ? { prereviews: { label: 'Pre-reviews', blurb: 'Have your own Claude pre-review the ships waiting, with a prompt to copy and an answer to paste back.' } } : {}),
-		stats: { label: 'Review stats', blurb: "How the queues are doing: what's waiting, how many get rejected, where ships end up, and everyone's reviews." }
+		stats: { label: 'Review stats', blurb: "How the queues are doing: what's waiting, how many get rejected, where ships end up, and everyone's reviews." },
+		pay: { label: 'Compensation', blurb: "What your reviews have earned, what's been paid, and invoices if you're paid in dollars." }
 	});
 	const wanted = $derived(page.url.searchParams.get('stage'));
 	const stage = $derived(STAGES[wanted] || EXTRA[wanted] ? wanted : 'review');
@@ -32,10 +36,13 @@
 
 	async function load(s) {
 		error = '';
+		// The queue as it was last seen, while it's asked for again.
+		data = peek(`/review/queue?stage=${s}`) ?? null;
 		try {
-			data = await get(`/review/queue?stage=${s}`);
+			const got = await get(`/review/queue?stage=${s}`);
+			if (s === stage) data = got; // not if they've switched queue since
 		} catch (e) {
-			error = e.message;
+			if (s === stage) error = e.message;
 		}
 	}
 	$effect(() => {
@@ -51,6 +58,19 @@
 	const waiting = $derived((data?.items ?? []).filter((q) => !q.returned));
 	const FROM = { fraud: 'the fraud check', hq: 'HQ sign-off' };
 	const returnedToMe = $derived(returned.filter((q) => q.returned.to_me).length);
+
+	const openTab = (key) => goto(`?stage=${key}`, { replace: true, reset: false });
+	// Arrow keys move between tabs (and open them); Home and End to the ends.
+	function tabKey(e) {
+		const keys = [...Object.keys(STAGES), ...Object.keys(EXTRA)];
+		const at = keys.indexOf(stage);
+		const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: keys.length - 1 }[e.key];
+		if (to === undefined) return;
+		e.preventDefault();
+		const key = keys[(to + keys.length) % keys.length];
+		openTab(key);
+		document.getElementById(`tab-${key}`)?.focus();
+	}
 
 	async function next() {
 		busy = true;
@@ -82,19 +102,26 @@
 
 <ReviewDashboard />
 
-<div class="tabs" role="tablist">
+<!-- svelte-ignore a11y_interactive_supports_focus -->
+<div class="tabs" role="tablist" aria-label="Review" onkeydown={tabKey}>
 	{#each Object.entries(STAGES) as [key, s]}
-		<button role="tab" aria-selected={stage === key} class:active={stage === key} onclick={() => goto(`?stage=${key}`, { replace: true, reset: false })}>
+		<button role="tab" id="tab-{key}" aria-controls="review-panel" aria-selected={stage === key} tabindex={stage === key ? 0 : -1} class:active={stage === key} onclick={() => openTab(key)}>
 			{s.label}{#if data?.counts}{' '}<span class="tab-count">{data.counts[key]}</span>{/if}
 		</button>
 	{/each}
 	{#each Object.entries(EXTRA) as [key, s]}
-		<button role="tab" aria-selected={stage === key} class:active={stage === key} onclick={() => goto(`?stage=${key}`, { replace: true, reset: false })}>{s.label}</button>
+		<button role="tab" id="tab-{key}" aria-controls="review-panel" aria-selected={stage === key} tabindex={stage === key ? 0 : -1} class:active={stage === key} onclick={() => openTab(key)}>{s.label}</button>
 	{/each}
 </div>
 
+<div id="review-panel" role="tabpanel" aria-labelledby="tab-{stage}">
+
 {#if stage === 'prereviews'}
 	<Prereviews />
+{:else if stage === 'checks'}
+	<HardRejectChecks />
+{:else if stage === 'pay'}
+	<Compensation />
 {:else if stage === 'stats'}
 	<ReviewStats />
 {:else if !queue}
@@ -183,6 +210,7 @@
 	{/if}
 </div>
 {/if}
+</div>
 
 <style>
 	.tiny { font-size: 17px; padding: 0 8px; }

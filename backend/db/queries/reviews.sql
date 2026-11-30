@@ -255,7 +255,13 @@ returning *;
 
 -- name: ListProjectShipEvents :many
 -- A project's whole timeline, oldest first, with who did each thing.
-select sqlc.embed(ship_events), actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id
+-- held_from_owner: a hard reject its owner hasn't been told about, because
+-- it's waiting for its check or the check put the ship back in the queue.
+select sqlc.embed(ship_events), actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id,
+    exists (
+        select 1 from hard_reject_checks c
+        where c.ship_event_id = ship_events.id and c.held and (c.verdict is null or c.verdict = 'requeued')
+    ) as held_from_owner
 from ship_events
 join submissions on submissions.id = ship_events.submission_id
 left join users actor on actor.id = ship_events.actor_id
