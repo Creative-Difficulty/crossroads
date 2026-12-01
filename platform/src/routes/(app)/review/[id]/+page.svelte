@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from '#lib/api.js';
 	import { session, isAdmin } from '#lib/session.svelte.js';
-	import { hours, date } from '#lib/format.js';
+	import { hours, date, slackProfile } from '#lib/format.js';
 	import HardRejectActions from '#lib/review/HardRejectActions.svelte';
 	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
 	import RejectionControls from '#lib/review/RejectionControls.svelte';
@@ -506,7 +506,7 @@
 					</div>
 					<div class="maker small">
 						<strong>{d.user.name}</strong>
-						<span class="muted">{d.user.slack_id ?? 'no Slack'} · {d.user.verification_status}{d.user.ysws_eligible ? ', YSWS-eligible' : ', not YSWS-eligible'}</span>
+						<span class="muted">{#if d.user.slack_id}<a href={slackProfile(d.user.slack_id)} target="_blank" rel="noreferrer" title="Their Slack profile">{d.user.slack_id}</a>{:else}no Slack{/if} · {d.user.verification_status}{d.user.ysws_eligible ? ', YSWS-eligible' : ', not YSWS-eligible'}</span>
 						{#if d.telescreen_url}
 							<a href={d.telescreen_url} target="_blank" rel="noreferrer" title="Their page on Telescreen">Telescreen</a>
 						{/if}

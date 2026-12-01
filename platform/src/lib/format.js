@@ -59,6 +59,10 @@ export function projectStatus(project) {
 	}[latest.status];
 }
 
+// Someone's profile in the Hack Club Slack, by Slack ID. It opens in the
+// Slack app if they have it.
+export const slackProfile = (slackID) => `https://hackclub.slack.com/team/${slackID}`;
+
 export const RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
 
 // What a special stamp does once it's stuck on a project, in a few words and
