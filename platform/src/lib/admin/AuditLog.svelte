@@ -12,7 +12,7 @@
 		['sign_in', 'Sign-ins', []],
 		['special_stamp', 'Special stamps', [['special_stamp.issued', 'Issued'], ['special_stamp.used', 'Used']]],
 		['box', 'Boxes', [['box.granted', 'Granted']]],
-		['stamps', 'Tickets', [['stamps.payout', 'Payouts'], ['stamps.bonus', 'Bonuses'], ['stamps.purchase', 'Purchases'], ['stamps.refund', 'Refunds'], ['stamps.adjustment', 'Adjustments'], ['stamps.forfeit', 'Forfeits'], ['stamps.restore', 'Given back']]],
+		['stamps', 'Tickets', [['stamps.payout', 'Payouts'], ['stamps.bonus', 'Bonuses'], ['stamps.purchase', 'Purchases'], ['stamps.refund', 'Refunds'], ['stamps.adjustment', 'Adjustments'], ['stamps.forfeit', 'Forfeits'], ['stamps.restore', 'Given back'], ['stamps.review_bonus', 'Review bonuses']]],
 		['role', 'Roles', [['role.changed', 'Changed']]],
 		['order', 'Orders', [['order.fulfilled', 'Fulfilled'], ['order.cancelled', 'Cancelled']]],
 		['shop_item', 'Shop items', [['shop_item.changed', 'Changed']]]
@@ -96,7 +96,8 @@
 				refund: `back for ${d.item} (order #${d.order_id})`,
 				adjustment: `“${d.note}”`,
 				forfeit: `taken back from ${d.project} by a hard reject (ship #${d.submission_id})`,
-				restore: `given back for ${d.project} (ship #${d.submission_id})`
+				restore: `given back for ${d.project} (ship #${d.submission_id})`,
+				review_bonus: `“${d.note}”`
 			}[e.kind.slice(7)];
 			return `${signed(d.amount)} tickets ${what ?? ''}, now ${d.balance}`;
 		}

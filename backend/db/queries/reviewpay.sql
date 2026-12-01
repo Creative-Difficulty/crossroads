@@ -14,9 +14,15 @@ select e.id, e.actor_id::bigint as reviewer_id, e.kind, e.blocks_resubmit, e.cre
     rp.currency as paid_currency,
     coalesce(rp.trial, false)::boolean as paid_in_trial,
     coalesce(open_invoice.invoice_id, 0)::bigint as invoice_id, -- 0: on none
-    coalesce(open_invoice.cents, 0)::integer as invoice_cents
+    coalesce(open_invoice.cents, 0)::integer as invoice_cents,
+    -- Its pay as fixed when it was made (review_pay); null if it hasn't
+    -- been yet, when it's priced by the rates now.
+    rp_fixed.full_tickets, rp_fixed.full_cents, rp_fixed.soft_tickets, rp_fixed.soft_cents,
+    coalesce(rp_fixed.multiplier_pct, 100)::integer as multiplier_pct,
+    coalesce(rp_fixed.lead, false)::boolean as lead
 from ship_events e
 left join hard_reject_checks c on c.ship_event_id = e.id
+left join review_pay rp_fixed on rp_fixed.ship_event_id = e.id
 left join review_payment_events pe on pe.ship_event_id = e.id
 left join review_payments rp on rp.id = pe.payment_id
 left join lateral (
@@ -151,13 +157,16 @@ select * from review_invoices where id = $1 for update;
 
 -- name: ListReviewInvoiceLines :many
 -- An invoice's reviews by Eastern day and rate: one line each.
+-- Lead: at the week's leader's multiplier. Crunch: at a crunch period's rate.
 select ((e.created_at at time zone 'America/New_York')::date)::text as day,
-    ie.soft_reject, ie.cents, count(*)::bigint as reviews
+    ie.soft_reject, coalesce(p.lead, false)::boolean as lead, coalesce(p.full_cents > 60, ie.cents > 60)::boolean as crunch,
+    ie.cents, count(*)::bigint as reviews
 from review_invoice_events ie
 join ship_events e on e.id = ie.ship_event_id
+left join review_pay p on p.ship_event_id = ie.ship_event_id
 where ie.invoice_id = $1
-group by day, ie.soft_reject, ie.cents
-order by day, ie.soft_reject, ie.cents;
+group by day, ie.soft_reject, 3, 4, ie.cents
+order by day, ie.soft_reject, 3, 4, ie.cents;
 
 -- name: ListReviewInvoiceEvents :many
 select ship_event_id, cents from review_invoice_events where invoice_id = $1 order by ship_event_id;
@@ -174,3 +183,54 @@ returning *;
 
 -- name: SetAutoPayReviewTickets :one
 update review_settings set auto_pay_review_tickets = $1, auto_pay_review_tickets_by = $2 returning *;
+
+-- name: LockReviewPricing :exec
+-- One review priced at a time, so two made at once can't both see
+-- themselves in the lead.
+select pg_advisory_xact_lock(7210048);
+
+-- name: CreateReviewPay :exec
+insert into review_pay (ship_event_id, reviewer_id, full_tickets, full_cents, soft_tickets, soft_cents, multiplier_pct, lead)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+on conflict (ship_event_id) do nothing;
+
+-- name: ListUnpricedReviews :many
+-- Reviews without a review_pay row, oldest first. There shouldn't be any:
+-- every decision prices itself.
+select e.* from ship_events e
+where e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
+    and not e.redo and e.actor_id is not null
+    and not exists (select 1 from review_pay p where p.ship_event_id = e.id)
+order by e.created_at, e.id
+limit 1000;
+
+-- name: ListRepriceableReviews :many
+-- Reviews made in [starts, ends) that aren't paid or on an invoice: the
+-- ones a crunch period changing there reprices.
+select p.ship_event_id, e.created_at
+from review_pay p
+join ship_events e on e.id = p.ship_event_id
+where e.created_at >= sqlc.arg(starts) and e.created_at < sqlc.arg(ends)
+    and not exists (select 1 from review_payment_events pe where pe.ship_event_id = p.ship_event_id)
+    and not exists (
+        select 1 from review_invoice_events ie join review_invoices i on i.id = ie.invoice_id
+        where ie.ship_event_id = p.ship_event_id and i.canceled_at is null
+    );
+
+-- name: SetReviewPayRates :exec
+update review_pay set full_tickets = $2, full_cents = $3, soft_tickets = $4, soft_cents = $5, priced_at = now()
+where ship_event_id = $1;
+
+-- name: ReviewPointsUpTo :many
+-- Each reviewer's reviews from starts up to and including the review
+-- (upto_at, upto_id), in quarters: a soft reject (a hard one its check
+-- softened included) is 1, anything else 4. Redos don't count.
+select e.actor_id::bigint as reviewer_id,
+    sum(case when e.kind = 'rejection' and (not e.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)::bigint as quarters
+from ship_events e
+left join hard_reject_checks c on c.ship_event_id = e.id
+where e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
+    and not e.redo and e.actor_id is not null
+    and e.created_at >= sqlc.arg(starts)
+    and (e.created_at, e.id) <= (sqlc.arg(upto_at)::timestamptz, sqlc.arg(upto_id)::bigint)
+group by e.actor_id;

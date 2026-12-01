@@ -1,12 +1,12 @@
 <script>
 	// The top of the review queue: your reviews, how the queue is doing this
-	// week, and the leaderboard. Counts come from GET /review/stats, which
-	// counts a review the same way the admin's pay view does: one decision
-	// on a ship (see backend/db/queries/reviewstats.sql).
+	// week, and the leaderboard. Counts come from GET /review/stats, as the
+	// bonuses count them (points): a decision on a ship, a soft reject a
+	// quarter of one, redos not at all (see backend/db/queries/reviewstats.sql).
 	import { onMount } from 'svelte';
 	import { get } from '#lib/api.js';
 	import { session } from '#lib/session.svelte.js';
-	import { hours } from '#lib/format.js';
+	import { hours, reviewCount } from '#lib/format.js';
 
 	let data = $state(null);
 	let error = $state('');
@@ -28,16 +28,16 @@
 	};
 	const week = $derived(data ? rankIn(data.week) : null);
 	const allTime = $derived(data ? rankIn(data.all_time) : null);
-	const rows = $derived(data ? data[board] : []);
+	const rows = $derived(data ? data[board].filter((r) => r.points > 0) : []);
 	const shown = $derived(rows.slice(0, SHOWN));
 
 	// The week as a bar per day, Monday first. Days still to come stay empty.
 	const days = $derived(data?.days ?? []);
-	const most = $derived(Math.max(1, ...days.map((d) => d.reviews)));
-	const weekTotal = $derived(days.reduce((n, d) => n + d.reviews, 0));
+	const most = $derived(Math.max(1, ...days.map((d) => d.points)));
+	const weekTotal = $derived(days.reduce((n, d) => n + d.points, 0));
 	const dayName = (day, style) => new Date(day + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: style, timeZone: 'UTC' });
 	const dayLabel = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-	const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+	const plural = (n, word) => `${reviewCount(n)} ${word}${n === 1 ? '' : 's'}`;
 	const mine = $derived(rows.findIndex((r) => r.id === me));
 
 	// "Nov 9 – 15", Monday to Sunday in Eastern time.
@@ -67,8 +67,8 @@
 		<div class="part">
 			<h2>You</h2>
 			<ul class="mine">
-				<li title="Decisions on ships: approving, rejecting, passing, signing off or sending back"><strong>{week?.row.reviews ?? 0}</strong><span>Reviews this week</span></li>
-				<li><strong>{allTime?.row.reviews ?? 0}</strong><span>Reviews all time</span></li>
+				<li title="Decisions on ships: approving, rejecting, passing, signing off or sending back. A soft reject counts as a quarter."><strong>{reviewCount(week?.row.points ?? 0)}</strong><span>Reviews this week</span></li>
+				<li title="A soft reject counts as a quarter."><strong>{reviewCount(allTime?.row.points ?? 0)}</strong><span>Reviews all time</span></li>
 				<li title="Hours claimed by the ships you first-reviewed"><strong>{hours(allTime?.row.seconds_first_reviewed ?? 0)}</strong><span>Hours all time</span></li>
 			</ul>
 		</div>
@@ -84,11 +84,11 @@
 			<div class="chart" aria-hidden="true">
 				{#each days as d (d.day)}
 					{@const future = d.day > data.today}
-					<div class="col" class:future class:today={d.day === data.today} title={future ? dayLabel(d.day) : `${dayLabel(d.day)}: ${plural(d.reviews, 'review')}`}>
+					<div class="col" class:future class:today={d.day === data.today} title={future ? dayLabel(d.day) : `${dayLabel(d.day)}: ${plural(d.points, 'review')}`}>
 						<div class="plot">
-							{#if d.reviews}
-								<div class="bar" style:height="{(d.reviews / most) * 100}%">
-									{#if d.day === data.today}<span class="value">{d.reviews}</span>{/if}
+							{#if d.points}
+								<div class="bar" style:height="{(d.points / most) * 100}%">
+									{#if d.day === data.today}<span class="value">{reviewCount(d.points)}</span>{/if}
 								</div>
 							{/if}
 						</div>
@@ -101,7 +101,7 @@
 			<div class="visually-hidden">
 				<table>
 					<caption>Reviews by everyone each day this week</caption>
-					<tbody>{#each days as d (d.day)}<tr><th scope="row">{dayLabel(d.day)}</th><td>{d.reviews}</td></tr>{/each}</tbody>
+					<tbody>{#each days as d (d.day)}<tr><th scope="row">{dayLabel(d.day)}</th><td>{reviewCount(d.points)}</td></tr>{/each}</tbody>
 				</table>
 			</div>
 		</div>
@@ -121,7 +121,7 @@
 							<span class="place">{i + 1}</span>
 							<span class="name" title={r.name}>{r.name}</span>
 							<span class="tag">{#if r.id === me}<span class="badge">You</span>{/if}</span>
-							<span class="count">{r.reviews}</span>
+							<span class="count">{reviewCount(r.points)}</span>
 						</li>
 					{/each}
 					{#if mine >= SHOWN}
@@ -129,7 +129,7 @@
 							<span class="place">{mine + 1}</span>
 							<span class="name" title={rows[mine].name}>{rows[mine].name}</span>
 							<span class="tag"><span class="badge">You</span></span>
-							<span class="count">{rows[mine].reviews}</span>
+							<span class="count">{reviewCount(rows[mine].points)}</span>
 						</li>
 					{/if}
 				</ol>

@@ -6,9 +6,11 @@ package api
 // numbers agree wherever they're shown.
 
 import (
+	"cmp"
 	"encoding/csv"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +49,7 @@ type leaderJSON struct {
 	ID                   int64     `json:"id"`
 	Name                 string    `json:"name"`
 	Reviews              int64     `json:"reviews"`
+	Points               float64   `json:"points"` // as the dashboard and bonuses count: a soft reject is 0.25, redos don't count
 	FirstReviews         int64     `json:"first_reviews"`
 	FraudChecks          int64     `json:"fraud_checks"`
 	HQDecisions          int64     `json:"hq_decisions"`
@@ -57,15 +60,23 @@ type leaderJSON struct {
 func leadersFrom(rows []db.ReviewerStatsRow) []leaderJSON {
 	out := []leaderJSON{}
 	for _, r := range rows {
-		out = append(out, leaderJSON{ID: r.ID, Name: r.Name, Reviews: r.Reviews, FirstReviews: r.FirstReviews,
+		out = append(out, leaderJSON{ID: r.ID, Name: r.Name, Reviews: r.Reviews, Points: float64(r.Quarters) / 4, FirstReviews: r.FirstReviews,
 			FraudChecks: r.FraudChecks, HQDecisions: r.HqDecisions, SecondsFirstReviewed: r.SecondsFirstReviewed,
 			LastReviewAt: r.LastReviewAt})
 	}
 	return out
 }
 
+// byPoints puts the most points first, as the dashboard ranks people.
+func byPoints(leaders []leaderJSON) []leaderJSON {
+	slices.SortStableFunc(leaders, func(x, y leaderJSON) int { return cmp.Compare(y.Points, x.Points) })
+	return leaders
+}
+
 // reviewStats is GET /review/stats: this week's leaderboard and the all-time
-// one, and how the queue is doing. Names only: no emails or Slack IDs.
+// one, and how the queue is doing. Names only: no emails or Slack IDs. The
+// dashboard counts points (a soft reject is a quarter of a review, as the
+// bonuses count them); reviews is every decision, as pay counts them.
 func (a *API) reviewStats(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	weekStart, weekEnd := reviewWeek(now)
@@ -91,17 +102,18 @@ func (a *API) reviewStats(w http.ResponseWriter, r *http.Request) {
 	}
 	// Every day of the week, Monday first, with none for days without any.
 	type dayJSON struct {
-		Day     string `json:"day"` // YYYY-MM-DD, Eastern
-		Reviews int64  `json:"reviews"`
+		Day     string  `json:"day"` // YYYY-MM-DD, Eastern
+		Reviews int64   `json:"reviews"`
+		Points  float64 `json:"points"`
 	}
-	counts := map[string]int64{}
+	counts := map[string]db.ReviewsPerDayRow{}
 	for _, row := range perDay {
-		counts[row.Day] = row.Reviews
+		counts[row.Day] = row
 	}
 	days := []dayJSON{}
 	for i := 0; i < 7; i++ {
 		day := weekStart.AddDate(0, 0, i).Format(time.DateOnly)
-		days = append(days, dayJSON{day, counts[day]})
+		days = append(days, dayJSON{day, counts[day].Reviews, float64(counts[day].Quarters) / 4})
 	}
 	var reviewedThisWeek int64
 	for _, row := range week {
@@ -130,7 +142,7 @@ func (a *API) reviewStats(w http.ResponseWriter, r *http.Request) {
 		Week      []leaderJSON `json:"week"`
 		AllTime   []leaderJSON `json:"all_time"`
 		Pace      paceJSON     `json:"pace"`
-	}{weekStart, weekEnd, now.In(reviewZone).Format(time.DateOnly), days, leadersFrom(week), leadersFrom(allTime), p})
+	}{weekStart, weekEnd, now.In(reviewZone).Format(time.DateOnly), days, byPoints(leadersFrom(week)), byPoints(leadersFrom(allTime)), p})
 }
 
 // reviewPeriod reads ?from=YYYY-MM-DD&to=YYYY-MM-DD, both days included, in
@@ -161,6 +173,7 @@ type reviewerPayJSON struct {
 	Email                string    `json:"email,omitempty"`    // admins only
 	SlackID              *string   `json:"slack_id,omitempty"` // admins only
 	Reviews              int64     `json:"reviews"`
+	Points               float64   `json:"points"` // as the dashboard and bonuses count: a soft reject is 0.25, redos don't count
 	FirstReviews         int64     `json:"first_reviews"`
 	FirstApprovals       int64     `json:"first_approvals"`
 	FirstRejections      int64     `json:"first_rejections"`

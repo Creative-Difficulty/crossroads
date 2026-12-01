@@ -83,6 +83,8 @@ type pricedReview struct {
 	Cents      int32  // worth in US cents
 	State      string // reviewTrial, …
 	HeldFor    string // reviewHeld: "check" or "trial"
+
+	exactTickets, exactCents int64 // its worth with its multiplier, in hundredths
 }
 
 // reviewerAccount is everything about one reviewer's pay.
@@ -201,12 +203,17 @@ func (acc *reviewerAccount) price(crunches []db.ReviewCrunchPeriod) {
 		upheld := hard && (!r.Checked || deref(r.CheckVerdict) == verdictUpheld)
 		r.SoftReject = r.Kind == db.ShipEventKindRejection && !upheld && !checking
 		r.SoftRate = r.SoftReject && !r.CreatedAt.Before(softRejectsPaidLessFrom)
-		switch {
-		case r.SoftRate:
-			r.Tickets, r.Cents = softTicketsPerReview, softCentsPerReview
-		default:
-			r.Tickets, r.Cents = crunchRate(crunches, r.CreatedAt)
+		// The rates it was made at (review_pay), or now's if it isn't priced.
+		fullT, fullC, softT, softC := reviewRates(crunches, r.CreatedAt)
+		if r.FullTickets != nil {
+			fullT, fullC, softT, softC = *r.FullTickets, *r.FullCents, *r.SoftTickets, *r.SoftCents
 		}
+		r.Tickets, r.Cents = fullT, fullC
+		if r.SoftReject {
+			r.Tickets, r.Cents = softT, softC
+		}
+		// In hundredths, with its multiplier; rounded a day at a time below.
+		r.exactTickets, r.exactCents = int64(r.Tickets)*int64(r.MultiplierPct), int64(r.Cents)*int64(r.MultiplierPct)
 		trial := acc.TrialApplies && i < trialReviews
 		if trial {
 			acc.TrialEvents = append(acc.TrialEvents, r.ID)
@@ -237,6 +244,63 @@ func (acc *reviewerAccount) price(crunches []db.ReviewCrunchPeriod) {
 			r.State = reviewOwed
 		}
 	}
+	acc.roundDays()
+}
+
+// roundDays turns the exact worth (in hundredths, from multipliers) of the
+// reviews still to be paid into whole tickets and cents: each day's total is
+// rounded once, half up, and shared out over its reviews, the ones with the
+// biggest fractions getting the extra. 3 reviews at 4.4 tickets make 13,
+// not 12. Paid and invoiced reviews keep what they were paid, and the trial's
+// aren't paid one by one.
+func (acc *reviewerAccount) roundDays() {
+	for start := 0; start < len(acc.Reviews); {
+		end := start
+		var day []*pricedReview
+		for ; end < len(acc.Reviews) && acc.Reviews[end].Day == acc.Reviews[start].Day; end++ {
+			if r := &acc.Reviews[end]; r.State == reviewOwed || r.State == reviewHeld {
+				day = append(day, r)
+			}
+		}
+		apportion(day, func(r *pricedReview) (*int32, int64) { return &r.Tickets, r.exactTickets })
+		apportion(day, func(r *pricedReview) (*int32, int64) { return &r.Cents, r.exactCents })
+		start = end
+	}
+}
+
+// apportion sets each review's amount (field gives where it goes and the
+// exact hundredths) so they add up to the rounded total.
+func apportion(reviews []*pricedReview, field func(*pricedReview) (*int32, int64)) {
+	var total int64
+	for _, r := range reviews {
+		_, exact := field(r)
+		total += exact
+	}
+	left := (total+50)/100 - func() (n int64) {
+		for _, r := range reviews {
+			_, exact := field(r)
+			n += exact / 100
+		}
+		return n
+	}()
+	order := make([]int, len(reviews))
+	for i := range order {
+		order[i] = i
+	}
+	// Biggest fraction first; the earlier review on a tie.
+	slices.SortStableFunc(order, func(x, y int) int {
+		_, ex := field(reviews[x])
+		_, ey := field(reviews[y])
+		return cmp.Compare(ey%100, ex%100)
+	})
+	for _, i := range order {
+		out, exact := field(reviews[i])
+		*out = int32(exact / 100)
+		if left > 0 && exact%100 > 0 {
+			*out++
+			left--
+		}
+	}
 }
 
 // crunchRate is what a full review made at t is worth.
@@ -261,6 +325,7 @@ type payDayJSON struct {
 	Owed        int    `json:"owed"`
 	Held        int    `json:"held"`
 	Trial       int    `json:"trial"`
+	Lead        int    `json:"lead"`    // reviews that earned the lead multiplier
 	Tickets     int64  `json:"tickets"` // what the day's reviews are worth, in their method
 	Cents       int64  `json:"cents"`
 }
@@ -278,6 +343,9 @@ func payDays(acc *reviewerAccount) []payDayJSON {
 		d.Reviews++
 		if r.SoftReject {
 			d.SoftRejects++
+		}
+		if r.Lead {
+			d.Lead++
 		}
 		switch r.State {
 		case reviewPaid:
@@ -323,6 +391,7 @@ type ratesJSON struct {
 	Cents       int          `json:"cents"`
 	SoftTickets int          `json:"soft_tickets"`
 	SoftCents   int          `json:"soft_cents"`
+	LeadPct     int          `json:"lead_pct"` // what a review in the week's lead pays, in percent
 	Crunches    []crunchJSON `json:"crunches"` // the latest first
 }
 
@@ -376,7 +445,7 @@ func (a *API) payRates(ctx context.Context) (ratesJSON, error) {
 		return ratesJSON{}, err
 	}
 	out := ratesJSON{Tickets: baseTicketsPerReview, Cents: baseCentsPerReview, SoftTickets: softTicketsPerReview, SoftCents: softCentsPerReview,
-		Crunches: []crunchJSON{}}
+		LeadPct: leadMultiplierPct, Crunches: []crunchJSON{}}
 	for _, c := range crunches {
 		out.Crunches = append(out.Crunches, toCrunchJSON(c))
 	}
@@ -633,6 +702,7 @@ func (a *API) getInvoice(w http.ResponseWriter, r *http.Request) {
 		Cents      int32  `json:"cents"`  // each
 		Amount     int64  `json:"amount"` // cents
 		Crunch     bool   `json:"crunch"` // reviews at a crunch period's rate
+		Lead       bool   `json:"lead"`   // reviews in the week's lead, at 1.1x
 	}
 	out := struct {
 		invoiceJSON
@@ -644,7 +714,7 @@ func (a *API) getInvoice(w http.ResponseWriter, r *http.Request) {
 		Lines: []lineJSON{}}
 	for _, l := range lines {
 		out.Lines = append(out.Lines, lineJSON{Day: l.Day, SoftReject: l.SoftReject, Reviews: l.Reviews, Cents: l.Cents, Amount: l.Reviews * int64(l.Cents),
-			Crunch: !l.SoftReject && l.Cents > baseCentsPerReview})
+			Crunch: !l.SoftReject && l.Crunch, Lead: l.Lead})
 	}
 	if id := row.ReviewInvoice.PaymentID; id != nil {
 		payments, err := a.Queries.ListReviewPayments(r.Context(), []string{payInUSD})
@@ -1223,8 +1293,12 @@ func (a *API) adminCreateCrunch(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, p)
 		return
 	}
-	c, err := a.Queries.CreateCrunchPeriod(r.Context(), db.CreateCrunchPeriodParams{Name: body.Name, StartsAt: body.StartsAt, EndsAt: body.EndsAt,
-		TicketsPerReview: body.TicketsPerReview, CentsPerReview: body.CentsPerReview, CreatedBy: &admin.ID})
+	var c db.ReviewCrunchPeriod
+	err := a.withCrunchChange(r.Context(), 0, func(q *db.Queries) (err error) {
+		c, err = q.CreateCrunchPeriod(r.Context(), db.CreateCrunchPeriodParams{Name: body.Name, StartsAt: body.StartsAt, EndsAt: body.EndsAt,
+			TicketsPerReview: body.TicketsPerReview, CentsPerReview: body.CentsPerReview, CreatedBy: &admin.ID})
+		return err
+	})
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -1247,8 +1321,12 @@ func (a *API) adminUpdateCrunch(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, p)
 		return
 	}
-	c, err := a.Queries.UpdateCrunchPeriod(r.Context(), db.UpdateCrunchPeriodParams{ID: id, Name: body.Name, StartsAt: body.StartsAt,
-		EndsAt: body.EndsAt, TicketsPerReview: body.TicketsPerReview, CentsPerReview: body.CentsPerReview})
+	var c db.ReviewCrunchPeriod
+	err := a.withCrunchChange(r.Context(), id, func(q *db.Queries) (err error) {
+		c, err = q.UpdateCrunchPeriod(r.Context(), db.UpdateCrunchPeriodParams{ID: id, Name: body.Name, StartsAt: body.StartsAt,
+			EndsAt: body.EndsAt, TicketsPerReview: body.TicketsPerReview, CentsPerReview: body.CentsPerReview})
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		respond.Error(w, http.StatusNotFound, "That crunch period doesn't exist.")
 		return
@@ -1260,13 +1338,63 @@ func (a *API) adminUpdateCrunch(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, toCrunchJSON(c))
 }
 
+// withCrunchChange makes a change to the crunch periods (change) and
+// reprices the unpaid reviews in the times it touched: crunch period id's
+// as it was (0 for a new one) and as it is.
+func (a *API) withCrunchChange(ctx context.Context, id int64, change func(q *db.Queries) error) error {
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	q := a.Queries.WithTx(tx)
+	windows := func() ([][2]time.Time, error) {
+		crunches, err := q.ListCrunchPeriods(ctx)
+		var out [][2]time.Time
+		for _, c := range crunches {
+			if c.ID == id {
+				out = append(out, [2]time.Time{c.StartsAt, c.EndsAt})
+			}
+		}
+		return out, err
+	}
+	before, err := windows()
+	if err != nil {
+		return err
+	}
+	if err := change(q); err != nil {
+		return err
+	}
+	if id == 0 { // a new one: the latest
+		crunches, err := q.ListCrunchPeriods(ctx)
+		if err != nil {
+			return err
+		}
+		id = slices.MaxFunc(crunches, func(x, y db.ReviewCrunchPeriod) int { return cmp.Compare(x.ID, y.ID) }).ID
+	}
+	after, err := windows()
+	if err != nil {
+		return err
+	}
+	for _, w := range append(before, after...) {
+		if err := repriceReviews(ctx, q, w[0], w[1]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // adminDeleteCrunch is DELETE /superadmin/crunch-periods/{periodID}.
 func (a *API) adminDeleteCrunch(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "periodID")
 	if !ok {
 		return
 	}
-	n, err := a.Queries.DeleteCrunchPeriod(r.Context(), id)
+	var n int64
+	err := a.withCrunchChange(r.Context(), id, func(q *db.Queries) (err error) {
+		n, err = q.DeleteCrunchPeriod(r.Context(), id)
+		return err
+	})
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return

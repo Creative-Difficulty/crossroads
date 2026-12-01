@@ -25,10 +25,16 @@ select
     ))::bigint as later_sent_back,
     -- The hours the ships claimed, for the first reviews: how much work was looked at.
     coalesce(sum(submissions.new_seconds) filter (where d.stage = 'pending'), 0)::bigint as seconds_first_reviewed,
-    max(d.created_at)::timestamptz as last_review_at
+    max(d.created_at)::timestamptz as last_review_at,
+    -- What the dashboard and the bonuses count, in quarters: a soft reject
+    -- (a hard one its check softened included) is a quarter of a review,
+    -- and redos don't count. Same as ReviewPointsUpTo.
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+        filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
 join users on users.id = d.actor_id
 join submissions on submissions.id = d.submission_id
+left join hard_reject_checks c on c.ship_event_id = d.id
 where d.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
     and d.created_at >= sqlc.arg(starts) and d.created_at < sqlc.arg(ends)
 group by users.id
@@ -39,8 +45,11 @@ order by reviews desc, users.name, users.id;
 -- dashboard's chart. Days without any aren't listed.
 select
     to_char(d.created_at at time zone 'America/New_York', 'YYYY-MM-DD')::text as day,
-    count(*)::bigint as reviews
+    count(*)::bigint as reviews,
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+        filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
+left join hard_reject_checks c on c.ship_event_id = d.id
 where d.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
     and d.created_at >= sqlc.arg(starts) and d.created_at < sqlc.arg(ends)
 group by 1

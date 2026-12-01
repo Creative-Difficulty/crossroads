@@ -642,12 +642,14 @@ Priority review first, then oldest first. `422` for an unknown stage. `POST /api
 
 The dashboard at the top of the queue: this week's leaderboard and the all-time one, and how the queue is doing. A **review** is one decision on a ship, its timeline event: approving or rejecting at the first review, passing or rejecting at the fraud check, signing off or rejecting at HQ, or sending back. Comments, notes and edits aren't reviews, and Sidekick decisions count the same. The admin's pay view below counts the same way. Weeks run Monday 12:00 AM to Monday 12:00 AM Eastern.
 
+The dashboard shows **points** instead, which the bonuses count too: a soft reject (a hard one its check softened included) is a quarter of a review, and redos don't count. `reviews` stays the plain count.
+
 ```ts
 {
   week_start: string; week_end: string;
   today: string;                       // YYYY-MM-DD, Eastern
-  days: { day: string; reviews: number }[]; // this week, Monday first: reviews by everyone
-  week: Leader[]; all_time: Leader[]; // most reviews first; names only
+  days: { day: string; reviews: number; points: number }[]; // this week, Monday first: by everyone
+  week: Leader[]; all_time: Leader[]; // most points first; names only
   pace: {
     reviewed: number;              // reviews this week, by everyone
     shipped: number;               // ships submitted this week
@@ -657,8 +659,37 @@ The dashboard at the top of the queue: this week's leaderboard and the all-time 
     median_wait_seconds: number | null; // for a first review, over the last 7 days
   };
 }
-Leader = { id; name; reviews; first_reviews; fraud_checks; hq_decisions; seconds_first_reviewed; last_review_at }
+Leader = { id; name; reviews; points; first_reviews; fraud_checks; hq_decisions; seconds_first_reviewed; last_review_at }
 ```
+
+### `GET /api/review/bonuses`
+
+The bonuses under the dashboard, for the viewer (`backend/api/reviewbonuses.go`). Counted in points, as above; days and weeks are Eastern.
+
+- **Daily shipment:** 3 tickets for 3 reviews in a day. **Weekly shipment:** 8 tickets for 10 in a week. Tickets whatever the reviewer is paid in, straight onto their balance as a `review_bonus` entry, once per day or week (`review_bonuses`). They wait for the reviewer's trial to pass, then come at once. A background job gives them every minute; this route gives the viewer's first.
+- **First place:** a review that leaves its reviewer with more points that week than anyone else (a tie isn't a lead) pays 1.1x. It's settled when the review is made and kept with it (`review_pay`, below).
+
+Both count from `review_settings.bonuses_from` (when migration 52 ran); the day and week it falls in count whole.
+
+```ts
+{
+  today: string; day_end: string; week_start: string; week_end: string; // the ends: when they reset
+  trial_passed: boolean;
+  daily: Shipment; weekly: Shipment;
+  lead_pct: number;                       // 110
+  leader: { id; name; reviews } | null;   // null: nobody yet, or a tie
+  second: { id; name; reviews } | null;   // the next one down; in a tie, the other at the top
+  tied: boolean; top_reviews: number;
+  you_lead: boolean;
+  behind: number;                         // points until they'd be alone in the lead
+  lead_reviews: number;                   // their reviews this week that earned the multiplier
+}
+Shipment = { reviews: number; goal: number; tickets: number; earned: boolean; given: boolean; counting: boolean }
+```
+
+### `POST /api/review/usage`
+
+How reviewers and admins use the platform (`backend/api/usage.go`, `platform/src/lib/usage.js`). Reviewer and admin pages send batches of `{events: [{kind, target, page, submission_id?, ms?}]}`, up to 100 at once → `204`. Participants get `403`: they're never tracked. `kind` is `page` (a page or tab), `link` (a resource opened from a ship: demo, repo, Telescreen, a GitHub commit…), `panel` (a tab clicked to), `view` (a part of the review page on screen, `ms` its total time), `edit` (a field changed, once per ship) or `action` (a button, a feedback template). `target` and `page` are slugs set in the frontend (`data-track` names), never typed text; malformed events are dropped, not refused.
 
 ### `POST /api/review/next`
 
@@ -804,18 +835,20 @@ interface AdminUser {
 
 `GET /api/admin/reviewer-stats?from=2026-11-09&to=2026-11-15` counts each person's reviews (as defined under `GET /api/review/stats`) for those days, both included, midnight to midnight Eastern. Without `from` and `to` it's this week. Each row has `name`, `email`, `slack_id`, `reviews` (the total), `first_reviews` with `first_approvals` and `first_rejections`, `fraud_checks`, `hq_decisions`, `later_sent_back` (first reviews whose approval was later sent back; they still count), `seconds_first_reviewed` and `last_review_at`. Ships can't be deleted and events never are, so a finished period's counts never change.
 
-`GET /api/admin/reviews?from=&to=[&reviewer=ID]` lists the reviews behind the counts, oldest first. Add `&format=csv` to either for a spreadsheet; cells a spreadsheet would read as a formula get a leading apostrophe. The admin page shows these as **Admin review stats**.
+`GET /api/admin/reviews?from=&to=[&reviewer=ID]` lists the reviews behind the counts, oldest first. Add `&format=csv` to either for a spreadsheet; cells a spreadsheet would read as a formula get a leading apostrophe. The admin page shows these as **Review stats**.
+
+`GET /api/admin/usage?from=&to=[&reviewer=ID]` (admin page, under **Review stats**) reads them back for those days (Eastern, both included; this week without them): `targets` (`{kind, target, uses, people, ships, median_ms, total_ms}`, everyone's or one person's), `people` (per person: `ships_opened, links, panels, edits, pages, view_ms`, and from their decisions, redos left out: `reviews, approvals, soft_rejects, hard_rejects, sent_back, hard_rejects_softened, approvals_sent_back, seconds_approved, seconds_claimed, deflated, over_hackatime, median_feedback_chars, timed, median_seconds`, the last two being time from first opening the ship, within 6 hours, to deciding), and `heatmap` (`{weekday, hour, reviews}`, Eastern, 1 is Monday).
 
 ### Reviewer pay
 
-Each review is worth 4 tickets or 60¢, or a crunch period's rate if it was made in one (the highest if two overlap); a soft reject 1 ticket or 15¢ (before Nov 25, 2026 at 10:30 AM Eastern it was a full review); a hard reject a full review once its check upholds it, and a soft reject if the check doesn't. A review is what the review stats count, except redos (a reviewer changing a review sent back to them, migration 39). A reviewer's first 10 reviews are a trial, worth 45 tickets together, paid when a superadmin passes it after looking them over; nothing else of theirs is paid until then. Everyone with more than 10 reviews when this began passed (migration 47), and anyone some of whose first 10 were paid the old way has no trial. What each review was paid is kept with it (`review_payment_events.amount`), so changing a rate or crunch period only changes what's unpaid. Days are Eastern. Code: `backend/api/compensation.go`.
+Each review is worth 4 tickets or 60¢, or a crunch period's rate if it was made in one (the highest if two overlap); a soft reject 1 ticket or 15¢ (before Nov 25, 2026 at 10:30 AM Eastern it was a full review); a hard reject a full review once its check upholds it, and a soft reject if the check doesn't. A review is what the review stats count, except redos (a reviewer changing a review sent back to them, migration 39). A reviewer's first 10 reviews are a trial, worth 45 tickets together, paid when a superadmin passes it after looking them over; nothing else of theirs is paid until then. Everyone with more than 10 reviews when this began passed (migration 47), and anyone some of whose first 10 were paid the old way has no trial. Each review's pay is fixed when it's made (`review_pay`, migration 52): the full and soft-reject rates at the time, and the 1.1x first-place multiplier if it earned it. Its worth is the rate for what it turned out to be, times the multiplier. Each day's unpaid reviews are rounded once, half up, and shared out over them (3 at 4.4 tickets make 13), so a payment or invoice adds up exactly. Adding, changing or removing a crunch period reprices the unpaid, uninvoiced reviews in its time; otherwise rates never change once a review is made. What each review was paid is kept with it (`review_payment_events.amount`). Days are Eastern. Code: `backend/api/compensation.go`.
 
 **Reviewers** (`/api/review/...`, anyone who can review):
 
-- **`GET /api/review/compensation`** → `{state, trial, method, asked, usd_enabled, rates, days, owed, held_for_check, held_for_trial, invoiced_cents, paid_tickets, paid_cents, invoices}`. `state` is `locked` until their 10 trial reviews are done (`days` is empty), `trial_check` until a superadmin passes the trial, then `open`. `days` is `{day, reviews, soft_rejects, paid, invoiced, owed, held, trial, tickets, cents}`, oldest first; `tickets`/`cents` are what the day's reviews came to (paid, in what they were paid in) or come to (in how they're paid). `owed` is `{reviews, tickets, cents}`, what can be paid now. `rates` is `{tickets, cents, soft_tickets, soft_cents, crunches}`.
+- **`GET /api/review/compensation`** → `{state, trial, method, asked, usd_enabled, rates, days, owed, held_for_check, held_for_trial, invoiced_cents, paid_tickets, paid_cents, invoices}`. `state` is `locked` until their 10 trial reviews are done (`days` is empty), `trial_check` until a superadmin passes the trial, then `open`. `days` is `{day, reviews, soft_rejects, paid, invoiced, owed, held, trial, lead, tickets, cents}` (`lead`: reviews at the first-place multiplier), oldest first; `tickets`/`cents` are what the day's reviews came to (paid, in what they were paid in) or come to (in how they're paid). `owed` is `{reviews, tickets, cents}`, what can be paid now. `rates` is `{tickets, cents, soft_tickets, soft_cents, lead_pct, crunches}`.
 - **`PUT /api/review/compensation/method`** `{"method": "tickets" | "usd"}`. Dollars are `403` ("ask in #crossroads-railyard") until a superadmin sets them up as a contractor.
 - **`POST /api/review/compensation/invoices`** → `201` invoice: contractors paid in dollars, once the trial passed. It takes every review they're owed for, with its amount, and no other invoice can take them unless it's canceled. `409` if nothing's owed.
-- **`GET /api/review/compensation/invoices/{id}`** → the invoice (`number` like `CR-0007`, `status` open, paid or canceled) with `lines` (`{day, soft_reject, reviews, cents, amount}`) and the reviewer's name, email and Slack ID. Their own, or any for a superadmin; `404` otherwise. `/review/invoices/{id}` shows it ready to print.
+- **`GET /api/review/compensation/invoices/{id}`** → the invoice (`number` like `CR-0007`, `status` open, paid or canceled) with `lines` (`{day, soft_reject, crunch, lead, reviews, cents, amount}`) and the reviewer's name, email and Slack ID. Their own, or any for a superadmin; `404` otherwise. `/review/invoices/{id}` shows it ready to print.
 - **`POST /api/review/compensation/invoices/{id}/cancel`**: an open invoice, by its reviewer or a superadmin. `409` if it's paid or canceled.
 
 **Superadmins** (`403` for anyone else):

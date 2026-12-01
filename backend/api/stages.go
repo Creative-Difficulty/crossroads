@@ -460,6 +460,10 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 	if out.Event, err = q.AddShipEvent(ctx, event); err != nil {
 		return out, err
 	}
+	// Its pay, as of now (reviewpay.go).
+	if err := priceReview(ctx, q, out.Event); err != nil {
+		return out, err
+	}
 	if flagged != nil {
 		if _, err := q.AddShipEvent(ctx, *flagged); err != nil {
 			return out, err

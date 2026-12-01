@@ -242,10 +242,16 @@ select
     ))::bigint as later_sent_back,
     -- The hours the ships claimed, for the first reviews: how much work was looked at.
     coalesce(sum(submissions.new_seconds) filter (where d.stage = 'pending'), 0)::bigint as seconds_first_reviewed,
-    max(d.created_at)::timestamptz as last_review_at
+    max(d.created_at)::timestamptz as last_review_at,
+    -- What the dashboard and the bonuses count, in quarters: a soft reject
+    -- (a hard one its check softened included) is a quarter of a review,
+    -- and redos don't count. Same as ReviewPointsUpTo.
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+        filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
 join users on users.id = d.actor_id
 join submissions on submissions.id = d.submission_id
+left join hard_reject_checks c on c.ship_event_id = d.id
 where d.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
     and d.created_at >= $1 and d.created_at < $2
 group by users.id
@@ -271,6 +277,7 @@ type ReviewerStatsRow struct {
 	LaterSentBack        int64
 	SecondsFirstReviewed int64
 	LastReviewAt         time.Time
+	Quarters             int64
 }
 
 // Review counts, for the reviewers' dashboard and for paying reviewers.
@@ -306,6 +313,7 @@ func (q *Queries) ReviewerStats(ctx context.Context, arg ReviewerStatsParams) ([
 			&i.LaterSentBack,
 			&i.SecondsFirstReviewed,
 			&i.LastReviewAt,
+			&i.Quarters,
 		); err != nil {
 			return nil, err
 		}
@@ -320,8 +328,11 @@ func (q *Queries) ReviewerStats(ctx context.Context, arg ReviewerStatsParams) ([
 const reviewsPerDay = `-- name: ReviewsPerDay :many
 select
     to_char(d.created_at at time zone 'America/New_York', 'YYYY-MM-DD')::text as day,
-    count(*)::bigint as reviews
+    count(*)::bigint as reviews,
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+        filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
+left join hard_reject_checks c on c.ship_event_id = d.id
 where d.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
     and d.created_at >= $1 and d.created_at < $2
 group by 1
@@ -334,8 +345,9 @@ type ReviewsPerDayParams struct {
 }
 
 type ReviewsPerDayRow struct {
-	Day     string
-	Reviews int64
+	Day      string
+	Reviews  int64
+	Quarters int64
 }
 
 // Reviews by everyone on each Eastern day in [starts, ends), for the
@@ -349,7 +361,7 @@ func (q *Queries) ReviewsPerDay(ctx context.Context, arg ReviewsPerDayParams) ([
 	var items []ReviewsPerDayRow
 	for rows.Next() {
 		var i ReviewsPerDayRow
-		if err := rows.Scan(&i.Day, &i.Reviews); err != nil {
+		if err := rows.Scan(&i.Day, &i.Reviews, &i.Quarters); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -233,6 +233,8 @@ func main() {
 	// Reviewer pay in tickets, when a superadmin has switched it to
 	// automatic (api/compensation.go).
 	go apiRoutes.RunReviewTicketPayouts(ctx, 10*time.Minute)
+	// Reviewer bonus tickets as they're earned (api/reviewbonuses.go).
+	go apiRoutes.RunReviewBonuses(ctx, time.Minute)
 
 	// Each project's Hackatime time per day, for the admin activity page.
 	poller := &activity.Poller{Pool: pool, Queries: db.New(pool), Hackatime: apiRoutes.Hackatime, Start: hoursStart}

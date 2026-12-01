@@ -8,11 +8,13 @@
 	import { hours, date } from '#lib/format.js';
 	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time } from '#lib/review.js';
 	import ReviewDashboard from '#lib/review/ReviewDashboard.svelte';
+	import ReviewBonuses from '#lib/review/ReviewBonuses.svelte';
 	import PastReviews from '#lib/review/PastReviews.svelte';
 	import Prereviews from '#lib/review/Prereviews.svelte';
 	import ReviewStats from '#lib/review/ReviewStats.svelte';
 	import HardRejectChecks from '#lib/review/HardRejectChecks.svelte';
 	import Compensation from '#lib/review/Compensation.svelte';
+	import { track } from '#lib/usage.js';
 
 	// Besides the three queues: decided ships, (HQ and admins) every
 	// rejection, pre-reviews, and the review stats.
@@ -28,6 +30,8 @@
 	const stage = $derived(STAGES[wanted] || EXTRA[wanted] ? wanted : 'review');
 	const queue = $derived(!!STAGES[stage]);
 	const canDecide = $derived(queue && canDecideStage(session.me, stage));
+	// Which tabs reviewers use (see lib/usage.js).
+	$effect(() => track('page', `review.${stage}`, { page: 'review' }));
 
 	let data = $state(null);
 	let error = $state('');
@@ -101,6 +105,7 @@
 </div>
 
 <ReviewDashboard />
+<ReviewBonuses />
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="tabs" role="tablist" aria-label="Review" onkeydown={tabKey}>

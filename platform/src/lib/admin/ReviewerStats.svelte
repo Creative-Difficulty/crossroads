@@ -1,6 +1,7 @@
 <script>
-	// How many reviews each person made in a period, for paying reviewers
-	// (GET /admin/reviewer-stats and /admin/reviews). A review is one decision
+	// The admin page's Review stats: how many reviews each person made in a
+	// period, for paying reviewers (GET /admin/reviewer-stats and
+	// /admin/reviews), then how they use the platform (Usage.svelte). A review is one decision
 	// on a ship; see backend/db/queries/reviewstats.sql. Days run midnight to
 	// midnight Eastern, and a finished period's counts never change.
 	import { onMount } from 'svelte';
@@ -8,6 +9,7 @@
 	import { monday, today, dayLabel } from '../review/period.js';
 	import PeriodPicker from '../review/PeriodPicker.svelte';
 	import ReviewerCounts from '../review/ReviewerCounts.svelte';
+	import Usage from './Usage.svelte';
 
 	let from = $state(monday(today()));
 	let to = $state(today());
@@ -58,6 +60,9 @@
 			<ReviewerCounts reviewers={data.reviewers} {query} base="/admin" />
 		</div>
 	{/if}
+
+	<!-- How reviewers use the platform, for the same days. -->
+	<Usage {from} {to} />
 </div>
 
 <style>

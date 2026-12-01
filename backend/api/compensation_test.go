@@ -44,7 +44,21 @@ func (e *env) reviewAt(t *testing.T, reviewer *db.User, slackID string, body map
 		and kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')`, id, reviewer.ID, at); err != nil {
 		t.Fatal(err)
 	}
+	e.repriceAt(t, id)
 	return id
+}
+
+// repriceAt prices ship id's reviews again, as of when they're now dated:
+// a review prices itself when it's made, which a test moving it doesn't.
+func (e *env) repriceAt(t *testing.T, id int64) {
+	t.Helper()
+	if _, err := e.pool.Exec(context.Background(), `delete from review_pay where ship_event_id in
+		(select id from ship_events where submission_id = $1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.api.PriceMissingReviews(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // trialReviews has reviewer do their 10 trial reviews, on Nov 1.

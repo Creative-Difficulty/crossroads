@@ -140,6 +140,37 @@ func (q *Queries) CreateReviewInvoice(ctx context.Context, arg CreateReviewInvoi
 	return i, err
 }
 
+const createReviewPay = `-- name: CreateReviewPay :exec
+insert into review_pay (ship_event_id, reviewer_id, full_tickets, full_cents, soft_tickets, soft_cents, multiplier_pct, lead)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+on conflict (ship_event_id) do nothing
+`
+
+type CreateReviewPayParams struct {
+	ShipEventID   int64
+	ReviewerID    int64
+	FullTickets   int32
+	FullCents     int32
+	SoftTickets   int32
+	SoftCents     int32
+	MultiplierPct int32
+	Lead          bool
+}
+
+func (q *Queries) CreateReviewPay(ctx context.Context, arg CreateReviewPayParams) error {
+	_, err := q.db.Exec(ctx, createReviewPay,
+		arg.ShipEventID,
+		arg.ReviewerID,
+		arg.FullTickets,
+		arg.FullCents,
+		arg.SoftTickets,
+		arg.SoftCents,
+		arg.MultiplierPct,
+		arg.Lead,
+	)
+	return err
+}
+
 const createReviewPayment = `-- name: CreateReviewPayment :one
 insert into review_payments (reviewer_id, paid_by, currency, reviews, rate, amount, ledger_id, note, trial)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -316,6 +347,50 @@ func (q *Queries) ListPayProfiles(ctx context.Context) ([]ReviewerPayProfile, er
 	return items, nil
 }
 
+const listRepriceableReviews = `-- name: ListRepriceableReviews :many
+select p.ship_event_id, e.created_at
+from review_pay p
+join ship_events e on e.id = p.ship_event_id
+where e.created_at >= $1 and e.created_at < $2
+    and not exists (select 1 from review_payment_events pe where pe.ship_event_id = p.ship_event_id)
+    and not exists (
+        select 1 from review_invoice_events ie join review_invoices i on i.id = ie.invoice_id
+        where ie.ship_event_id = p.ship_event_id and i.canceled_at is null
+    )
+`
+
+type ListRepriceableReviewsParams struct {
+	Starts time.Time
+	Ends   time.Time
+}
+
+type ListRepriceableReviewsRow struct {
+	ShipEventID int64
+	CreatedAt   time.Time
+}
+
+// Reviews made in [starts, ends) that aren't paid or on an invoice: the
+// ones a crunch period changing there reprices.
+func (q *Queries) ListRepriceableReviews(ctx context.Context, arg ListRepriceableReviewsParams) ([]ListRepriceableReviewsRow, error) {
+	rows, err := q.db.Query(ctx, listRepriceableReviews, arg.Starts, arg.Ends)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRepriceableReviewsRow
+	for rows.Next() {
+		var i ListRepriceableReviewsRow
+		if err := rows.Scan(&i.ShipEventID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReviewInvoiceEvents = `-- name: ListReviewInvoiceEvents :many
 select ship_event_id, cents from review_invoice_events where invoice_id = $1 order by ship_event_id
 `
@@ -347,22 +422,27 @@ func (q *Queries) ListReviewInvoiceEvents(ctx context.Context, invoiceID int64) 
 
 const listReviewInvoiceLines = `-- name: ListReviewInvoiceLines :many
 select ((e.created_at at time zone 'America/New_York')::date)::text as day,
-    ie.soft_reject, ie.cents, count(*)::bigint as reviews
+    ie.soft_reject, coalesce(p.lead, false)::boolean as lead, coalesce(p.full_cents > 60, ie.cents > 60)::boolean as crunch,
+    ie.cents, count(*)::bigint as reviews
 from review_invoice_events ie
 join ship_events e on e.id = ie.ship_event_id
+left join review_pay p on p.ship_event_id = ie.ship_event_id
 where ie.invoice_id = $1
-group by day, ie.soft_reject, ie.cents
-order by day, ie.soft_reject, ie.cents
+group by day, ie.soft_reject, 3, 4, ie.cents
+order by day, ie.soft_reject, 3, 4, ie.cents
 `
 
 type ListReviewInvoiceLinesRow struct {
 	Day        string
 	SoftReject bool
+	Lead       bool
+	Crunch     bool
 	Cents      int32
 	Reviews    int64
 }
 
 // An invoice's reviews by Eastern day and rate: one line each.
+// Lead: at the week's leader's multiplier. Crunch: at a crunch period's rate.
 func (q *Queries) ListReviewInvoiceLines(ctx context.Context, invoiceID int64) ([]ListReviewInvoiceLinesRow, error) {
 	rows, err := q.db.Query(ctx, listReviewInvoiceLines, invoiceID)
 	if err != nil {
@@ -375,6 +455,8 @@ func (q *Queries) ListReviewInvoiceLines(ctx context.Context, invoiceID int64) (
 		if err := rows.Scan(
 			&i.Day,
 			&i.SoftReject,
+			&i.Lead,
+			&i.Crunch,
 			&i.Cents,
 			&i.Reviews,
 		); err != nil {
@@ -544,9 +626,15 @@ select e.id, e.actor_id::bigint as reviewer_id, e.kind, e.blocks_resubmit, e.cre
     rp.currency as paid_currency,
     coalesce(rp.trial, false)::boolean as paid_in_trial,
     coalesce(open_invoice.invoice_id, 0)::bigint as invoice_id, -- 0: on none
-    coalesce(open_invoice.cents, 0)::integer as invoice_cents
+    coalesce(open_invoice.cents, 0)::integer as invoice_cents,
+    -- Its pay as fixed when it was made (review_pay); null if it hasn't
+    -- been yet, when it's priced by the rates now.
+    rp_fixed.full_tickets, rp_fixed.full_cents, rp_fixed.soft_tickets, rp_fixed.soft_cents,
+    coalesce(rp_fixed.multiplier_pct, 100)::integer as multiplier_pct,
+    coalesce(rp_fixed.lead, false)::boolean as lead
 from ship_events e
 left join hard_reject_checks c on c.ship_event_id = e.id
+left join review_pay rp_fixed on rp_fixed.ship_event_id = e.id
 left join review_payment_events pe on pe.ship_event_id = e.id
 left join review_payments rp on rp.id = pe.payment_id
 left join lateral (
@@ -578,6 +666,12 @@ type ListReviewsForPayRow struct {
 	PaidInTrial    bool
 	InvoiceID      int64
 	InvoiceCents   int32
+	FullTickets    *int32
+	FullCents      *int32
+	SoftTickets    *int32
+	SoftCents      *int32
+	MultiplierPct  int32
+	Lead           bool
 }
 
 // Every review (what GET /review/stats counts, except redos: a reviewer
@@ -611,6 +705,12 @@ func (q *Queries) ListReviewsForPay(ctx context.Context, reviewerID *int64) ([]L
 			&i.PaidInTrial,
 			&i.InvoiceID,
 			&i.InvoiceCents,
+			&i.FullTickets,
+			&i.FullCents,
+			&i.SoftTickets,
+			&i.SoftCents,
+			&i.MultiplierPct,
+			&i.Lead,
 		); err != nil {
 			return nil, err
 		}
@@ -671,6 +771,51 @@ func (q *Queries) ListTrialReviews(ctx context.Context, actorID *int64) ([]ListT
 	return items, nil
 }
 
+const listUnpricedReviews = `-- name: ListUnpricedReviews :many
+select e.id, e.submission_id, e.kind, e.actor_id, e.stage, e.seconds, e.message, e.internal, e.created_at, e.edited_at, e.deflation_reason, e.blocks_resubmit, e.redo from ship_events e
+where e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
+    and not e.redo and e.actor_id is not null
+    and not exists (select 1 from review_pay p where p.ship_event_id = e.id)
+order by e.created_at, e.id
+limit 1000
+`
+
+// Reviews without a review_pay row, oldest first. There shouldn't be any:
+// every decision prices itself.
+func (q *Queries) ListUnpricedReviews(ctx context.Context) ([]ShipEvent, error) {
+	rows, err := q.db.Query(ctx, listUnpricedReviews)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShipEvent
+	for rows.Next() {
+		var i ShipEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.SubmissionID,
+			&i.Kind,
+			&i.ActorID,
+			&i.Stage,
+			&i.Seconds,
+			&i.Message,
+			&i.Internal,
+			&i.CreatedAt,
+			&i.EditedAt,
+			&i.DeflationReason,
+			&i.BlocksResubmit,
+			&i.Redo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockReviewInvoice = `-- name: LockReviewInvoice :one
 select id, reviewer_id, cents, reviews, first_day, last_day, created_at, canceled_at, canceled_by, payment_id from review_invoices where id = $1 for update
 `
@@ -691,6 +836,17 @@ func (q *Queries) LockReviewInvoice(ctx context.Context, id int64) (ReviewInvoic
 		&i.PaymentID,
 	)
 	return i, err
+}
+
+const lockReviewPricing = `-- name: LockReviewPricing :exec
+select pg_advisory_xact_lock(7210048)
+`
+
+// One review priced at a time, so two made at once can't both see
+// themselves in the lead.
+func (q *Queries) LockReviewPricing(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockReviewPricing)
+	return err
 }
 
 const markReviewInvoicePaid = `-- name: MarkReviewInvoicePaid :one
@@ -788,8 +944,54 @@ func (q *Queries) PassTrial(ctx context.Context, arg PassTrialParams) (ReviewerP
 	return i, err
 }
 
+const reviewPointsUpTo = `-- name: ReviewPointsUpTo :many
+select e.actor_id::bigint as reviewer_id,
+    sum(case when e.kind = 'rejection' and (not e.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)::bigint as quarters
+from ship_events e
+left join hard_reject_checks c on c.ship_event_id = e.id
+where e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
+    and not e.redo and e.actor_id is not null
+    and e.created_at >= $1
+    and (e.created_at, e.id) <= ($2::timestamptz, $3::bigint)
+group by e.actor_id
+`
+
+type ReviewPointsUpToParams struct {
+	Starts time.Time
+	UptoAt time.Time
+	UptoID int64
+}
+
+type ReviewPointsUpToRow struct {
+	ReviewerID int64
+	Quarters   int64
+}
+
+// Each reviewer's reviews from starts up to and including the review
+// (upto_at, upto_id), in quarters: a soft reject (a hard one its check
+// softened included) is 1, anything else 4. Redos don't count.
+func (q *Queries) ReviewPointsUpTo(ctx context.Context, arg ReviewPointsUpToParams) ([]ReviewPointsUpToRow, error) {
+	rows, err := q.db.Query(ctx, reviewPointsUpTo, arg.Starts, arg.UptoAt, arg.UptoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReviewPointsUpToRow
+	for rows.Next() {
+		var i ReviewPointsUpToRow
+		if err := rows.Scan(&i.ReviewerID, &i.Quarters); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setAutoPayReviewTickets = `-- name: SetAutoPayReviewTickets :one
-update review_settings set auto_pay_review_tickets = $1, auto_pay_review_tickets_by = $2 returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by
+update review_settings set auto_pay_review_tickets = $1, auto_pay_review_tickets_by = $2 returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from
 `
 
 type SetAutoPayReviewTicketsParams struct {
@@ -809,6 +1011,7 @@ func (q *Queries) SetAutoPayReviewTickets(ctx context.Context, arg SetAutoPayRev
 		&i.PrereviewsForReviewers,
 		&i.AutoPayReviewTickets,
 		&i.AutoPayReviewTicketsBy,
+		&i.BonusesFrom,
 	)
 	return i, err
 }
@@ -836,6 +1039,30 @@ func (q *Queries) SetPayMethod(ctx context.Context, arg SetPayMethodParams) (Rev
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const setReviewPayRates = `-- name: SetReviewPayRates :exec
+update review_pay set full_tickets = $2, full_cents = $3, soft_tickets = $4, soft_cents = $5, priced_at = now()
+where ship_event_id = $1
+`
+
+type SetReviewPayRatesParams struct {
+	ShipEventID int64
+	FullTickets int32
+	FullCents   int32
+	SoftTickets int32
+	SoftCents   int32
+}
+
+func (q *Queries) SetReviewPayRates(ctx context.Context, arg SetReviewPayRatesParams) error {
+	_, err := q.db.Exec(ctx, setReviewPayRates,
+		arg.ShipEventID,
+		arg.FullTickets,
+		arg.FullCents,
+		arg.SoftTickets,
+		arg.SoftCents,
+	)
+	return err
 }
 
 const setUSDEnabled = `-- name: SetUSDEnabled :one
