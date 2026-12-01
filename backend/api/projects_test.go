@@ -261,10 +261,13 @@ type project struct {
 }
 
 type submission struct {
-	ID                int64   `json:"id"`
-	Status            string  `json:"status"`
-	NewSeconds        int     `json:"new_seconds"`
-	NotesForReviewers *string `json:"notes_for_reviewers"`
+	ID                int64     `json:"id"`
+	Status            string    `json:"status"`
+	NewSeconds        int       `json:"new_seconds"`
+	NotesForReviewers *string   `json:"notes_for_reviewers"`
+	Changes           *string   `json:"changes"`
+	SubmittedAt       time.Time `json:"submitted_at"`
+	CountedAt         time.Time `json:"counted_at"`
 }
 
 type apiError struct {
@@ -291,10 +294,12 @@ func (e *env) createProject(t *testing.T, user *db.User, body map[string]any) pr
 	return p
 }
 
+// submit ships a project. A re-ship has to say what changed; a first ship
+// ignores it, so it's always sent.
 func (e *env) submit(t *testing.T, user *db.User, projectID int64) (int, submission, apiError) {
 	t.Helper()
 	var raw json.RawMessage
-	status := e.call(t, user, "POST", "/api/projects/"+itoa(projectID)+"/submissions", nil, &raw)
+	status := e.call(t, user, "POST", "/api/projects/"+itoa(projectID)+"/submissions", map[string]any{"changes": "More of it."}, &raw)
 	var s submission
 	var problem apiError
 	json.Unmarshal(raw, &s)
@@ -515,7 +520,8 @@ func TestNotesForReviewers(t *testing.T) {
 	ship := func(notes string) (int, submission) {
 		t.Helper()
 		var s submission
-		status := e.call(t, user, "POST", "/api/projects/"+itoa(p.ID)+"/submissions", map[string]any{"notes_for_reviewers": notes}, &s)
+		// The second ship is a re-ship, which says what changed.
+		status := e.call(t, user, "POST", "/api/projects/"+itoa(p.ID)+"/submissions", map[string]any{"notes_for_reviewers": notes, "changes": "A new map."}, &s)
 		return status, s
 	}
 

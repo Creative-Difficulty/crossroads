@@ -142,6 +142,8 @@ The second limit catches:
 - renaming a Hackatime project, which moves its time under a new name
 - linking the same time somewhere else after it's paid
 
+**Adding time to a ship in review** (`recount`, `POST /api/projects/{id}/submissions/{sid}/recount`) counts the same two limits with that ship's own `new_seconds` taken back out of both sums first, so the ship ends up claiming exactly what shipping now would have, and anything not above what it claims already is refused. Only `new_seconds`, `hackatime_seconds` and `counted_at` change; `submitted_at` is its place in the queue. A ship's window (its commits, Hackatime days and Airtable date range) ends at `counted_at`, and a re-ship's starts at the last approved ship's `counted_at`.
+
 Rejected submissions aren't counted as claimed, so their time goes back into the pool, except on a hard-rejected project: its time is forfeit, so every ship it made counts as claimed and none of it can be shipped on another project.
 
 ### Hard rejects forfeit tickets
@@ -150,7 +152,7 @@ A hard reject (a reviewer's, or HQ blocking a project by hand) takes back every 
 
 Letting the project ship again, or undoing the rejection, gives the tickets back only if HQ or the admin ticks the box for it (`restore_stamps`): one `restore` entry per ship for what it forfeited (`RestoreProjectStamps`). Otherwise they stay taken; an admin can still credit someone by hand with an adjustment. Migration 43 forfeited the tickets of every project already hard-rejected when it ran.
 
-To keep this airtight under concurrency, `submit` asks Hackatime first (it's slow), then locks the person's `users` row, re-reads all their links, and gives up with `409` if they changed in the meantime. Creating, editing and deleting projects also lock the `users` row, so links and submissions for one person change one at a time. `api/dupes_test.go` holds two submissions at a barrier to prove the lock matters.
+To keep this airtight under concurrency, `submit` and `recount` ask Hackatime first (it's slow), then lock the person's `users` row (`lockForShipping`), re-read all their links, and give up with `409` if they changed in the meantime. Creating, editing and deleting projects also lock the `users` row, so links and submissions for one person change one at a time. `api/dupes_test.go` holds two submissions at a barrier to prove the lock matters.
 
 Other protections:
 - Each submission records the Hackatime projects it counted. Once one is approved, those links are fixed to that project.

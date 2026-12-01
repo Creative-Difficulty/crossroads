@@ -102,8 +102,9 @@ func fraudReasonText(reasons []string, checks []check) string {
 	return strings.Join(lines, "\n")
 }
 
-// windowStart is when the time a ship claims starts: the project's last
-// approved ship before it, or when the project's time starts counting.
+// windowStart is when the time a ship claims starts: where the project's
+// last approved ship before it stopped counting, or when the project's time
+// starts counting. The window ends at the ship's own counted_at.
 func (a *API) windowStart(ctx context.Context, project db.Project, s db.Submission) (start time.Time, reship bool, err error) {
 	start = project.CountsFrom(a.HoursStart)
 	earlier, err := a.Queries.ListSubmissions(ctx, s.ProjectID)
@@ -111,8 +112,8 @@ func (a *API) windowStart(ctx context.Context, project db.Project, s db.Submissi
 		return start, false, err
 	}
 	for _, e := range earlier {
-		if e.Status == db.SubmissionStatusApproved && e.ID < s.ID && e.SubmittedAt.After(start) {
-			start, reship = e.SubmittedAt, true
+		if e.Status == db.SubmissionStatusApproved && e.ID < s.ID && e.CountedAt.After(start) {
+			start, reship = e.CountedAt, true
 		}
 	}
 	return start, reship, nil
@@ -163,10 +164,10 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	}
 	switch {
 	case onGitHub && a.GitHub != nil:
-		ask("github", func() { gh, ghErr = a.GitHub.Activity(ctx, repoURL, since, s.SubmittedAt) })
+		ask("github", func() { gh, ghErr = a.GitHub.Activity(ctx, repoURL, since, s.CountedAt) })
 		if user.SlackID != nil && len(s.HackatimeProjects) > 0 {
 			ask("hackatime-spans", func() {
-				spans, spansErr = a.Hackatime.Spans(ctx, *user.SlackID, s.HackatimeProjects, since, s.SubmittedAt)
+				spans, spansErr = a.Hackatime.Spans(ctx, *user.SlackID, s.HackatimeProjects, since, s.CountedAt)
 			})
 		}
 	case !onGitHub && repoURL != "" && a.Links != nil:
@@ -184,7 +185,7 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	case spansErr != nil:
 		report.CommitTimeError = spansErr.Error()
 	default:
-		bySHA, after := commitTimes(gh.Commits, spans, since, s.SubmittedAt, gh.Truncated)
+		bySHA, after := commitTimes(gh.Commits, spans, since, s.CountedAt, gh.Truncated)
 		report.CommitSeconds, report.AfterLastCommit = bySHA, &after
 	}
 

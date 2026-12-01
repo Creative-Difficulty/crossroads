@@ -58,15 +58,20 @@ type submissionJSON struct {
 	// For participants: pending, final_check (a reviewer approved it, and it's
 	// waiting for the fraud check or HQ), approved or rejected. Reviewers see
 	// the real stage (see db.SubmissionStatus).
-	Status            string     `json:"status"`
-	HackatimeProjects []string   `json:"hackatime_projects"`
-	HackatimeSeconds  int32      `json:"hackatime_seconds"`
-	NewSeconds        int32      `json:"new_seconds"`
-	ApprovedSeconds   *int32     `json:"approved_seconds"`
-	Feedback          *string    `json:"feedback"`
-	NotesForReviewers *string    `json:"notes_for_reviewers"` // what the maker wrote when shipping
-	SubmittedAt       time.Time  `json:"submitted_at"`
-	ReviewedAt        *time.Time `json:"reviewed_at"`
+	Status            string   `json:"status"`
+	HackatimeProjects []string `json:"hackatime_projects"`
+	HackatimeSeconds  int32    `json:"hackatime_seconds"`
+	NewSeconds        int32    `json:"new_seconds"`
+	ApprovedSeconds   *int32   `json:"approved_seconds"`
+	Feedback          *string  `json:"feedback"`
+	NotesForReviewers *string  `json:"notes_for_reviewers"` // what the maker wrote when shipping
+	// A re-ship's: what changed since the project was last approved.
+	Changes     *string   `json:"changes"`
+	SubmittedAt time.Time `json:"submitted_at"`
+	// When its time was last counted: when it was shipped, or later if its
+	// maker added the time tracked since, while it waited for review.
+	CountedAt  time.Time  `json:"counted_at"`
+	ReviewedAt *time.Time `json:"reviewed_at"`
 
 	// Only on GET /projects/{id}: what reviewers have said to them about
 	// this ship, oldest first.
@@ -160,7 +165,9 @@ func toSubmissionJSON(s db.Submission) submissionJSON {
 		ApprovedSeconds:   s.ApprovedSeconds,
 		Feedback:          s.Feedback,
 		NotesForReviewers: s.NotesForReviewers,
+		Changes:           s.Changes,
 		SubmittedAt:       s.SubmittedAt,
+		CountedAt:         s.CountedAt,
 		ReviewedAt:        s.ReviewedAt,
 	}
 }
@@ -649,9 +656,106 @@ func (a *API) deleteProject(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// shipping is what shipping a project, or adding time to its ship in
+// review, has to hold: the person and the project locked, so their
+// submissions go one at a time and none of their projects or links can change
+// underneath (see INTERNALS.md, "Hours accounting"), and Hackatime's totals.
+type shipping struct {
+	tx          pgx.Tx // the caller commits it, or rolls it back
+	q           *db.Queries
+	project     db.Project
+	totals      hackatimeTotals
+	submissions []db.Submission // the project's, newest first
+	claimed     int             // what all the person's ships have claimed
+}
+
+// lockForShipping asks Hackatime about project before taking any locks (it
+// can be slow), then locks the person and the project. If something's wrong,
+// it answers the request itself and ok is false.
+func (a *API) lockForShipping(w http.ResponseWriter, r *http.Request, user *db.User, project db.Project, links []string) (s shipping, ok bool) {
+	userLinks, err := a.Queries.ListHackatimeLinks(r.Context(), user.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	totals, problem, err := a.hackatimeTotals(r, user, project, links, userLinks)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	if problem != "" {
+		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return s, false
+	}
+	if totals.Convicted {
+		respond.Error(w, http.StatusForbidden, "Hackatime has flagged your account, so you can't submit right now.")
+		return s, false
+	}
+
+	tx, err := a.Pool.Begin(r.Context())
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	// Committed or rolled back by the caller once this returns ok.
+	defer func() {
+		if !ok {
+			tx.Rollback(r.Context())
+		}
+	}()
+	q := a.Queries.WithTx(tx)
+
+	if _, err := q.LockUser(r.Context(), user.ID); err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	project, err = q.LockProject(r.Context(), db.LockProjectParams{ID: project.ID, UserID: user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.Error(w, http.StatusNotFound, "That project doesn't exist.")
+		return s, false
+	}
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	if project.ResubmitBlockedAt != nil {
+		respond.Error(w, http.StatusForbidden, "This project was rejected and can't be shipped again. If you think that's a mistake, ask an organizer.")
+		return s, false
+	}
+	lockedLinks, err := q.ListHackatimeLinks(r.Context(), user.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	if !slices.Equal(lockedLinks, userLinks) {
+		respond.Error(w, http.StatusConflict, "Your Hackatime projects just changed. Please try again.")
+		return s, false
+	}
+	submissions, err := q.ListSubmissions(r.Context(), project.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	claimed, err := q.ClaimedSecondsForUser(r.Context(), user.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return s, false
+	}
+	return shipping{tx: tx, q: q, project: project, totals: totals, submissions: submissions, claimed: int(claimed)}, true
+}
+
+// isReship says whether a project has been approved before, so shipping it
+// again is a re-ship, which says what changed.
+func isReship(submissions []db.Submission) bool {
+	return slices.ContainsFunc(submissions, func(s db.Submission) bool {
+		return s.Status == db.SubmissionStatusApproved
+	})
+}
+
 // submit sends a project for review, counting the Hackatime time that hasn't
 // been claimed yet (see hackatimeTotals.unclaimed). The body can name a
-// special stamp to use on it: {"special_stamp_id": 1}.
+// special stamp to use on it: {"special_stamp_id": 1}. Shipping a project
+// that's been approved before needs "changes": what's new since then.
 func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	id, ok := idParam(w, r, "projectID")
@@ -661,6 +765,7 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		SpecialStampID    *int64 `json:"special_stamp_id"`
 		NotesForReviewers string `json:"notes_for_reviewers"`
+		Changes           string `json:"changes"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -668,6 +773,11 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	notes := strings.TrimSpace(body.NotesForReviewers)
 	if len(notes) > 2000 {
 		respond.Error(w, http.StatusUnprocessableEntity, "Keep the notes for reviewers under 2,000 characters.")
+		return
+	}
+	changes := strings.TrimSpace(body.Changes)
+	if len(changes) > 500 {
+		respond.Error(w, http.StatusUnprocessableEntity, "Keep what changed under 500 characters.")
 		return
 	}
 	project, err := a.Queries.GetProject(r.Context(), db.GetProjectParams{ID: id, UserID: user.ID})
@@ -705,81 +815,27 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userLinks, err := a.Queries.ListHackatimeLinks(r.Context(), user.ID)
-	if err != nil {
-		respond.ServerError(w, r, err)
+	sh, ok := a.lockForShipping(w, r, user, project, links)
+	if !ok {
 		return
 	}
-
-	// Ask Hackatime before taking any locks; it can be slow.
-	totals, problem, err := a.hackatimeTotals(r, user, project, links, userLinks)
-	if err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
-	if problem != "" {
-		respond.Error(w, http.StatusUnprocessableEntity, problem)
-		return
-	}
-	if totals.Convicted {
-		respond.Error(w, http.StatusForbidden, "Hackatime has flagged your account, so you can't submit right now.")
-		return
-	}
-
-	tx, err := a.Pool.Begin(r.Context())
-	if err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
-	defer tx.Rollback(r.Context())
-	q := a.Queries.WithTx(tx)
-
-	// Lock the person so their submissions go one at a time and none of their
-	// projects or links can change underneath this one.
-	if _, err := q.LockUser(r.Context(), user.ID); err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
-	project, err = q.LockProject(r.Context(), db.LockProjectParams{ID: project.ID, UserID: user.ID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		respond.Error(w, http.StatusNotFound, "That project doesn't exist.")
-		return
-	}
-	if err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
-	if project.ResubmitBlockedAt != nil {
-		respond.Error(w, http.StatusForbidden, "This project was rejected and can't be shipped again. If you think that's a mistake, ask an organizer.")
-		return
-	}
-	lockedLinks, err := q.ListHackatimeLinks(r.Context(), user.ID)
-	if err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
-	if !slices.Equal(lockedLinks, userLinks) {
-		respond.Error(w, http.StatusConflict, "Your Hackatime projects just changed. Please try again.")
-		return
-	}
-	submissions, err := q.ListSubmissions(r.Context(), project.ID)
-	if err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
+	defer sh.tx.Rollback(r.Context())
+	q, project, submissions := sh.q, sh.project, sh.submissions
 	if hasPending(submissions) {
 		respond.Error(w, http.StatusConflict, "This project is already waiting for review.")
 		return
 	}
-	accounted, _ := accountedFor(submissions)
-	claimed, err := q.ClaimedSecondsForUser(r.Context(), user.ID)
-	if err != nil {
-		respond.ServerError(w, r, err)
+	// Only a re-ship says what changed.
+	if !isReship(submissions) {
+		changes = ""
+	} else if changes == "" {
+		respond.Error(w, http.StatusUnprocessableEntity, "Say what changed since this project was last approved, so reviewers know what to look at.")
 		return
 	}
-	newSeconds := totals.unclaimed(accounted, int(claimed))
+	accounted, _ := accountedFor(submissions)
+	newSeconds := sh.totals.unclaimed(accounted, sh.claimed)
 	if newSeconds == 0 {
-		if totals.Project > accounted {
+		if sh.totals.Project > accounted {
 			respond.Error(w, http.StatusUnprocessableEntity, "This project's new time was also counted on another of your projects, which already claimed it, so there's nothing new to submit.")
 		} else {
 			respond.Error(w, http.StatusUnprocessableEntity, "There's no new Hackatime time on this project since it was last approved.")
@@ -808,9 +864,10 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	submission, err := q.CreateSubmission(r.Context(), db.CreateSubmissionParams{
 		ProjectID:         project.ID,
 		HackatimeProjects: links,
-		HackatimeSeconds:  int32(totals.Project),
+		HackatimeSeconds:  int32(sh.totals.Project),
 		NewSeconds:        int32(newSeconds),
 		NotesForReviewers: nonEmpty(notes),
+		Changes:           nonEmpty(changes),
 	})
 	if db.IsViolation(err, "submissions_one_pending_per_project") {
 		respond.Error(w, http.StatusConflict, "This project is already waiting for review.")
@@ -841,11 +898,94 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := tx.Commit(r.Context()); err != nil {
+	if err := sh.tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
 	respond.JSON(w, http.StatusCreated, toSubmissionJSON(submission))
+}
+
+// recount adds the time a project's maker has tracked since shipping it to
+// its ship in review, while it waits for a first review. The ship keeps its
+// place in the queue (submitted_at doesn't change) and anything stuck on it;
+// only the time it claims, counted the same way as shipping, goes up.
+func (a *API) recount(w http.ResponseWriter, r *http.Request) {
+	user := auth.User(r.Context())
+	projectID, ok := idParam(w, r, "projectID")
+	if !ok {
+		return
+	}
+	submissionID, ok := idParam(w, r, "submissionID")
+	if !ok {
+		return
+	}
+	project, err := a.Queries.GetProject(r.Context(), db.GetProjectParams{ID: projectID, UserID: user.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.Error(w, http.StatusNotFound, "That project doesn't exist.")
+		return
+	}
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	// A project can't be changed while it's in review, so these are the
+	// links its ship counted.
+	links, err := a.Queries.ListProjectHackatimeLinks(r.Context(), project.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+
+	sh, ok := a.lockForShipping(w, r, user, project, links)
+	if !ok {
+		return
+	}
+	defer sh.tx.Rollback(r.Context())
+	i := slices.IndexFunc(sh.submissions, func(s db.Submission) bool { return s.ID == submissionID })
+	if i < 0 {
+		respond.Error(w, http.StatusNotFound, "That ship doesn't exist.")
+		return
+	}
+	s := sh.submissions[i]
+	switch {
+	// A hard reject waiting for its check looks like it's still waiting to
+	// them (toSubmissionJSON), so it gets the same answer as a reviewer
+	// being on it: they mustn't learn about the check from this.
+	case s.Status == db.SubmissionStatusRejectCheck && s.ApprovedSeconds == nil,
+		s.Status == db.SubmissionStatusPending && s.ClaimedBy != nil && s.ClaimExpiresAt != nil && s.ClaimExpiresAt.After(time.Now()):
+		respond.Error(w, http.StatusConflict, "A reviewer is looking at this ship right now, so its time can't change. Try again later.")
+		return
+	case s.Status != db.SubmissionStatusPending:
+		respond.Error(w, http.StatusConflict, "Time can only be added while a ship waits for its first review.")
+		return
+	}
+	// Counted as if this ship were being shipped now: its own time is taken
+	// back out of both limits first.
+	accounted, _ := accountedFor(sh.submissions)
+	newSeconds := sh.totals.unclaimed(accounted-int(s.NewSeconds), sh.claimed-int(s.NewSeconds))
+	if newSeconds <= int(s.NewSeconds) {
+		respond.Error(w, http.StatusUnprocessableEntity, "There's no new Hackatime time on this project since it was shipped.")
+		return
+	}
+	updated, err := sh.q.UpdateSubmissionTime(r.Context(), db.UpdateSubmissionTimeParams{
+		ID: s.ID, HackatimeSeconds: int32(sh.totals.Project), NewSeconds: int32(newSeconds),
+	})
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	seconds := int32(newSeconds)
+	if _, err := sh.q.AddShipEvent(r.Context(), db.AddShipEventParams{
+		SubmissionID: s.ID, Kind: db.ShipEventKindTimeUpdated, ActorID: &user.ID, Stage: db.SubmissionStatusPending, Seconds: &seconds,
+	}); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	if err := sh.tx.Commit(r.Context()); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	respond.JSON(w, http.StatusOK, toSubmissionJSON(updated))
 }
 
 type hackatimeProjectJSON struct {

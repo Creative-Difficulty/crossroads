@@ -127,6 +127,10 @@ type decision struct {
 	// decision is refused rather than applied to a stage they didn't mean.
 	// Optional.
 	Stage db.SubmissionStatus `json:"stage"`
+	// What the ship claimed when the reviewer saw it (its new_seconds). If
+	// its maker has added time since (recount), the decision is refused, so
+	// nobody approves or cuts hours they didn't see. Optional.
+	NewSeconds *int32 `json:"new_seconds"`
 	// Approvals: how much time to accept. Defaults to the reviewer's number
 	// (all of new_seconds at the first stage). The fraud check can only cut
 	// it; HQ can set anything up to new_seconds.
@@ -252,6 +256,8 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		return out, problem(http.StatusConflict, "It's been hard-rejected, and that's waiting for HQ or an admin to check it.")
 	case d.Stage != "" && d.Stage != s.Status:
 		return out, problem(http.StatusConflict, "Someone else got to this first: it's at %s now. Reload to see what changed.", stageLabels[s.Status])
+	case d.NewSeconds != nil && *d.NewSeconds != s.NewSeconds:
+		return out, problem(http.StatusConflict, "Its maker added the time they tracked since shipping, so it claims %s now. Reload to see it.", hoursText(int(s.NewSeconds)))
 	case !perms.canDecide(s.Status):
 		return out, problem(http.StatusForbidden, "You can't decide ships at %s.", stageLabels[s.Status])
 	}

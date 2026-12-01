@@ -57,6 +57,7 @@ select
     submissions.reviewed_at,
     submissions.fraud_reasons,
     submissions.override_reason,
+    submissions.changes,
     submissions.claimed_by,
     submissions.claim_expires_at,
     projects.name as project_name,
@@ -81,7 +82,12 @@ select
         where review_skips.submission_id = submissions.id
             and review_skips.user_id = sqlc.arg(viewer_id)
             and review_skips.skipped_at > now() - interval '3 hours'
-    ) as skipped
+    ) as skipped,
+    -- A re-ship: the project was approved before.
+    exists (
+        select 1 from submissions earlier
+        where earlier.project_id = submissions.project_id and earlier.id < submissions.id and earlier.status = 'approved'
+    ) as reship
 from submissions
 join projects on projects.id = submissions.project_id
 join users on users.id = projects.user_id

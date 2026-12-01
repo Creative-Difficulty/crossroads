@@ -95,6 +95,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Patch("/", a.updateProject)
 			r.Delete("/", a.deleteProject)
 			r.Post("/submissions", a.submit)
+			r.Post("/submissions/{submissionID}/recount", a.recount)
 		})
 	})
 	r.Get("/boxes", a.listBoxes)
