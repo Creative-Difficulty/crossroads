@@ -86,7 +86,7 @@ Responses always use explicit JSON structs with `snake_case` tags. Never return 
 | `milestones` | Approved seconds → box type. `per_project` ones count one project's hours, not the person's total. |
 | `boxes` | Boxes people have, from a milestone or an admin; `opened_at`, and `project_id` for one that came with a project. |
 | `special_stamps` | Stamps people have, from a box, an admin or a claim link; `submission_id` once used, and `seen_at` null for one an admin gave that hasn't been opened on Home yet. |
-| `shop_items` | `kind` (`ticket`, `price_lock`, `physical`, `stipend`), `price`, optional `stock` and `max_per_user`, `stipend_cents`, `active`. Tickets can have `batch_size` and `batch_step`. |
+| `shop_items` | `kind` (`ticket`, `price_lock`, `physical`, `stipend`), `price`, optional `stock` and `max_per_user`, `stipend_cents`, `active`. Tickets can have `batch_size` and `batch_step`. Anything but a ticket or price lock can have a `category` (migration 48), which the shop page filters by. |
 | `project_activity` | Each project's Hackatime `seconds` per UTC `day`, written by the activity poller. Only days with time have rows. |
 | `platform_activity` | `(user_id, day)` for each UTC day a person made a signed-in request, written by `activity.Visits`. |
 | `audit_log` | Everything that happens, for superadmins: `kind` (`group.event`, like `stamps.payout`), `at`, `actor_id` (who did it), `user_id` (who it happened to), `details` (JSON). Append-only. See "Audit log". |

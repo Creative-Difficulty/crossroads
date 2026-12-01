@@ -13,10 +13,11 @@ import (
 )
 
 type shopItem struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Stock  *int   `json:"stock"`
-	Bought int    `json:"bought"`
+	ID       int64   `json:"id"`
+	Name     string  `json:"name"`
+	Stock    *int    `json:"stock"`
+	Bought   int     `json:"bought"`
+	Category *string `json:"category"`
 }
 
 type order struct {
@@ -285,6 +286,39 @@ func TestAdminShopItemRules(t *testing.T) {
 		t.Errorf("buying an inactive item: got %d, want 404", status)
 	}
 	e.mustCall(t, user, http.StatusForbidden, "POST", "/api/admin/shop-items", map[string]any{"kind": "physical", "name": "Mine", "price": 1}, nil)
+}
+
+func TestItemCategories(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	user := e.verifiedUser(t, admin, "U1", 0)
+
+	for _, body := range []map[string]any{
+		{"kind": "physical", "name": "Mug", "price": 100, "category": "kitchenware"},
+		{"kind": "ticket", "name": "Ticket", "price": 600, "category": "everyday"},
+		{"kind": "price_lock", "name": "Price lock", "price": 150, "category": "games"},
+	} {
+		e.mustCall(t, admin, http.StatusUnprocessableEntity, "POST", "/api/admin/shop-items", body, nil)
+	}
+
+	keyboard := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Keyboard", "price": 300, "category": "peripherals"})
+	e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "Travel stipend", "price": 300, "stipend_cents": 5000})
+	var items []shopItem
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/shop/items", nil, &items)
+	if len(items) != 2 || items[0].Category == nil || *items[0].Category != "peripherals" || items[1].Category != nil {
+		t.Fatalf("shop lists %+v, want the keyboard in peripherals and the stipend in none", items)
+	}
+
+	// Leaving it out of an edit keeps it; null takes it away.
+	var edited shopItem
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(keyboard.ID), map[string]any{"price": 350}, &edited)
+	if edited.Category == nil || *edited.Category != "peripherals" {
+		t.Errorf("after editing the price, category is %v, want peripherals", edited.Category)
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(keyboard.ID), map[string]any{"category": nil}, &edited)
+	if edited.Category != nil {
+		t.Errorf("after setting it to null, category is %q, want none", *edited.Category)
+	}
 }
 
 func TestStampAdjustments(t *testing.T) {

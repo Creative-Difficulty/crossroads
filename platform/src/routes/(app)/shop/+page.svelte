@@ -1,8 +1,10 @@
 <script>
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
 	import { session, refresh } from '#lib/session.svelte.js';
-	import { stampHours, homeCountry } from '#lib/format.js';
+	import { CATEGORIES, stampHours, homeCountry } from '#lib/format.js';
 	import Station from '#lib/Station.svelte';
 	import StampIcon from '#lib/StampIcon.svelte';
 	import ShopCar from '#lib/cars/ShopCar.svelte';
@@ -42,6 +44,38 @@
 	// Everything else, in the order the API gives: by each item's position (most wanted first).
 	const others = $derived(items.filter((i) => i.kind !== 'ticket' && i.kind !== 'price_lock'));
 	const rate = $derived(session.me.stamps_per_hour);
+
+	// Filters over everything else, kept in the URL so a filtered shop can be
+	// linked to and comes back the same: ?category=games&affordable=1&available=1&sort=price-asc.
+	const SORTS = { featured: 'Featured', 'price-asc': 'Price: low to high', 'price-desc': 'Price: high to low' };
+	const params = $derived(page.url.searchParams);
+	const category = $derived(CATEGORIES[params.get('category')] ? params.get('category') : null);
+	const affordable = $derived(params.has('affordable'));
+	const available = $derived(params.has('available'));
+	const sort = $derived(SORTS[params.get('sort')] ? params.get('sort') : 'featured');
+	// Only the categories something's in, and the one picked even if nothing is.
+	const categories = $derived(Object.keys(CATEGORIES).filter((c) => c === category || others.some((i) => i.category === c)));
+	const filtered = $derived(!!(category || affordable || available));
+	// A grant's price is one piece's, so it's affordable when a piece is.
+	const shown = $derived.by(() => {
+		const list = others.filter((i) => (!category || i.category === category) && (!affordable || i.price <= stamps) && (!available || !soldOutReason(i)));
+		// Sorting is stable, so equal prices keep the featured order.
+		if (sort === 'price-asc') return list.toSorted((a, b) => a.price - b.price);
+		if (sort === 'price-desc') return list.toSorted((a, b) => b.price - a.price);
+		return list;
+	});
+	// null takes a filter off.
+	function setFilter(key, value) {
+		const url = new URL(page.url.href);
+		if (value == null) url.searchParams.delete(key);
+		else url.searchParams.set(key, value);
+		goto(url, { replace: true, reset: false });
+	}
+	function clearFilters() {
+		const url = new URL(page.url.href);
+		for (const key of ['category', 'affordable', 'available']) url.searchParams.delete(key);
+		goto(url, { replace: true, reset: false });
+	}
 	const inHours = (n) => stampHours(n, rate);
 	// Tickets sold in batches: which one is on sale, and whether a lock would help.
 	const batches = $derived(ticket?.batches);
@@ -178,8 +212,31 @@
 	<section class="stack">
 		{#if ticket && others.length}<h2>Everything else</h2>{/if}
 		{#if sale}<p class="sale-note">{others.every((i) => i.sale) ? 'Everything here' : 'Everything with a sticker'} is {sale.percent}% off until {until(sale.ends_at)}.</p>{/if}
+		{#if others.length}
+			<div class="filters">
+				{#if categories.length}
+					<div class="tabs" role="group" aria-label="Category">
+						<button aria-pressed={!category} class:active={!category} onclick={() => setFilter('category', null)}>All</button>
+						{#each categories as c}
+							<button aria-pressed={category === c} class:active={category === c} onclick={() => setFilter('category', category === c ? null : c)}>{CATEGORIES[c]}</button>
+						{/each}
+					</div>
+				{/if}
+				<div class="tabs" role="group" aria-label="Show">
+					<!-- A checkbox, since it narrows whatever else is picked. -->
+					<label class="check affordable"><input type="checkbox" checked={affordable} onchange={(e) => setFilter('affordable', e.currentTarget.checked ? '1' : null)} /> Affordable now</label>
+					<button class="hide" aria-pressed={available} class:active={available} onclick={() => setFilter('available', available ? null : '1')}>Hide unavailable</button>
+					<label class="sort">
+						<span>Sort by</span>
+						<select value={sort} onchange={(e) => setFilter('sort', e.currentTarget.value === 'featured' ? null : e.currentTarget.value)}>
+							{#each Object.entries(SORTS) as [key, label]}<option value={key}>{label}</option>{/each}
+						</select>
+					</label>
+				</div>
+			</div>
+		{/if}
 		<div class="items" class:on-sale={sale}>
-			{#each others as item}
+			{#each shown as item}
 				{@const reason = soldOutReason(item)}
 				{@const short = item.price - stamps}
 				{#if item.kind === 'grant'}
@@ -254,7 +311,11 @@
 				</article>
 				{/if}
 			{:else}
-				{#if !ticket}<p class="muted">Nothing in the shop yet.</p>{/if}
+				{#if filtered && others.length}
+					<p class="empty muted">Nothing here matches. <button class="link-btn" onclick={clearFilters}>Show everything</button></p>
+				{:else if !ticket}
+					<p class="empty muted">Nothing in the shop yet.</p>
+				{/if}
 			{/each}
 		</div>
 	</section>
@@ -349,6 +410,19 @@
 		overflow: hidden;
 	}
 	.item .card-foot { grid-column: 1 / -1; padding-top: 0; }
+	.empty { grid-column: 1 / -1; }
+
+	/* ---- Filters: the site's pill tabs, pressed when on ---- */
+	.filters { display: flex; flex-direction: column; gap: 10px; }
+	.filters .tabs { align-items: center; margin-bottom: 0; }
+	.affordable { padding: 4px 6px; font-size: 26px; }
+	.affordable input { width: 24px; height: 24px; }
+	.hide { background: rgb(0 0 0 / 0.3); }
+	.hide:hover { background: rgb(0 0 0 / 0.45); }
+	.hide.active { background: var(--head); }
+	.sort { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 24px; }
+	.sort span { color: var(--muted); white-space: nowrap; }
+	.sort select { width: auto; font-size: 22px; padding: 6px 12px; }
 
 	/* A grant: pick an amount, see what it costs, take it. */
 	.grant-buy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px 10px; }

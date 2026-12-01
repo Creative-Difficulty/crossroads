@@ -28,6 +28,15 @@ export function money(cents) {
 	return cents == null ? '' : '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0);
 }
 
+// What sort of thing a shop item is (category in backend/api/shop.go), for
+// the shop's filters: the API's name for it, and what people see.
+export const CATEGORIES = {
+	peripherals: 'Peripherals',
+	everyday: 'Everyday items',
+	games: 'Games & consoles',
+	hardware: 'Hardware supplies'
+};
+
 // The ticket's first batch; later batches cost more (the ticket's price in
 // GET /shop/items says what it costs now).
 export const GOAL_HOURS = 60;
