@@ -42,6 +42,12 @@ A reviewer who can also sign off (an admin, or someone with `can_hq_review`) ski
 
 Participants see three states: **In review** (`pending`), **Approved, final check** (`fraud_check` or `awaiting_hq`: a reviewer approved it and it's waiting to be signed off), and **Approved** or **Rejected**. They aren't told when a ship is at the fraud check. They see the feedback on each decision and any comment a reviewer marks for them. **Tickets, Please** DMs them on Slack when a ship is signed off (with the tickets it paid) or rejected, when a rejection is undone, and when a hard-rejected project can be shipped again; see [INTERNALS.md](INTERNALS.md#tickets-please).
 
+## Re-ships and adding time
+
+**Re-ships.** Shipping a project that's been approved before is a re-ship. It claims only the Hackatime time added since, like any later ship, and its maker has to say what changed (up to 500 characters). It goes into the same queue in the same order as any ship, tagged **Re-ship** (in Sidekick too), and the review page puts what changed at the top, next to the hours and date of the last approved ship. The GitHub and Hackatime tabs already cover only the time since that ship. What changed also goes to the pre-review and, in Airtable, to "Override Duplicate Justification".
+
+**Adding time while it waits.** A maker who keeps working while their ship waits for its first review can add the time they've tracked since (`POST /api/projects/{id}/submissions/{sid}/recount`). The ship keeps its place in the queue and any Express priority; only the time it claims goes up, counted exactly as shipping counts it, and its `counted_at` moves to now. Everything that ends at the ship's time (the commits and Hackatime days reviewers see, the pre-review, the date range sent to Airtable) ends at `counted_at`, and the next ship's window starts there. It's refused once a reviewer has decided the ship, and while a reviewer has it claimed, so nobody's hours change under them. The timeline shows it as a `time_updated` event, which isn't a review and isn't paid. A pre-review made before it says so.
+
 ## What sends a ship to the fraud check
 
 When the first reviewer approves, any of these sends it to `fraud_check`:

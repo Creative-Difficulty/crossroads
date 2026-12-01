@@ -269,7 +269,7 @@ func (a *API) skProjects(r *http.Request, projects []db.Project, owners []db.Use
 			})
 			if inReview(s.Status) {
 				if approvedBefore {
-					sp.Tags = append(sp.Tags, skTag{"Update", "#3b82f6"})
+					sp.Tags = append(sp.Tags, skTag{"Re-ship", "#3b82f6"})
 				}
 				if slices.Contains(priority, s.ID) {
 					sp.Tags = append(sp.Tags, skTag{"Priority", "#f59e0b"})
@@ -578,6 +578,8 @@ func skEventFrom(e db.ShipEvent, actor string, actorName string) skEvent {
 			out.Summary, out.Tone = "sent back to review by "+actorName, "warning"
 		case db.ShipEventKindReopened:
 			out.Summary, out.Tone = "rejection undone and put back in review by "+actorName, "warning"
+		case db.ShipEventKindTimeUpdated:
+			out.Summary = fmt.Sprintf("time updated to %.2fh by its maker, with what they tracked since shipping", *hours())
 		}
 		for _, text := range []*string{e.Message, e.Internal} {
 			if text != nil {
@@ -621,9 +623,13 @@ func (a *API) skFetchTimeline(w http.ResponseWriter, r *http.Request, input json
 	author := actorID(project.User.SlackID, project.User.HcaID)
 	var events []skEvent
 	for _, s := range submissions {
+		fields := []skField2{{Label: "Hackatime projects", Value: strings.Join(s.HackatimeProjects, ", ")}}
+		if s.Changes != nil {
+			fields = append(fields, skField2{Label: "What changed", Value: *s.Changes})
+		}
 		events = append(events, skEvent{
 			Type: "ship", ShipID: strconv.FormatInt(s.ID, 10), ActorID: author, HoursSubmitted: new(hoursFrom(s.NewSeconds)),
-			DisplayFields: []skField2{{Label: "Hackatime projects", Value: strings.Join(s.HackatimeProjects, ", ")}},
+			DisplayFields: fields,
 			Timestamp:     s.SubmittedAt,
 		})
 	}

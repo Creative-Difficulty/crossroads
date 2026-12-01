@@ -147,6 +147,7 @@ const (
 	ShipEventKindFinalApproval   ShipEventKind = "final_approval"
 	ShipEventKindRejection       ShipEventKind = "rejection"
 	ShipEventKindReopened        ShipEventKind = "reopened"
+	ShipEventKindTimeUpdated     ShipEventKind = "time_updated"
 )
 
 func (e *ShipEventKind) Scan(src interface{}) error {
@@ -194,7 +195,8 @@ func (e ShipEventKind) Valid() bool {
 		ShipEventKindSentBack,
 		ShipEventKindFinalApproval,
 		ShipEventKindRejection,
-		ShipEventKindReopened:
+		ShipEventKindReopened,
+		ShipEventKindTimeUpdated:
 		return true
 	}
 	return false
@@ -211,6 +213,7 @@ func AllShipEventKindValues() []ShipEventKind {
 		ShipEventKindFinalApproval,
 		ShipEventKindRejection,
 		ShipEventKindReopened,
+		ShipEventKindTimeUpdated,
 	}
 }
 
@@ -987,6 +990,8 @@ type Submission struct {
 	DeflationReason    *string
 	NotesForReviewers  *string
 	ReturnedTo         *int64
+	Changes            *string
+	CountedAt          time.Time
 }
 
 type User struct {

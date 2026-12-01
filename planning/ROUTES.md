@@ -96,7 +96,9 @@ interface Submission {
   approved_seconds: number | null; // what it pays (or will, in final_check) once signed off
   feedback: string | null;      // the latest decision's message to them
   notes_for_reviewers: string | null; // what they wrote for reviewers when shipping
-  submitted_at: string;
+  changes: string | null;       // a re-ship's: what changed since the project was last approved
+  submitted_at: string;         // when it was shipped; its place in the queue
+  counted_at: string;           // when its time was last counted: submitted_at, or later if they added time while it waited
   reviewed_at: string | null;   // when the first reviewer decided
   // Only on GET /api/projects/{id}: what reviewers said to them about this ship.
   messages?: { kind: string; message: string; created_at: string }[];
@@ -236,6 +238,7 @@ Reviewer and admin shapes are listed with their routes below.
 | PATCH | `/api/projects/{id}` | owner | Edit a project |
 | DELETE | `/api/projects/{id}` | owner | Delete a never-submitted project |
 | POST | `/api/projects/{id}/submissions` | owner | Submit for review |
+| POST | `/api/projects/{id}/submissions/{sid}/recount` | owner | Add the time tracked since shipping to a ship waiting for review |
 | POST | `/api/uploads` | signed in | Upload a screenshot image |
 | GET | `/uploads/{file}` | anyone | An uploaded image |
 | GET | `/api/boxes` | signed in | Their boxes |
@@ -413,11 +416,12 @@ Any of the fields from `POST`. Left-out fields don't change. A URL set to `""` i
 Sends the project for review. The body is optional:
 
 ```json
-{ "special_stamp_id": 12, "notes_for_reviewers": "Log in with demo / demo." }
+{ "special_stamp_id": 12, "notes_for_reviewers": "Log in with demo / demo.", "changes": "Added a level editor." }
 ```
 
 - `special_stamp_id` uses a special stamp on it (one with an effect, like priority review, that hasn't been used yet).
-- `notes_for_reviewers` is anything that helps reviewers try it: a test login, what changed since the last ship. Only they and reviewers see it, and the pre-review reads it. It's trimmed, and blank is none.
+- `notes_for_reviewers` is anything that helps reviewers try it: a test login, what to look at. Only they and reviewers see it, and the pre-review reads it. It's trimmed, and blank is none.
+- `changes` is what changed since the project was last approved, up to 500 characters. Shipping a project that has an approved ship is a **re-ship**, and needs it; on a first ship it's ignored. Reviewers see it at the top of the ship and as a **Re-ship** tag in the queue (Sidekick too), the pre-review reads it, and the Airtable sync adds it to "Override Duplicate Justification". The queue order is the same as any ship's.
 
 The submission claims the project's Hackatime time that nobody has claimed yet. See INTERNALS.md, "Hours accounting".
 
@@ -427,6 +431,7 @@ The submission claims the project's Hackatime time that nobody has claimed yet. 
 |---|---|
 | 422 | Missing a description, repo link, demo link, screenshot or Hackatime project. The `error` lists them all. |
 | 422 | Notes for reviewers over 2,000 characters |
+| 422 | A re-ship without `changes`, or `changes` over 500 characters |
 | 422 | A Hackatime problem (no Slack, no account, private stats, unreachable) |
 | 403 | Hackatime has flagged them as a cheater |
 | 409 | It's already waiting for review |
@@ -435,6 +440,21 @@ The submission claims the project's Hackatime time that nobody has claimed yet. 
 | 404 | The special stamp isn't theirs |
 | 409 | The special stamp has already been used |
 | 422 | The special stamp has no effect (it's only a collectible) |
+
+### `POST /api/projects/{id}/submissions/{sid}/recount`
+
+Adds the time they've tracked since shipping to their ship waiting for review. No body. It counts the time exactly as shipping would, with this ship's own time taken back out of both limits first (see INTERNALS.md, "Hours accounting"), and sets the ship's `new_seconds`, `hackatime_seconds` and `counted_at`. `submitted_at` doesn't change, so the ship keeps its place in the queue, and any priority review stays on it. It adds a `time_updated` event (`seconds`: what it claims now) to the timeline, which isn't a review and isn't paid. The project page offers it while `unsubmitted_seconds` is above 0.
+
+`200` → `Submission`.
+
+| Status | When |
+|---|---|
+| 404 | Not their project, or not that project's ship |
+| 409 | A reviewer has it claimed right now; a hard reject of it waiting for its check gets the same answer, so its owner can't tell |
+| 409 | It isn't waiting for its first review (a reviewer has decided it) |
+| 422 | No new time since it was shipped, or the new time was already claimed by another of their projects |
+| 422 | A Hackatime problem (no Slack, no account, private stats, unreachable) |
+| 403 | Hackatime has flagged them as a cheater |
 
 ## Uploads
 
@@ -604,6 +624,8 @@ interface Queue {
     fraud_reasons: string[];
     override_reason: string | null; // approved for more than Hackatime tracked
     priority: boolean;     // a priority review (Express) stamp is on it
+    reship: boolean;       // the project was approved before
+    changes: string | null; // a re-ship's: what changed since then
     claim: Claim | null;   // who's on it right now
     skipped_by_me: boolean;
     mine: boolean;         // their own project
@@ -679,10 +701,10 @@ interface ReviewDetail {
 interface ShipEvent {
   id: number;
   submission_id: number;
-  kind: "comment" | "internal_comment" | "flagged" | "approval" | "fraud_pass" | "sent_back" | "final_approval" | "rejection";
+  kind: "comment" | "internal_comment" | "flagged" | "approval" | "fraud_pass" | "sent_back" | "final_approval" | "rejection" | "reopened" | "time_updated";
   stage: ReviewStatus;     // the ship's status when it happened
-  actor: { id: number; name: string } | null; // null for "flagged", which the checks did
-  seconds: number | null;  // approvals: the hours from then on
+  actor: { id: number; name: string } | null; // null for "flagged", which the checks did; the maker for "time_updated"
+  seconds: number | null;  // approvals: the hours from then on; time_updated: what the ship claims now
   message: string | null;  // what the participant sees
   internal: string | null; // reviewers only: justification, notes, reasons
   created_at: string;
@@ -708,6 +730,7 @@ interface ShipEvent {
 
 - `action`: `approve`, `reject` or `send_back`. What approving means depends on the stage (table above).
 - `stage`: optional, the status the reviewer was looking at. If the ship has moved on since, `409` instead of applying the decision to a stage they didn't mean. The review pages always send it.
+- `new_seconds`: optional, what the ship claimed when the reviewer looked. If its maker has added time since (`recount`), `409`, so nobody approves or cuts hours they didn't see. The review pages always send it.
 - `approved_seconds`: approvals only. Defaults to all of `new_seconds` at the first stage and to the current `approved_seconds` after that. The fraud check can only lower it; HQ can set anything up to `new_seconds`.
 - `feedback`: shown to the participant. Required to reject.
 - `internal_notes`: reviewers only. Required to send back. On a fraud-check pass, it's what the fraud reviewer checked: HQ sees it and it goes into the Unified YSWS justification.

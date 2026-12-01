@@ -177,7 +177,7 @@
 						<tr>
 							<td>
 								<div class="stack-sm">
-									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{q.project_name}</span>
+									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{#if q.reship}<span class="badge info" title={q.changes ? `What changed: ${q.changes}` : 'Approved before: this claims only the time since'}>Re-ship</span> {/if}{q.project_name}</span>
 									{#if q.fraud_reasons?.length || q.override_reason}
 										<span class="pill-row">
 											{#each q.fraud_reasons as r}<span class="badge warn tiny">{reasonLabel(r)}</span>{/each}

@@ -15,7 +15,7 @@ type Review struct {
 	NewSeconds        int32 // what the ship claimed: Hackatime time nobody had been paid for
 	ApprovedSeconds   int32 // what's being sent
 	HoursStart        time.Time
-	SubmittedAt       time.Time
+	CountedAt         time.Time // when its time was last counted: the end of the Hackatime range
 
 	ReviewerName      string
 	ReviewerSeconds   int32  // what the first reviewer approved
@@ -68,7 +68,7 @@ func Justification(r Review) string {
 	add("Reviewed on Crossroads by a reviewer%s and HQ.", map[bool]string{true: ", a fraud check", false: ""}[r.FraudReviewer != ""])
 	add("Hackatime: %s of new time on %s (%s tracked from %s to %s, minus time already paid for).",
 		hours(r.NewSeconds), strings.Join(r.HackatimeProjects, ", "), hours(r.HackatimeSeconds),
-		r.HoursStart.Format(time.DateOnly), r.SubmittedAt.UTC().Format(time.DateOnly))
+		r.HoursStart.Format(time.DateOnly), r.CountedAt.UTC().Format(time.DateOnly))
 	if r.EarlierApproval {
 		add("This is an update to a project already approved on Crossroads: only time added since then counts.")
 	}

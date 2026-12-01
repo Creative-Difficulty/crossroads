@@ -117,7 +117,7 @@ where submissions.id = (
     limit 1
     for update of s skip locked
 )
-returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to
+returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at
 `
 
 type ClaimNextSubmissionParams struct {
@@ -162,6 +162,8 @@ func (q *Queries) ClaimNextSubmission(ctx context.Context, arg ClaimNextSubmissi
 		&i.DeflationReason,
 		&i.NotesForReviewers,
 		&i.ReturnedTo,
+		&i.Changes,
+		&i.CountedAt,
 	)
 	return i, err
 }
@@ -171,7 +173,7 @@ update submissions set claimed_by = $1, claim_expires_at = now() + interval '30 
 where id = $2
     and status in ('pending', 'fraud_check', 'awaiting_hq')
     and (claimed_by is null or claimed_by = $1 or claim_expires_at <= now())
-returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to
+returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at
 `
 
 type ClaimSubmissionParams struct {
@@ -211,6 +213,8 @@ func (q *Queries) ClaimSubmission(ctx context.Context, arg ClaimSubmissionParams
 		&i.DeflationReason,
 		&i.NotesForReviewers,
 		&i.ReturnedTo,
+		&i.Changes,
+		&i.CountedAt,
 	)
 	return i, err
 }
@@ -343,7 +347,7 @@ func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) 
 }
 
 const getSubmissionForReview = `-- name: GetSubmissionForReview :one
-select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page
+select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page
 from submissions
 join projects on projects.id = submissions.project_id
 join users on users.id = projects.user_id
@@ -387,6 +391,8 @@ func (q *Queries) GetSubmissionForReview(ctx context.Context, id int64) (GetSubm
 		&i.Submission.DeflationReason,
 		&i.Submission.NotesForReviewers,
 		&i.Submission.ReturnedTo,
+		&i.Submission.Changes,
+		&i.Submission.CountedAt,
 		&i.Project.ID,
 		&i.Project.UserID,
 		&i.Project.Name,
@@ -867,6 +873,7 @@ select
     submissions.reviewed_at,
     submissions.fraud_reasons,
     submissions.override_reason,
+    submissions.changes,
     submissions.claimed_by,
     submissions.claim_expires_at,
     projects.name as project_name,
@@ -891,7 +898,12 @@ select
         where review_skips.submission_id = submissions.id
             and review_skips.user_id = $1
             and review_skips.skipped_at > now() - interval '3 hours'
-    ) as skipped
+    ) as skipped,
+    -- A re-ship: the project was approved before.
+    exists (
+        select 1 from submissions earlier
+        where earlier.project_id = submissions.project_id and earlier.id < submissions.id and earlier.status = 'approved'
+    ) as reship
 from submissions
 join projects on projects.id = submissions.project_id
 join users on users.id = projects.user_id
@@ -926,6 +938,7 @@ type ListReviewQueueRow struct {
 	ReviewedAt        *time.Time
 	FraudReasons      []string
 	OverrideReason    *string
+	Changes           *string
 	ClaimedBy         *int64
 	ClaimExpiresAt    *time.Time
 	ProjectName       string
@@ -941,6 +954,7 @@ type ListReviewQueueRow struct {
 	ReturnedNote      *string
 	Priority          bool
 	Skipped           bool
+	Reship            bool
 }
 
 // Ships at one stage, priority review first, then oldest first. Claims are
@@ -965,6 +979,7 @@ func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams
 			&i.ReviewedAt,
 			&i.FraudReasons,
 			&i.OverrideReason,
+			&i.Changes,
 			&i.ClaimedBy,
 			&i.ClaimExpiresAt,
 			&i.ProjectName,
@@ -980,6 +995,7 @@ func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams
 			&i.ReturnedNote,
 			&i.Priority,
 			&i.Skipped,
+			&i.Reship,
 		); err != nil {
 			return nil, err
 		}
@@ -1028,7 +1044,7 @@ func (q *Queries) LockLatestShipEvent(ctx context.Context, arg LockLatestShipEve
 }
 
 const lockSubmission = `-- name: LockSubmission :one
-select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to from submissions where id = $1 for update
+select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at from submissions where id = $1 for update
 `
 
 func (q *Queries) LockSubmission(ctx context.Context, id int64) (Submission, error) {
@@ -1062,6 +1078,8 @@ func (q *Queries) LockSubmission(ctx context.Context, id int64) (Submission, err
 		&i.DeflationReason,
 		&i.NotesForReviewers,
 		&i.ReturnedTo,
+		&i.Changes,
+		&i.CountedAt,
 	)
 	return i, err
 }
@@ -1160,7 +1178,7 @@ update submissions set
     claimed_by = null,
     claim_expires_at = null
 where id = $1
-returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to
+returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at
 `
 
 type SaveSubmissionReviewParams struct {
@@ -1234,6 +1252,8 @@ func (q *Queries) SaveSubmissionReview(ctx context.Context, arg SaveSubmissionRe
 		&i.DeflationReason,
 		&i.NotesForReviewers,
 		&i.ReturnedTo,
+		&i.Changes,
+		&i.CountedAt,
 	)
 	return i, err
 }

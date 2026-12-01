@@ -27,6 +27,7 @@
 	let actionError = $state('');
 	let busy = $state(false);
 	let notes = $state(''); // for the reviewer, sent with the next ship
+	let changes = $state(''); // a re-ship's: what changed since it was last approved
 	let shotFailed = $state(false);
 
 	async function load() {
@@ -63,6 +64,10 @@
 
 	const latest = $derived(project?.submissions[0]);
 	const isPending = $derived(inReview(latest?.status));
+	// Approved before, so shipping it again is a re-ship, which says what changed.
+	const reship = $derived(!!project?.submissions.some((sub) => sub.status === 'approved'));
+	// Its time was counted again after it shipped (POST .../recount).
+	const recounted = (sub) => new Date(sub.counted_at).getTime() !== new Date(sub.submitted_at).getTime();
 	const shipLabels = { pending: 'In review', final_check: 'Final check', approved: 'Approved', rejected: 'Not approved' };
 	const messageFrom = { comment: 'Comment', approval: 'Reviewer', final_check: 'Final check', rejection: 'Reviewer' };
 	// ---- Stamps on the project ----
@@ -219,8 +224,24 @@
 		actionError = '';
 		busy = true;
 		try {
-			await api('POST', `/projects/${project.id}/submissions`, { notes_for_reviewers: notes });
-			notes = '';
+			await api('POST', `/projects/${project.id}/submissions`, { notes_for_reviewers: notes, changes });
+			notes = changes = '';
+			await load();
+		} catch (e) {
+			actionError = e.message;
+			if (e.status === 409) await load();
+		} finally {
+			busy = false;
+		}
+	}
+
+	// Adds the time tracked since shipping to the ship waiting for review. It
+	// keeps its place in the queue.
+	async function recount() {
+		actionError = '';
+		busy = true;
+		try {
+			await api('POST', `/projects/${project.id}/submissions/${latest.id}/recount`);
 			await load();
 		} catch (e) {
 			actionError = e.message;
@@ -312,6 +333,10 @@
 							<p class="callout info small">A reviewer approved {hours(latest.approved_seconds)}. It's waiting for a final check; your tickets are paid once it's signed off. You can ship again after that.</p>
 						{:else if isPending}
 							<p class="callout info small">Waiting for review since {date(latest.submitted_at)}{priority ? ', with priority review from your Express stamp' : ''}. The result shows up below.</p>
+							{#if latest.status === 'pending' && project.unsubmitted_seconds}
+								<p>You've tracked <span class="big">{hours(project.unsubmitted_seconds)}</span> more since you shipped. Add it to this ship and it keeps its place in the queue.</p>
+								<div class="row"><button class="btn primary" disabled={busy} onclick={recount}>{busy ? 'Adding…' : `Add ${hours(project.unsubmitted_seconds)}`}</button></div>
+							{/if}
 						{:else if project.resubmit_blocked}
 							<p class="callout warn small">Sorry, this project was rejected and can't be shipped again :( The reason is on its last ship below. If you think that's a mistake, ask an organizer.</p>
 						{:else if missing.length}
@@ -323,11 +348,17 @@
 						{:else}
 							<p><span class="big">{hours(project.unsubmitted_seconds)}</span> of new time goes to review.</p>
 							{#if waitingExpress}<p class="small">Your Express stamp gives this ship priority review.</p>{/if}
+							{#if reship}
+								<label class="field notes">
+									<span>What changed since it was last approved?</span>
+									<textarea maxlength="500" required bind:value={changes} placeholder="A few lines on what you added or fixed, so the reviewer knows what to look at."></textarea>
+								</label>
+							{/if}
 							<label class="field notes">
 								<span>Notes for reviewers <em>optional</em></span>
-								<textarea maxlength="2000" bind:value={notes} placeholder="Anything that helps them try it: a test login, what's new since your last ship, what to look at."></textarea>
+								<textarea maxlength="2000" bind:value={notes} placeholder="Anything that helps them try it: a test login, what to look at."></textarea>
 							</label>
-							<div class="row"><button class="btn primary" disabled={busy} onclick={ship}>{busy ? 'Shipping…' : project.submissions.length ? 'Ship again' : 'Ship'}</button></div>
+							<div class="row"><button class="btn primary" disabled={busy || (reship && !changes.trim())} onclick={ship}>{busy ? 'Shipping…' : reship ? 'Re-ship' : project.submissions.length ? 'Ship again' : 'Ship'}</button></div>
 						{/if}
 						{#if spiked}<p class="small">Golden Spike: approved ships of this project earn 10% more tickets.</p>{/if}
 						{#if actionError}<p class="callout warn small">{actionError}</p>{/if}
@@ -357,7 +388,7 @@
 				{@const label = shipLabels[sub.status] ?? sub.status}
 				<!-- Each ship is a postcard: the reviewer's note on the left, the
 				     stamp (hours), postmark (status and date) and details on the right. -->
-				<article class="postcard {sub.status}" class:has-notes={sub.notes_for_reviewers} aria-label="Ship #{project.submissions.length - i}: {label}">
+				<article class="postcard {sub.status}" class:has-notes={sub.notes_for_reviewers || sub.changes} aria-label="Ship #{project.submissions.length - i}: {label}">
 					<div class="message">
 						<h3>Ship #{project.submissions.length - i}</h3>
 						{#if sub.status === 'final_check'}
@@ -396,13 +427,20 @@
 							{#if sub.approved_seconds != null}<div><dt>Approved</dt><dd>{hours(sub.approved_seconds)}</dd></div>{/if}
 							<div><dt>Hackatime</dt><dd>{sub.hackatime_projects.join(', ')}</dd></div>
 							<div><dt>Shipped</dt><dd>{date(sub.submitted_at)}</dd></div>
+							{#if recounted(sub)}<div><dt>Time added</dt><dd>{date(sub.counted_at)}</dd></div>{/if}
 						</dl>
 					</div>
-					{#if sub.notes_for_reviewers}
+					{#if sub.notes_for_reviewers || sub.changes}
 						<!-- What they wrote for the reviewer, stuck on the card's bottom-left corner. -->
 						<div class="sticky">
-							<span class="sticky-for">For your reviewer</span>
-							<p>{sub.notes_for_reviewers}</p>
+							{#if sub.changes}
+								<span class="sticky-for">What changed</span>
+								<p>{sub.changes}</p>
+							{/if}
+							{#if sub.notes_for_reviewers}
+								<span class="sticky-for">For your reviewer</span>
+								<p>{sub.notes_for_reviewers}</p>
+							{/if}
 						</div>
 					{/if}
 				</article>
@@ -628,6 +666,7 @@
 	}
 	.sticky-for { font-size: 17px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; }
 	.sticky p { margin: 4px 0 0; font-size: 21px; line-height: 1.3; white-space: pre-line; overflow-wrap: anywhere; }
+	.sticky p + .sticky-for { display: block; margin-top: 10px; }
 	@media (max-width: 640px) {
 		.placed img { height: 64px; max-width: 86px; }
 		.placed .blank { width: 54px; height: 64px; }

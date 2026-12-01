@@ -71,7 +71,8 @@ export const EVENT_LABELS = {
 	sent_back: 'sent it back to review',
 	final_approval: 'signed off',
 	rejection: 'rejected it',
-	reopened: 'undid the rejection and put it back in review'
+	reopened: 'undid the rejection and put it back in review',
+	time_updated: 'added the time they tracked since shipping'
 };
 // A rejection that stopped the project being shipped again.
 export const eventLabel = (ev) => (ev.kind === 'rejection' && ev.blocks_resubmit ? 'hard rejected it: it can\'t be shipped again' : (EVENT_LABELS[ev.kind] ?? ev.kind));

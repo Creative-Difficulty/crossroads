@@ -40,6 +40,8 @@ type queueResponse struct {
 		ID           int64    `json:"id"`
 		ProjectID    int64    `json:"project_id"`
 		Priority     bool     `json:"priority"`
+		Reship       bool     `json:"reship"`
+		Changes      *string  `json:"changes"`
 		Status       string   `json:"status"`
 		FraudReasons []string `json:"fraud_reasons"`
 		Claim        *struct {

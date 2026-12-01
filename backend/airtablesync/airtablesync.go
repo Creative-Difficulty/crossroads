@@ -153,7 +153,7 @@ func (s *Syncer) submissionFields(row db.ListSubmissionsToSyncRow) airtable.Fiel
 		"Optional - Override Hours Spent":               hours,
 		"Optional - Override Hours Spent Justification": s.justification(row),
 		"Justification - Hackatime Project Name(s) + Date Range(s)": fmt.Sprintf("%s, %s to %s",
-			hackatimeProjects, project.CountsFrom(s.HoursStart).UTC().Format(time.DateOnly), sub.SubmittedAt.UTC().Format(time.DateOnly)),
+			hackatimeProjects, project.CountsFrom(s.HoursStart).UTC().Format(time.DateOnly), sub.CountedAt.UTC().Format(time.DateOnly)),
 		"Justification - Submitter Hackatime ID": user.SlackID,
 	}
 	if project.ScreenshotUrl != nil {
@@ -166,8 +166,12 @@ func (s *Syncer) submissionFields(row db.ListSubmissionsToSyncRow) airtable.Fiel
 		f[submitUnifiedField] = true
 	}
 	if row.EarlierApprovals > 0 {
-		f["Optional - Override Duplicate Justification"] = "An update to a project already approved on Crossroads. " +
+		dup := "An update to a project already approved on Crossroads. " +
 			"These hours are only the time added since then; Crossroads never pays for the same Hackatime time twice."
+		if sub.Changes != nil {
+			dup += " What changed, by the maker: " + *sub.Changes
+		}
+		f["Optional - Override Duplicate Justification"] = dup
 	}
 	var address db.Address
 	if json.Unmarshal(user.Address, &address) == nil {
@@ -192,7 +196,7 @@ func ReviewOf(row db.ListSubmissionsToSyncRow, hoursStart time.Time) unified.Rev
 	sub := row.Submission
 	r := unified.Review{
 		HackatimeProjects: sub.HackatimeProjects, HackatimeSeconds: sub.HackatimeSeconds, NewSeconds: sub.NewSeconds,
-		ApprovedSeconds: *sub.ApprovedSeconds, HoursStart: row.Project.CountsFrom(hoursStart), SubmittedAt: sub.SubmittedAt,
+		ApprovedSeconds: *sub.ApprovedSeconds, HoursStart: row.Project.CountsFrom(hoursStart), CountedAt: sub.CountedAt,
 		ReviewerName: row.ReviewerName, ReviewerSeconds: *sub.ApprovedSeconds,
 		ReviewerDeflation: deref(row.ReviewerDeflation), TechnicalFeatures: deref(sub.TechnicalFeatures),
 		Notes: deref(sub.InternalNotes), OverrideReason: deref(sub.OverrideReason),

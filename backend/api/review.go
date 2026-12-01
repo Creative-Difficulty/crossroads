@@ -96,9 +96,12 @@ type queueItemJSON struct {
 	FraudReasons      []string   `json:"fraud_reasons"`
 	OverrideReason    *string    `json:"override_reason"` // set when it's approved for more than Hackatime tracked
 	Priority          bool       `json:"priority"`
-	Claim             *claimJSON `json:"claim"`
-	SkippedByMe       bool       `json:"skipped_by_me"`
-	Mine              bool       `json:"mine"` // their own project: they can't review it
+	// A re-ship of a project approved before, and what its maker says changed.
+	Reship      bool       `json:"reship"`
+	Changes     *string    `json:"changes"`
+	Claim       *claimJSON `json:"claim"`
+	SkippedByMe bool       `json:"skipped_by_me"`
+	Mine        bool       `json:"mine"` // their own project: they can't review it
 	// Sent back by the fraud check or HQ to the reviewer who approved it, to
 	// change their review: who to, who by, from which stage, and why.
 	Returned *returnedJSON `json:"returned,omitempty"`
@@ -184,6 +187,8 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 			FraudReasons:      row.FraudReasons,
 			OverrideReason:    row.OverrideReason,
 			Priority:          row.Priority,
+			Reship:            row.Reship,
+			Changes:           row.Changes,
 			Claim:             activeClaim(row.ClaimedBy, row.ClaimExpiresAt, row.ClaimedByName),
 			SkippedByMe:       row.Skipped,
 			Mine:              row.UserID == viewer.ID,

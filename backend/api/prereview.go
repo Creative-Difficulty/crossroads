@@ -173,7 +173,7 @@ func (a *API) prereviewShip(ctx context.Context, id int64, settings db.ReviewSet
 	line("Demo link: %s", orNone(deref(p.DemoUrl)))
 	line("Shipped: %s", s.SubmittedAt.UTC().Format("2006-01-02"))
 	line("Time claimed by this ship: %s, on the Hackatime projects %s", hoursText(int(s.NewSeconds)), strings.Join(s.HackatimeProjects, ", "))
-	line("This ship covers work from %s to %s.", report.WindowStart.UTC().Format("2006-01-02"), s.SubmittedAt.UTC().Format("2006-01-02"))
+	line("This ship covers work from %s to %s.", report.WindowStart.UTC().Format("2006-01-02"), s.CountedAt.UTC().Format("2006-01-02"))
 	if report.Hackatime != nil {
 		var per []string
 		for _, hp := range report.Hackatime.Projects {
@@ -182,6 +182,9 @@ func (a *API) prereviewShip(ctx context.Context, id int64, settings db.ReviewSet
 		line("Hackatime now: %s (%s)", hoursText(report.Hackatime.Seconds), strings.Join(per, ", "))
 	}
 	line("\nDescription, by the maker:\n%s", cut(orNone(p.Description), descriptionLimit))
+	if s.Changes != nil {
+		line("\nWhat changed since the project was last approved, by the maker:\n%s", *s.Changes)
+	}
 	line("\nNotes to reviewers, by the maker:\n%s", orNone(deref(s.NotesForReviewers)))
 
 	if gh := report.GitHub; gh != nil {

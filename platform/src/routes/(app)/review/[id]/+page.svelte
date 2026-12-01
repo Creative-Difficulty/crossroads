@@ -304,7 +304,7 @@
 		e.preventDefault();
 		formError = '';
 		// A hard reject is a rejection that stops the project being shipped again.
-		const body = { action: action === 'hard_reject' ? 'reject' : action, stage: sub.status, feedback: feedback || undefined, internal_notes: notes || undefined };
+		const body = { action: action === 'hard_reject' ? 'reject' : action, stage: sub.status, new_seconds: sub.new_seconds, feedback: feedback || undefined, internal_notes: notes || undefined };
 		if (action === 'hard_reject') body.block_resubmit = true;
 		if (action === 'approve') {
 			const asked = askedSeconds;
@@ -441,7 +441,10 @@
 	</div>
 {:else if d}
 	{@const p = d.project}
-	{@const reship = p.submissions.some((s) => s.id < sub.id && s.status === 'approved')}
+	<!-- The latest earlier ship that was approved: this one's a re-ship. -->
+	{@const lastApproved = p.submissions.find((s) => s.id < sub.id && s.status === 'approved')}
+	{@const reship = !!lastApproved}
+	{@const recounted = new Date(sub.counted_at).getTime() !== new Date(sub.submitted_at).getTime()}
 	<div class="review-page" data-theme={theme}>
 		<!-- The site's nav steps aside on this page: one slim bar to get back to
 		     the queue or on to the next ship. -->
@@ -486,7 +489,7 @@
 					<div class="title-row">
 						<h1>{p.name}</h1>
 						<span class="badge {statusTone(sub.status)}">{STATUS_LABELS[sub.status] ?? sub.status}</span>
-						{#if reship}<span class="badge">Update</span>{/if}
+						{#if reship}<span class="badge">Re-ship</span>{/if}
 					</div>
 					<button class="description" class:clipped={descClipped} bind:this={descEl} onclick={() => descClipped && descDialog.showModal()} tabindex={descClipped ? 0 : -1} aria-label={descClipped ? 'Read the whole description' : undefined}>{p.description}</button>
 					{#if descClipped}<button class="link-btn small read-all" onclick={() => descDialog.showModal()}>Read it all</button>{/if}
@@ -495,13 +498,19 @@
 						<p class="desc-full">{p.description}</p>
 						<div class="row"><button class="btn small" onclick={() => descDialog.close()}>Close</button></div>
 					</dialog>
+					{#if reship}
+						<div class="ship-notes small">
+							<strong>Re-ship.</strong> Last approved for {hours(lastApproved.approved_seconds)} (shipped {date(lastApproved.submitted_at)}); this one claims only the time since.
+							{#if sub.changes}<br /><strong>What changed:</strong> {sub.changes}{/if}
+						</div>
+					{/if}
 					{#if sub.notes_for_reviewers}
 						<div class="ship-notes small"><strong>Maker's notes:</strong> {sub.notes_for_reviewers}</div>
 					{/if}
 					<div class="links">
 						{#if p.demo_url}<a class="btn small primary" href={p.demo_url} target="_blank" rel="noreferrer">Try the demo</a>{/if}
 						{#if p.repo_url}<a class="btn small ghost" href={p.repo_url} target="_blank" rel="noreferrer">Repo</a>{/if}
-						<span class="muted small">shipped {date(sub.submitted_at)}</span>
+						<span class="muted small">shipped {date(sub.submitted_at)}{#if recounted}, time added {date(sub.counted_at)}{/if}</span>
 						{#if d.user.id !== session.me.id}<FixLinks project={p} onsaved={reloadAll} />{/if}
 					</div>
 					<div class="maker small">
@@ -697,6 +706,9 @@
 					</div>
 				{:else if tab === 'prereview' && d.prereviews_visible}
 					<div class="tab-panel part" role="tabpanel" id="panel-prereview" aria-labelledby="tab-prereview">
+						{#if d.prereview && new Date(d.prereview.created_at) < new Date(sub.counted_at)}
+							<p class="callout info small">Made before the maker added the time they tracked since shipping ({date(sub.counted_at)}), so it doesn't cover their latest work.</p>
+						{/if}
 						<PrereviewPanel prereview={d.prereview} />
 					</div>
 				{:else if tab === 'github'}
