@@ -4,7 +4,7 @@
 	// Review stats. base is '/admin' or '/review'; reviewers can only open
 	// their own row (GET /review/reviews refuses anyone else's).
 	import { get } from '../api.js';
-	import { hours } from '../format.js';
+	import { hours, slackProfile } from '../format.js';
 	import { ZONE } from './period.js';
 
 	let { reviewers, query, base, canOpen = () => true } = $props();
@@ -60,7 +60,7 @@
 					<td>
 						<div class="who">
 							<span>{r.name}</span>
-							{#if r.email}<span class="muted tiny">{r.slack_id ?? 'no Slack'} · {r.email}</span>{/if}
+							{#if r.email}<span class="muted tiny">{#if r.slack_id}<a href={slackProfile(r.slack_id)} target="_blank" rel="noreferrer" title="Their Slack profile">{r.slack_id}</a>{:else}no Slack{/if} · {r.email}</span>{/if}
 						</div>
 					</td>
 					<td class="num total">{r.reviews}</td>

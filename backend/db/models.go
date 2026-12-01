@@ -904,6 +904,7 @@ type ShopItem struct {
 	GrantCentsPerHour *int32
 	RegionRule        string
 	RegionCountries   []string
+	Category          *string
 }
 
 type SlackClick struct {

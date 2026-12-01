@@ -12,6 +12,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,7 +56,13 @@ type shopItemJSON struct {
 	GrantCentsPerHour *int32 `json:"grant_cents_per_hour"`
 	// Where it can go, by home country (regions.go).
 	Regions regionsJSON `json:"regions"`
+	// What sort of thing it is, for the shop's filters: one of
+	// itemCategories, or null.
+	Category *string `json:"category"`
 }
+
+// itemCategories are what an item's category can be (migration 48).
+var itemCategories = []string{"peripherals", "everyday", "games", "hardware"}
 
 func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 	return shopItemJSON{
@@ -77,6 +84,7 @@ func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 		GrantCents:        item.GrantCents,
 		GrantCentsPerHour: item.GrantCentsPerHour,
 		Regions:           toRegionsJSON(item),
+		Category:          item.Category,
 	}
 }
 
@@ -529,7 +537,8 @@ type shopItemFields struct {
 	GrantCentsPerHour optional[int32] `json:"grant_cents_per_hour"`
 	// Where it can go: {"rule": "only", "countries": ["US"]} or
 	// {"rule": "except", "countries": ["IN"]}, or everywhere.
-	Regions *regionsJSON `json:"regions"`
+	Regions  *regionsJSON     `json:"regions"`
+	Category optional[string] `json:"category"`
 }
 
 func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
@@ -581,6 +590,9 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 	if f.GrantCentsPerHour.Set {
 		item.GrantCentsPerHour = f.GrantCentsPerHour.Value
 	}
+	if f.Category.Set {
+		item.Category = f.Category.Value
+	}
 	if item.RegionRule == "" {
 		item.RegionRule = regionsEverywhere
 	}
@@ -602,6 +614,10 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		return "Grants are sold in pieces, so they can't have max_per_user. Use stock, in pieces, to cap the budget."
 	case item.Emporium && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
 		return "Rail passes and price locks belong in the shop, not the Emporium."
+	case item.Category != nil && !slices.Contains(itemCategories, *item.Category):
+		return fmt.Sprintf("category has to be one of %v, or null.", itemCategories)
+	case item.Category != nil && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
+		return "Rail passes and price locks have their own place in the shop, so they can't have a category."
 	case !item.Kind.Valid():
 		return fmt.Sprintf("kind has to be one of %v.", db.AllShopItemKindValues())
 	case item.Name == "" || len(item.Name) > 100:
@@ -683,7 +699,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
 		Position: item.Position, BatchSize: item.BatchSize, BatchStep: item.BatchStep,
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
-		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries,
+		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -729,7 +745,7 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
 		Position: item.Position, BatchSize: item.BatchSize, BatchStep: item.BatchStep,
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
-		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries,
+		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

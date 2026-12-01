@@ -2,7 +2,11 @@
 	// The review page's Compensation tab: what the viewer's reviews have
 	// earned, a calendar of them (days turn green once they're paid), how
 	// they're paid, and, for contractors paid in dollars, invoices.
-	// GET /review/compensation, backend/api/compensation.go.
+	// GET /review/compensation, backend/api/compensation.go. With userId, a
+	// superadmin sees that reviewer's tab as they see it, read only.
+	// onload gets each answer (the admin view uses it for the name).
+	let { userId = null, onload } = $props();
+	const readOnly = $derived(userId != null);
 	import { goto } from '$app/navigation';
 	import { api, get } from '#lib/api.js';
 	import { dayRange, money } from '#lib/format.js';
@@ -21,7 +25,8 @@
 	async function load() {
 		error = '';
 		try {
-			data = await get('/review/compensation');
+			data = await get(readOnly ? `/superadmin/reviewer-pay/reviewers/${userId}/compensation` : '/review/compensation');
+			onload?.(data);
 		} catch (e) {
 			error = e.message;
 		}
@@ -199,7 +204,7 @@
 			</div>
 			<div class="row between">
 				<p class="small muted">{data.trial.done} of {data.trial.needed} done.</p>
-				<a class="btn primary small" href="/review?stage=review">Go to the review queue</a>
+				{#if !readOnly}<a class="btn primary small" href="/review?stage=review">Go to the review queue</a>{/if}
 			</div>
 		</section>
 	{:else if data}
@@ -231,7 +236,7 @@
 						<p class="muted">New reviews show up here as you make them.</p>
 					{/if}
 				</div>
-				{#if usd && data.owed.cents && data.state === 'open'}
+				{#if usd && data.owed.cents && data.state === 'open' && !readOnly}
 					<button class="btn primary" disabled={busy} onclick={invoice}>Invoice for {money(data.owed.cents)}</button>
 				{/if}
 				<dl class="facts">
@@ -304,9 +309,9 @@
 				<div class="stack-sm">
 					<h3>How you're paid</h3>
 					<div class="row" role="radiogroup" aria-label="How you're paid">
-						<label class="check"><input type="radio" name="method" checked={data.method === 'tickets'} disabled={busy} onchange={() => setMethod('tickets')} /> Tickets</label>
+						<label class="check"><input type="radio" name="method" checked={data.method === 'tickets'} disabled={busy || readOnly} onchange={() => setMethod('tickets')} /> Tickets</label>
 						<label class="check" class:unavailable={!data.usd_enabled}>
-							<input type="radio" name="method" checked={data.method === 'usd'} disabled={busy || !data.usd_enabled} aria-describedby={data.usd_enabled ? undefined : 'usd-hint'} onchange={() => setMethod('usd')} /> Dollars
+							<input type="radio" name="method" checked={data.method === 'usd'} disabled={busy || readOnly || !data.usd_enabled} aria-describedby={data.usd_enabled ? undefined : 'usd-hint'} onchange={() => setMethod('usd')} /> Dollars
 						</label>
 					</div>
 					{#if methodNote}<p class="callout warn small" role="alert">{methodNote}</p>{/if}
@@ -350,7 +355,7 @@
 										<td class="num">{inv.reviews}</td>
 										<td class="num">{money(inv.cents)}</td>
 										<td><span class="badge nowrap {inv.status === 'paid' ? 'good' : inv.status === 'open' ? 'info' : ''}">{inv.status === 'open' ? 'Waiting to be paid' : inv.status === 'paid' ? 'Paid' : 'Canceled'}</span></td>
-										<td>{#if inv.status === 'open'}<button class="link-btn small" disabled={busy} onclick={() => cancel(inv)}>Cancel</button>{/if}</td>
+										<td>{#if inv.status === 'open' && !readOnly}<button class="link-btn small" disabled={busy} onclick={() => cancel(inv)}>Cancel</button>{/if}</td>
 									</tr>
 								{/each}
 							</tbody>

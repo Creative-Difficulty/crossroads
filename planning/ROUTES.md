@@ -178,6 +178,7 @@ interface ShopItem {
     rule: 'everywhere' | 'only' | 'except';
     countries: string[];        // ISO 3166-1 alpha-2 codes, upper case; empty for everywhere
   };
+  category: 'peripherals' | 'everyday' | 'games' | 'hardware' | null; // for the shop's filters; never on a ticket or price lock
 }
 
 interface Sale {
@@ -941,7 +942,7 @@ interface Milestone { id: number; name: string; approved_seconds: number; box_ty
   "price": 1800, "stipend_cents": null, "stock": null, "max_per_user": 1, "active": true }
 ```
 
-`kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends need `stipend_cents`, and nothing else can have it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `stock`, `max_per_user` and `image_url` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
+`kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends need `stipend_cents`, and nothing else can have it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `category` is one of `peripherals`, `everyday` (everyday items), `games` (games and consoles) or `hardware` (hardware supplies), or null; rail passes and price locks can't have one (`422`). `stock`, `max_per_user`, `image_url` and `category` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
 
 **`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop.
 

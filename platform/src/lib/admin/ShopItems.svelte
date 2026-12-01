@@ -2,7 +2,7 @@
 	import ImageDrop from '../ImageDrop.svelte';
 	import { onMount } from 'svelte';
 	import { api, get } from '../api.js';
-	import { money } from '../format.js';
+	import { CATEGORIES, money } from '../format.js';
 	import { session } from '../session.svelte.js';
 	import RegionalPrices from './RegionalPrices.svelte';
 	import ShopReview from './ShopReview.svelte';
@@ -10,7 +10,7 @@
 
 	let items = $state([]);
 	let msg = $state(null);
-	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '' });
+	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '' });
 	// Tickets and price locks are one per person; the backend insists.
 	const onePerPerson = (kind) => kind === 'ticket' || kind === 'price_lock';
 	let form = $state(blank());
@@ -74,7 +74,9 @@
 			grant_cents: f.kind === 'grant' ? Math.round(Number(f.grant_dollars) * 100) : null,
 			grant_cents_per_hour: f.kind === 'grant' ? Math.round(Number(f.grant_rate) * 100) : null,
 			// Rail passes and price locks are for everyone.
-			regions: onePerPerson(f.kind) ? undefined : f.region_rule === 'everywhere' ? { rule: 'everywhere', countries: [] } : { rule: f.region_rule, countries: parseCountries(f.region_countries) }
+			regions: onePerPerson(f.kind) ? undefined : f.region_rule === 'everywhere' ? { rule: 'everywhere', countries: [] } : { rule: f.region_rule, countries: parseCountries(f.region_countries) },
+			// They have their own place at the top of the shop.
+			category: onePerPerson(f.kind) ? null : f.category || null
 		};
 	}
 
@@ -111,7 +113,8 @@
 			grant_dollars: i.grant_cents == null ? 5 : i.grant_cents / 100,
 			grant_rate: i.grant_cents_per_hour == null ? 6.5 : i.grant_cents_per_hour / 100,
 			region_rule: i.regions?.rule ?? 'everywhere',
-			region_countries: (i.regions?.countries ?? []).join(', ')
+			region_countries: (i.regions?.countries ?? []).join(', '),
+			category: i.category ?? ''
 		};
 	}
 
@@ -136,7 +139,7 @@
 					<tr class:open={opened === i.id}>
 						<td>{i.position}</td>
 						<td>{i.name}{#if i.emporium} <span class="badge warn">Emporium</span>{/if}{#if regionNote(i.regions)}<div class="small muted" title={i.regions.countries.map((c) => countryName(c) ?? c).join(', ')}>{regionNote(i.regions)}</div>{/if}</td>
-						<td>{i.kind === 'ticket' ? 'rail pass' : i.kind}{i.stipend_cents ? ` (${money(i.stipend_cents)})` : ''}{i.grant_cents ? ` (${money(i.grant_cents)} pieces at ${money(i.grant_cents_per_hour)}/h)` : ''}</td>
+						<td>{i.kind === 'ticket' ? 'rail pass' : i.kind}{i.stipend_cents ? ` (${money(i.stipend_cents)})` : ''}{i.grant_cents ? ` (${money(i.grant_cents)} pieces at ${money(i.grant_cents_per_hour)}/h)` : ''}{#if i.category}<div class="small muted">{CATEGORIES[i.category] ?? i.category}</div>{/if}</td>
 						<td>{i.price}{i.batch_step ? ` (+${i.batch_step} a batch)` : ''}{#if i.batches}<br /><span class="small muted">{batchNote(i)}</span>{/if}</td>
 						<td>{i.stock ?? '∞'}</td>
 						<td>{i.max_per_user ?? '∞'}</td>
@@ -186,6 +189,14 @@
 				<label class="field"><span>Max per person <em>empty = unlimited</em></span><input type="number" min="1" bind:value={form.max_per_user} /></label>
 			{/if}
 			<label class="field"><span>Order in shop <em>lower shows first</em></span><input type="number" step="1" bind:value={form.position} /></label>
+			{#if !onePerPerson(form.kind)}
+				<label class="field"><span>Category <em>for the shop's filters</em></span>
+					<select bind:value={form.category}>
+						<option value="">None</option>
+						{#each Object.entries(CATEGORIES) as [key, label]}<option value={key}>{label}</option>{/each}
+					</select>
+				</label>
+			{/if}
 		</div>
 		<div class="field">
 			<span>Image <em>optional</em></span>

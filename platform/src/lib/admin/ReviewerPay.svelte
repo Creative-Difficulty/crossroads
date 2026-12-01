@@ -197,7 +197,7 @@
 											<input type="checkbox" bind:checked={picked[r.id]} aria-label="Pay {r.name} {tickets(r.owed_tickets)}" />
 										{/if}
 									</td>
-									<td>{r.name}{#if r.id === me} <span class="badge" title="You can't pay yourself">You</span>{/if}</td>
+									<td><a href="/admin/reviewer-pay/{r.id}" title="See their Compensation tab as they see it">{r.name}</a>{#if r.id === me} <span class="badge" title="You can't pay yourself">You</span>{/if}</td>
 									<td class="small">{methodLabel(r)}</td>
 									<td><input type="checkbox" checked={r.usd_enabled} disabled={busy || r.id === me} onchange={(e) => setContractor(r, e.currentTarget.checked, e.currentTarget)} aria-label="{r.name} is a contractor" /></td>
 									<td class="num">{r.reviews.toLocaleString()}</td>
