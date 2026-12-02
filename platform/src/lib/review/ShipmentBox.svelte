@@ -1,9 +1,10 @@
 <script>
 	// A reviewer bonus's box: the stamp box from the Figma's box opening
 	// (nodes 293:1342 and 292:1330, as in BoxOpening.svelte), small. Shut
-	// with its padlock until the shipment's earned; then open, with a ticket
-	// standing in it. It shakes a little on hover. animate: play the opening
+	// with its padlock until the shipment's earned; then open, with a stamp
+	// (the page's StampIcon) standing in it. It shakes a little on hover. animate: play the opening
 	// (the first time someone sees it open) instead of showing it open.
+	import StampIcon from '../StampIcon.svelte';
 	import wood from '../assets/rail/wood.webp';
 	import leak from '../assets/rail/leak.webp';
 	import plateTopRight from '../assets/box/plate-top-right.png';
@@ -25,7 +26,7 @@
 		<span class="glow"></span>
 		<div class="mouth">
 			{#if open}
-				<span class="ticket"><span class="admit">Admit</span><span class="count">+{tickets}</span></span>
+				<span class="stamp"><StampIcon size="100px" /></span>
 			{/if}
 		</div>
 		<span class="base"></span>
@@ -146,7 +147,7 @@
 		pointer-events: none;
 	}
 
-	/* The ticket stands in the box, clipped below the rim. */
+	/* The stamp stands in the box, clipped below the rim. */
 	.mouth {
 		left: 0;
 		right: 0;
@@ -154,34 +155,15 @@
 		height: 120px;
 		clip-path: inset(-60px -60px 0 -60px);
 	}
-	.ticket {
+	.stamp {
 		position: absolute;
 		left: 50%;
 		bottom: 0;
-		display: grid;
-		place-items: center;
-		align-content: center;
-		width: 150px;
-		height: 96px;
+		display: flex;
+		font-size: 0; /* no gap from StampIcon's em margin */
 		translate: -50% 105%;
-		rotate: -4deg;
-		color: #3b2a14;
-		/* Notches each side, like a punched ticket. */
-		background: radial-gradient(circle at 0 50%, transparent 13px, #f1e4c4 14px) left / 51% 100% no-repeat,
-			radial-gradient(circle at 100% 50%, transparent 13px, #f1e4c4 14px) right / 51% 100% no-repeat;
 		filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.5));
-		font-family: 'Crimson Pro', Georgia, serif;
-		line-height: 1;
 	}
-	.ticket::before {
-		content: '';
-		position: absolute;
-		inset: 9px 24px;
-		border: 3px dashed rgb(59 42 20 / 0.35);
-		border-radius: 6px;
-	}
-	.admit { font-size: 22px; letter-spacing: 0.18em; text-transform: uppercase; }
-	.count { font-size: 50px; font-weight: 600; }
 
 	.latch { inset: 0; pointer-events: none; }
 	.latch > * { position: absolute; display: block; }
@@ -219,16 +201,16 @@
 	.open .lid { bottom: 175px; height: 33px; }
 	.open .inside { height: 76px; }
 	.open .glow { opacity: 1; }
-	.open .ticket { translate: -50% 18px; }
+	.open .stamp { translate: -50% 14px; }
 
 	/* Opening, the first time: the padlock drops, the lid swings up through
-	   the partly open shape, then the ticket rises. */
+	   the partly open shape, then the stamp rises. */
 	.open.animate .lock.body { animation: drop 320ms ease-in both; }
 	.open.animate .latch { opacity: 1; animation: fade 260ms ease-out 220ms forwards; }
 	.open.animate .lid { animation: lid 900ms cubic-bezier(0.3, 0, 0.2, 1) 300ms both; }
 	.open.animate .inside { animation: inside 900ms cubic-bezier(0.3, 0, 0.2, 1) 300ms both; }
 	.open.animate .glow { animation: glow 900ms ease-out 900ms both; }
-	.open.animate .ticket { animation: rise 1000ms cubic-bezier(0.2, 0.9, 0.3, 1.15) 1000ms both; }
+	.open.animate .stamp { animation: rise 1000ms cubic-bezier(0.2, 0.9, 0.3, 1.15) 1000ms both; }
 	@keyframes drop {
 		to { translate: 0 10px; opacity: 0; }
 	}
@@ -251,7 +233,7 @@
 	}
 	@keyframes rise {
 		from { translate: -50% 105%; }
-		to { translate: -50% 18px; }
+		to { translate: -50% 14px; }
 	}
 
 	@media (prefers-reduced-motion: reduce) {
