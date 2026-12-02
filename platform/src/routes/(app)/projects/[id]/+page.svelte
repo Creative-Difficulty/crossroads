@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
-	import { refresh } from '#lib/session.svelte.js';
+	import { refresh, isReviewer } from '#lib/session.svelte.js';
 	import { hours, date, projectStatus, inReview, EFFECTS, effectShort } from '#lib/format.js';
 
 	// A link as it's written on the card: no https:// or trailing slash.
@@ -43,10 +43,23 @@
 				boxTouched = true;
 			}
 		} catch (e) {
+			// Someone else's project, which only its owner can open here.
+			if (e.status === 404 && isReviewer()) return openShip();
 			error = e.message;
 		}
 	}
 	onMount(load);
+
+	// Reviewers see it on its latest ship's review page instead, whatever
+	// stage that's at, so the project links people send always lead somewhere.
+	async function openShip() {
+		try {
+			const { submission_id } = await get(`/review/projects/${page.params.id}`);
+			goto(`/review/${submission_id}`, { replace: true });
+		} catch (e) {
+			error = e.message;
+		}
+	}
 
 	// Postage for the ship postcards: the special stamps' own art, so new
 	// special stamps show up here too. The local copies stand in until it loads.

@@ -139,6 +139,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/prereviews/prompt", a.prereviewPrompt)
 		r.Get("/prereviews/batch", a.prereviewBatch)
 		r.Post("/prereviews", a.savePrereviews)
+		r.Get("/projects/{projectID}", a.latestShip)
 		r.Put("/projects/{projectID}/resubmit-block", a.setResubmitBlock)
 		r.Patch("/projects/{projectID}", a.reviewerEditProject)
 		r.Put("/users/{userID}/note", a.setReviewerNote)

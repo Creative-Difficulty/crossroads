@@ -399,6 +399,38 @@ func toShipEventJSON(row db.ListProjectShipEventsRow) shipEventJSON {
 	return out
 }
 
+// latestShip is GET /review/projects/{id}: the project's latest ship, at
+// whatever stage it's at. A project's own page (/projects/{id}) is only its
+// owner's, so that's where the links people send point; this is how a
+// reviewer who opens one gets taken to its review page instead.
+func (a *API) latestShip(w http.ResponseWriter, r *http.Request) {
+	id, ok := idParam(w, r, "projectID")
+	if !ok {
+		return
+	}
+	_, err := a.Queries.GetAnyProject(r.Context(), id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		respond.Error(w, http.StatusNotFound, "That project doesn't exist.")
+		return
+	}
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	submissions, err := a.Queries.ListSubmissions(r.Context(), id)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	if len(submissions) == 0 {
+		respond.Error(w, http.StatusNotFound, "That project hasn't been shipped yet, so there's nothing to review.")
+		return
+	}
+	respond.JSON(w, http.StatusOK, struct {
+		SubmissionID int64 `json:"submission_id"`
+	}{submissions[0].ID})
+}
+
 // getSubmissionForReview shows a reviewer everything about a ship: the
 // project and its earlier ships, its whole timeline, who made it, what
 // Hackatime says now, the automatic checks, and who's holding it.
