@@ -145,12 +145,14 @@ func TestReviewerStats(t *testing.T) {
 	var stats struct {
 		Today string `json:"today"`
 		Days  []struct {
-			Day     string `json:"day"`
-			Reviews int64  `json:"reviews"`
+			Day     string  `json:"day"`
+			Reviews int64   `json:"reviews"`
+			Points  float64 `json:"points"`
 		} `json:"days"`
 		Week []struct {
-			Name    string `json:"name"`
-			Reviews int64  `json:"reviews"`
+			Name    string  `json:"name"`
+			Reviews int64   `json:"reviews"`
+			Points  float64 `json:"points"`
 		} `json:"week"`
 		Pace struct {
 			Reviewed int64 `json:"reviewed"`
@@ -165,7 +167,11 @@ func TestReviewerStats(t *testing.T) {
 		t.Fatalf("stats: %d, leaks an email: %v", rec.Code, strings.Contains(rec.Body.String(), "@example.com"))
 	}
 	e.mustCall(t, fern, http.StatusOK, "GET", "/api/review/stats", nil, &stats)
-	if len(stats.Week) != 3 || stats.Week[0].Name != "Rita" || stats.Week[0].Reviews != 3 || stats.Pace.Reviewed != 6 {
+	// The dashboard ranks by points: Rita's soft reject is a quarter and her
+	// redo (approving again after HQ sent it back) doesn't count, so Hugo's
+	// two come first.
+	if len(stats.Week) != 3 || stats.Week[0].Name != "Hugo" || stats.Week[0].Points != 2 ||
+		stats.Week[1].Name != "Rita" || stats.Week[1].Reviews != 3 || stats.Week[1].Points != 1.25 || stats.Pace.Reviewed != 6 {
 		t.Errorf("leaderboard: %+v, pace %+v", stats.Week, stats.Pace)
 	}
 	// Seven days, Monday first, and today has all six.
@@ -178,6 +184,9 @@ func TestReviewerStats(t *testing.T) {
 	for _, d := range stats.Days {
 		if want := map[bool]int64{true: 6, false: 0}[d.Day == today]; d.Reviews != want {
 			t.Errorf("%s: %d reviews, want %d", d.Day, d.Reviews, want)
+		}
+		if want := map[bool]float64{true: 4.25, false: 0}[d.Day == today]; d.Points != want {
+			t.Errorf("%s: %v points, want %v", d.Day, d.Points, want)
 		}
 	}
 	if status := e.call(t, fern, "GET", "/api/admin/reviewer-stats", nil, nil); status != http.StatusForbidden {

@@ -14,12 +14,13 @@
 	import BlockedProjects from '#lib/admin/BlockedProjects.svelte';
 	import AuditLog from '#lib/admin/AuditLog.svelte';
 	import Announce from '#lib/admin/Announce.svelte';
+	import { track } from '#lib/usage.js';
 	import { isSuperadmin } from '#lib/session.svelte.js';
 
 	const tabs = $derived({
 		people: ['People', People],
 		review: ['Review', ReviewSettings],
-		reviewers: ['Admin review stats', ReviewerStats],
+		reviewers: ['Review stats', ReviewerStats],
 		blocked: ["Can't ship again", BlockedProjects],
 		stats: ['Stats', Stats],
 		orders: ['Orders', Orders],
@@ -30,8 +31,11 @@
 		// Only superadmins can use these; the backend checks too.
 		...(isSuperadmin() ? { pay: ['Reviewer pay', ReviewerPay], announce: ['Announce', Announce], audit: ['Audit log', AuditLog] } : {})
 	});
-	const tab = $derived(tabs[page.url.searchParams.get('tab')] ? page.url.searchParams.get('tab') : 'people');
+	// ?tab=usage was its own tab before it joined Review stats.
+	const wanted = $derived(page.url.searchParams.get('tab') === 'usage' ? 'reviewers' : page.url.searchParams.get('tab'));
+	const tab = $derived(tabs[wanted] ? wanted : 'people');
 	const Current = $derived(tabs[tab][1]);
+	$effect(() => track('page', `admin.${tab}`, { page: 'admin' }));
 </script>
 
 <div class="page-head">

@@ -137,6 +137,7 @@
 			d.held && `${d.held} waiting for an HQ check`, d.trial && `${d.trial} trial`].filter(Boolean).join(', '));
 		const worth = [d.tickets && tickets(d.tickets), d.cents && money(d.cents)].filter(Boolean).join(' + ');
 		if (worth) out.push(worth);
+		if (d.lead) out.push(`${d.lead} in first place, at ${data.rates.lead_pct / 100}×`);
 		for (const c of crunchOn(day)) out.push(`${c.name}: crunch rate`);
 		return out;
 	}
@@ -329,6 +330,8 @@
 						A review: <b>{tickets(data.rates.tickets)}</b> or <b>{money(data.rates.cents)}</b>.
 						A soft reject (the maker can fix the project and ship it again): {tickets(data.rates.soft_tickets)} or {money(data.rates.soft_cents)}.
 						A hard reject (for fraud: the project can't be shipped again) is paid as a full review once HQ or an admin agrees with it.
+						A review made while you're alone in first place for the week pays <b>{data.rates.lead_pct / 100}×</b>; each day's pay is rounded once.
+						Each review keeps the rate it was made at.
 					</p>
 					{#each crunchNow as c (c.id)}
 						<p class="small crunch">

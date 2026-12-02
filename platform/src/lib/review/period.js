@@ -1,5 +1,5 @@
 // Periods for the review counts (the review page's Review stats tab and the
-// admin page's Admin review stats): Eastern days as YYYY-MM-DD, both ends
+// admin page's Review stats): Eastern days as YYYY-MM-DD, both ends
 // included, like the backend's ?from=&to= (backend/api/reviewstats.go).
 export const ZONE = 'America/New_York';
 

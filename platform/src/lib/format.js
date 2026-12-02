@@ -94,3 +94,11 @@ export function homeCountry(me) {
 		return code;
 	}
 }
+
+// A count of reviews where a soft reject is a quarter of one: "12", "2¼".
+/** @param {number} n */
+export function reviewCount(n) {
+	const whole = Math.floor(n + 1e-9);
+	const part = { 1: '¼', 2: '½', 3: '¾' }[Math.round((n - whole) * 4)] ?? '';
+	return whole || !part ? `${whole}${part}` : part;
+}

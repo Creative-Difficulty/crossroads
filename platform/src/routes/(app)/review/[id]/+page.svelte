@@ -17,6 +17,7 @@
 	import PrereviewPanel from '#lib/review/PrereviewPanel.svelte';
 	import GitHubPanel from '#lib/review/GitHubPanel.svelte';
 	import HackatimePanel from '#lib/review/HackatimePanel.svelte';
+	import { usage, track } from '#lib/usage.js';
 
 	// The page comes in two parts.
 	//   core: what the database knows: the ship, the project, the timeline, the
@@ -297,6 +298,7 @@
 	function useTemplate(e) {
 		const t = templates.find((t) => t.id === +e.currentTarget.value);
 		if (t) feedback = feedback ? feedback.trimEnd() + '\n\n' + t.body : t.body;
+		if (t) track('action', `template.${t.id}`, { page: 'review.ship', submission: sub.id });
 		e.currentTarget.value = '';
 	}
 
@@ -445,7 +447,7 @@
 	{@const lastApproved = p.submissions.find((s) => s.id < sub.id && s.status === 'approved')}
 	{@const reship = !!lastApproved}
 	{@const recounted = new Date(sub.counted_at).getTime() !== new Date(sub.submitted_at).getTime()}
-	<div class="review-page" data-theme={theme}>
+	<div class="review-page" data-theme={theme} use:usage={{ page: 'review.ship', submission: sub.id }}>
 		<!-- The site's nav steps aside on this page: one slim bar to get back to
 		     the queue or on to the next ship. -->
 		<header class="rv-bar">
@@ -457,19 +459,19 @@
 			<span class="claim">
 				{#if stage && mine}
 					Yours until {time(d.claim.expires_at)}
-					<button class="link-btn" onclick={claim}>Renew</button>
+					<button class="link-btn" data-track="claim.renew" onclick={claim}>Renew</button>
 				{:else if stage && d.claim}
 					{d.claim.name} has it until {time(d.claim.expires_at)}
 				{:else if stage && d.can_decide}
-					<button class="btn small ghost" onclick={claim}>Claim</button>
+					<button class="btn small ghost" data-track="claim" onclick={claim}>Claim</button>
 				{/if}
 			</span>
 			<div class="themes" role="group" aria-label="Theme">
 				{#each THEMES as [key, label] (key)}
-					<button aria-pressed={theme === key} onclick={() => setTheme(key)}>{label}</button>
+					<button aria-pressed={theme === key} data-track="theme.{key}" onclick={() => setTheme(key)}>{label}</button>
 				{/each}
 			</div>
-			<button class="btn small primary" onclick={nextReview} disabled={moving} title={stage && d.can_decide && !result ? 'Skips this ship for 3 hours and opens the next one' : ''}>
+			<button class="btn small primary" data-track="next-review" onclick={nextReview} disabled={moving} title={stage && d.can_decide && !result ? 'Skips this ship for 3 hours and opens the next one' : ''}>
 				{moving ? 'Finding one…' : 'Next review'}
 				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
 			</button>
@@ -481,9 +483,9 @@
 
 		<div class="body">
 			<!-- What a reviewer needs for every ship, always in view. -->
-			<section class="base" aria-label="The project">
+			<section class="base" aria-label="The project" data-track-view="project">
 				{#if p.screenshot_url}
-					<a class="shot" href={p.screenshot_url} target="_blank" rel="noreferrer"><img src={p.screenshot_url} alt="Screenshot of {p.name}" /></a>
+					<a class="shot" href={p.screenshot_url} target="_blank" rel="noreferrer" data-track="screenshot"><img src={p.screenshot_url} alt="Screenshot of {p.name}" /></a>
 				{/if}
 				<div class="summary">
 					<div class="title-row">
@@ -491,8 +493,8 @@
 						<span class="badge {statusTone(sub.status)}">{STATUS_LABELS[sub.status] ?? sub.status}</span>
 						{#if reship}<span class="badge">Re-ship</span>{/if}
 					</div>
-					<button class="description" class:clipped={descClipped} bind:this={descEl} onclick={() => descClipped && descDialog.showModal()} tabindex={descClipped ? 0 : -1} aria-label={descClipped ? 'Read the whole description' : undefined}>{p.description}</button>
-					{#if descClipped}<button class="link-btn small read-all" onclick={() => descDialog.showModal()}>Read it all</button>{/if}
+					<button class="description" class:clipped={descClipped} bind:this={descEl} data-track="read-description" onclick={() => descClipped && descDialog.showModal()} tabindex={descClipped ? 0 : -1} aria-label={descClipped ? 'Read the whole description' : undefined}>{p.description}</button>
+					{#if descClipped}<button class="link-btn small read-all" data-track="read-description" onclick={() => descDialog.showModal()}>Read it all</button>{/if}
 					<dialog class="desc-dialog" bind:this={descDialog} aria-labelledby="desc-title">
 						<h2 id="desc-title">{p.name}</h2>
 						<p class="desc-full">{p.description}</p>
@@ -508,8 +510,8 @@
 						<div class="ship-notes small"><strong>Maker's notes:</strong> {sub.notes_for_reviewers}</div>
 					{/if}
 					<div class="links">
-						{#if p.demo_url}<a class="btn small primary" href={p.demo_url} target="_blank" rel="noreferrer">Try the demo</a>{/if}
-						{#if p.repo_url}<a class="btn small ghost" href={p.repo_url} target="_blank" rel="noreferrer">Repo</a>{/if}
+						{#if p.demo_url}<a class="btn small primary" href={p.demo_url} target="_blank" rel="noreferrer" data-track="demo">Try the demo</a>{/if}
+						{#if p.repo_url}<a class="btn small ghost" href={p.repo_url} target="_blank" rel="noreferrer" data-track="repo">Repo</a>{/if}
 						<span class="muted small">shipped {date(sub.submitted_at)}{#if recounted}, time added {date(sub.counted_at)}{/if}</span>
 						{#if d.user.id !== session.me.id}<FixLinks project={p} onsaved={reloadAll} />{/if}
 					</div>
@@ -517,20 +519,20 @@
 						<strong>{d.user.name}</strong>
 						<span class="muted">{#if d.user.slack_id}<a href={slackProfile(d.user.slack_id)} target="_blank" rel="noreferrer" title="Their Slack profile">{d.user.slack_id}</a>{:else}no Slack{/if} · {d.user.verification_status}{d.user.ysws_eligible ? ', YSWS-eligible' : ', not YSWS-eligible'}</span>
 						{#if d.telescreen_url}
-							<a href={d.telescreen_url} target="_blank" rel="noreferrer" title="Their page on Telescreen">Telescreen</a>
+							<a href={d.telescreen_url} target="_blank" rel="noreferrer" title="Their page on Telescreen" data-track="telescreen">Telescreen</a>
 						{/if}
 						{#if d.telescreen_hackatime_url}
-							<a href={d.telescreen_hackatime_url} target="_blank" rel="noreferrer" title="This ship's Hackatime projects in Telescreen">Hackatime in Telescreen</a>
+							<a href={d.telescreen_hackatime_url} target="_blank" rel="noreferrer" title="This ship's Hackatime projects in Telescreen" data-track="telescreen-hackatime">Hackatime in Telescreen</a>
 						{/if}
 						{#if d.user.in_emporium}
 							<span class="badge warn tiny" title={d.user.emporium_note ?? ''}>In the Emporium</span>
 						{:else if isAdmin()}
-							<button class="link-btn" disabled={emporiumBusy} onclick={letIntoEmporium} title="Reward a cool project: they can shop in the Smugglers' Emporium">Let into the Emporium</button>
+							<button class="link-btn" disabled={emporiumBusy} data-track="emporium" onclick={letIntoEmporium} title="Reward a cool project: they can shop in the Smugglers' Emporium">Let into the Emporium</button>
 						{/if}
 					</div>
 					{#if d.user.reviewer_note}<p class="note small" title={d.user.reviewer_note}>{d.user.reviewer_note}</p>{/if}
 				</div>
-				<div class="flags">
+				<div class="flags" data-track-view="checks-summary">
 					<div class="flags-head">
 						<h2>Checks</h2>
 						{#if waiting}
@@ -571,7 +573,7 @@
 			<div class="evidence">
 				<div class="tab-bar" role="tablist" aria-label="Details">
 					{#each TABS as [key, label] (key)}
-						<button role="tab" id="tab-{key}" aria-selected={tab === key} aria-controls="panel-{key}" tabindex={tab === key ? 0 : -1}
+						<button role="tab" id="tab-{key}" data-track-tab={key} aria-selected={tab === key} aria-controls="panel-{key}" tabindex={tab === key ? 0 : -1}
 							onclick={() => (tab = key)} onkeydown={tabKeys}>
 							{label}
 							{#if waiting && key !== 'prereview'}<span class="count">…</span>
@@ -584,7 +586,7 @@
 				</div>
 
 				{#if tab === 'checks'}
-					<div class="tab-panel" role="tabpanel" id="panel-checks" aria-labelledby="tab-checks">
+					<div class="tab-panel" role="tabpanel" id="panel-checks" data-track-view="tab.checks" aria-labelledby="tab-checks">
 						<section class="part two">
 							<div class="stack">
 								<!-- What didn't pass is at the top, in full; here is the rest, names only. -->
@@ -609,7 +611,7 @@
 									{:else}
 										<label class="field">
 											<span>Note on {d.user.name}</span>
-											<textarea bind:value={noteDraft} style="min-height: 80px"></textarea>
+											<textarea bind:value={noteDraft} data-track="reviewer-note" style="min-height: 80px"></textarea>
 											<small>Reviewers only. Shown on all their ships.</small>
 										</label>
 										<div class="row">
@@ -661,17 +663,17 @@
 								<form class="stack-sm" onsubmit={postComment}>
 									<label class="field">
 										<span>Comment</span>
-										<textarea bind:value={comment.message} style="min-height: 64px" placeholder={comment.internal ? 'A note for other reviewers' : 'A message for them, shown on their project page'}></textarea>
+										<textarea bind:value={comment.message} data-track="comment" style="min-height: 64px" placeholder={comment.internal ? 'A note for other reviewers' : 'A message for them, shown on their project page'}></textarea>
 									</label>
 									<div class="row between">
-										<label class="check small"><input type="checkbox" bind:checked={comment.internal} /> Only reviewers can see this</label>
+										<label class="check small"><input type="checkbox" bind:checked={comment.internal} data-track="comment-internal" /> Only reviewers can see this</label>
 										<button class="btn small" disabled={!comment.message.trim()}>{comment.internal ? 'Add note' : 'Send to them'}</button>
 									</div>
 									{#if commentError}<p class="callout warn small">{commentError}</p>{/if}
 								</form>
 							</div>
 						</section>
-						<section class="part unified" aria-label="What goes to the Unified YSWS DB">
+						<section class="part unified" aria-label="What goes to the Unified YSWS DB" data-track-view="unified">
 							<div class="row between">
 								<h2>What goes to the Unified YSWS DB</h2>
 								{#if d.unified_preview}
@@ -705,14 +707,14 @@
 						</section>
 					</div>
 				{:else if tab === 'prereview' && d.prereviews_visible}
-					<div class="tab-panel part" role="tabpanel" id="panel-prereview" aria-labelledby="tab-prereview">
+					<div class="tab-panel part" role="tabpanel" id="panel-prereview" data-track-view="tab.prereview" aria-labelledby="tab-prereview">
 						{#if d.prereview && new Date(d.prereview.created_at) < new Date(sub.counted_at)}
 							<p class="callout info small">Made before the maker added the time they tracked since shipping ({date(sub.counted_at)}), so it doesn't cover their latest work.</p>
 						{/if}
 						<PrereviewPanel prereview={d.prereview} />
 					</div>
 				{:else if tab === 'github'}
-					<div class="tab-panel part" role="tabpanel" id="panel-github" aria-labelledby="tab-github">
+					<div class="tab-panel part" role="tabpanel" id="panel-github" data-track-view="tab.github" aria-labelledby="tab-github">
 						{#if waiting}
 							<p class="muted" role="status">Asking GitHub about the repo and its commits…</p>
 						{:else}
@@ -721,7 +723,7 @@
 						{/if}
 					</div>
 				{:else}
-					<div class="tab-panel part" role="tabpanel" id="panel-hackatime" aria-labelledby="tab-hackatime">
+					<div class="tab-panel part" role="tabpanel" id="panel-hackatime" data-track-view="tab.hackatime" aria-labelledby="tab-hackatime">
 						{#if waiting}
 							<p class="muted" role="status">Asking Hackatime for their time…</p>
 						{:else}
@@ -757,7 +759,7 @@
 					</div>
 				{/if}
 				{#if stage && d.can_decide}
-					<form class="decision" onsubmit={decide}>
+					<form class="decision" onsubmit={decide} data-track-view="decision">
 						<h2>{STAGES[stage].label}</h2>
 						<div class="form-cols">
 							<div class="form-a">
@@ -775,11 +777,11 @@
 											<div class="edit-review">
 												<label class="field grow">
 													<span>Technical features</span>
-													<textarea bind:value={editFeatures} required></textarea>
+													<textarea bind:value={editFeatures} data-track="edit.technical-features" required></textarea>
 												</label>
 												<label class="field grow">
 													<span>Justification</span>
-													<textarea bind:value={editJustification}></textarea>
+													<textarea bind:value={editJustification} data-track="edit.justification"></textarea>
 													<small>Both go to the Unified YSWS DB. The old text stays on the timeline.</small>
 												</label>
 												<button type="button" class="btn small ghost" onclick={() => (editing = false)}>Keep the review as it was</button>
@@ -804,14 +806,14 @@
 										{/if}
 									</div>
 									{#if stage === 'hq' && !editing && action === 'approve'}
-										<button type="button" class="btn small ghost edit-btn" onclick={startEditing}>Edit the review</button>
+										<button type="button" class="btn small ghost edit-btn" data-track="edit-review" onclick={startEditing}>Edit the review</button>
 									{/if}
 								{/if}
 								<div class="row actions">
-									<label class="check"><input type="radio" bind:group={action} value="approve" /> {approveWord}</label>
-									<label class="check" title="They can change the project and ship it again."><input type="radio" bind:group={action} value="reject" /> Soft reject</label>
-									{#if canHardReject(session.me)}<label class="check" title={canManageRejections(session.me) ? "For fraud: the project can't be shipped again unless HQ or an admin allows it." : "For fraud: HQ or an admin checks it first. Once they agree, the project can't be shipped again; its owner isn't told until then."}><input type="radio" bind:group={action} value="hard_reject" /> Hard reject</label>{/if}
-									{#if stage !== 'review'}<label class="check" title="Back to {approvedBy}, who approved it, with a note saying what to change."><input type="radio" bind:group={action} value="send_back" /> Send back to {approvedBy}</label>{/if}
+									<label class="check"><input type="radio" bind:group={action} value="approve" data-track="choice.approve" /> {approveWord}</label>
+									<label class="check" title="They can change the project and ship it again."><input type="radio" bind:group={action} value="reject" data-track="choice.soft-reject" /> Soft reject</label>
+									{#if canHardReject(session.me)}<label class="check" title={canManageRejections(session.me) ? "For fraud: the project can't be shipped again unless HQ or an admin allows it." : "For fraud: HQ or an admin checks it first. Once they agree, the project can't be shipped again; its owner isn't told until then."}><input type="radio" bind:group={action} value="hard_reject" data-track="choice.hard-reject" /> Hard reject</label>{/if}
+									{#if stage !== 'review'}<label class="check" title="Back to {approvedBy}, who approved it, with a note saying what to change."><input type="radio" bind:group={action} value="send_back" data-track="choice.send-back" /> Send back to {approvedBy}</label>{/if}
 								</div>
 								{#if action === 'reject'}
 									<p class="small muted">They can change the project and ship it again.</p>
@@ -823,13 +825,13 @@
 								{#if action === 'approve'}
 									<label class="field">
 										<span>Hours</span>
-										<input type="number" min="0" step="0.01" max={overriding ? undefined : toHours(maxSeconds)} bind:value={approvedHours} />
+										<input type="number" min="0" step="0.01" max={overriding ? undefined : toHours(maxSeconds)} bind:value={approvedHours} data-track="hours" />
 										<small>{overriding ? `Hackatime tracked ${hours(sub.new_seconds)}; more needs a reason.` : `Up to ${hours(maxSeconds)}.`} {deflatedBy > 0 ? `Deflated by ${cutText(deflatedBy)}: cut time can't be shipped again.` : "Cut time can't be shipped again."}</small>
 									</label>
 									{#if deflatedBy > 0}
 										<label class="field grow">
 											<span>Why deflated?</span>
-											<textarea bind:value={deflationReason} required placeholder="For example: about 2 hours were a tutorial followed line by line."></textarea>
+											<textarea bind:value={deflationReason} data-track="deflation-reason" required placeholder="For example: about 2 hours were a tutorial followed line by line."></textarea>
 											<small>Required. Reviewers only; goes to the Unified YSWS DB.</small>
 										</label>
 									{/if}
@@ -837,13 +839,13 @@
 										{#if goingOver}
 											<label class="field grow">
 												<span>Why more than Hackatime?</span>
-												<textarea bind:value={overrideReason} required placeholder="For example: 3 hours soldering and testing the board, which Hackatime can't track."></textarea>
+												<textarea bind:value={overrideReason} data-track="override-reason" required placeholder="For example: 3 hours soldering and testing the board, which Hackatime can't track."></textarea>
 												<small>Required to go over. Goes to HQ and the Unified YSWS DB.</small>
 											</label>
 										{/if}
 									{/if}
 									{#if stage === 'review'}
-										<label class="check small"><input type="checkbox" bind:checked={sendToFraud} /> Send it to the fraud check</label>
+										<label class="check small"><input type="checkbox" bind:checked={sendToFraud} data-track="send-to-fraud" /> Send it to the fraud check</label>
 									{/if}
 								{/if}
 							</div>
@@ -851,13 +853,13 @@
 								{#if action === 'approve' && stage === 'review'}
 									<label class="field grow">
 										<span>Technical features</span>
-										<textarea bind:value={technicalFeatures} required placeholder="For example: a level editor, online leaderboards, and its own physics engine."></textarea>
+										<textarea bind:value={technicalFeatures} data-track="technical-features" required placeholder="For example: a level editor, online leaderboards, and its own physics engine."></textarea>
 										<small>Required. What accounts for the hours. Goes to the Unified YSWS DB.</small>
 									</label>
 								{/if}
 								<label class="field grow">
 									<span>{action === 'send_back' ? `What should ${approvedBy} change?` : action === 'hard_reject' ? 'Why, for HQ and the admins' : stage === 'review' ? 'Additional justification' : stage === 'fraud' && action === 'approve' ? 'Review addition' : 'Notes'}</span>
-									<textarea bind:value={notes} required={action === 'send_back' || action === 'hard_reject'} placeholder={stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
+									<textarea bind:value={notes} data-track="notes" required={action === 'send_back' || action === 'hard_reject'} placeholder={stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
 									<small>
 										{action === 'send_back' ? 'Required. They see it at the top of the review.' : action === 'hard_reject' ? 'Required.' : stage === 'review' && action === 'approve' ? 'Reviewers only. Goes to the Unified YSWS DB.' : stage === 'fraud' && action === 'approve' ? 'Reviewers only. HQ sees it, and it goes to the Unified YSWS DB.' : 'Reviewers only.'}
 									</small>
@@ -871,7 +873,7 @@
 												{#each templates as t}<option value={t.id}>{t.title}</option>{/each}
 											</select>
 										{/if}
-										<textarea bind:value={feedback} required={action === 'reject' || action === 'hard_reject'}></textarea>
+										<textarea bind:value={feedback} data-track="feedback" required={action === 'reject' || action === 'hard_reject'}></textarea>
 										<small>{action === 'reject' || action === 'hard_reject' ? 'Required. ' : 'Optional. '}They see this on their project page.{stage === 'hq' && action === 'approve' && sub.feedback ? " It replaces the reviewer's feedback." : ''}</small>
 									</label>
 								{/if}

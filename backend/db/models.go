@@ -415,13 +415,14 @@ func AllSpecialStampRarityValues() []SpecialStampRarity {
 type StampEntryKind string
 
 const (
-	StampEntryKindPayout     StampEntryKind = "payout"
-	StampEntryKindPurchase   StampEntryKind = "purchase"
-	StampEntryKindRefund     StampEntryKind = "refund"
-	StampEntryKindAdjustment StampEntryKind = "adjustment"
-	StampEntryKindBonus      StampEntryKind = "bonus"
-	StampEntryKindForfeit    StampEntryKind = "forfeit"
-	StampEntryKindRestore    StampEntryKind = "restore"
+	StampEntryKindPayout      StampEntryKind = "payout"
+	StampEntryKindPurchase    StampEntryKind = "purchase"
+	StampEntryKindRefund      StampEntryKind = "refund"
+	StampEntryKindAdjustment  StampEntryKind = "adjustment"
+	StampEntryKindBonus       StampEntryKind = "bonus"
+	StampEntryKindForfeit     StampEntryKind = "forfeit"
+	StampEntryKindRestore     StampEntryKind = "restore"
+	StampEntryKindReviewBonus StampEntryKind = "review_bonus"
 )
 
 func (e *StampEntryKind) Scan(src interface{}) error {
@@ -467,7 +468,8 @@ func (e StampEntryKind) Valid() bool {
 		StampEntryKindAdjustment,
 		StampEntryKindBonus,
 		StampEntryKindForfeit,
-		StampEntryKindRestore:
+		StampEntryKindRestore,
+		StampEntryKindReviewBonus:
 		return true
 	}
 	return false
@@ -482,6 +484,7 @@ func AllStampEntryKindValues() []StampEntryKind {
 		StampEntryKindBonus,
 		StampEntryKindForfeit,
 		StampEntryKindRestore,
+		StampEntryKindReviewBonus,
 	}
 }
 
@@ -769,6 +772,16 @@ type ProjectHackatimeProject struct {
 	ProjectID        int64
 }
 
+type ReviewBonus struct {
+	ID         int64
+	ReviewerID int64
+	Kind       string
+	Period     time.Time
+	Tickets    int32
+	LedgerID   int64
+	CreatedAt  time.Time
+}
+
 type ReviewCrunchPeriod struct {
 	ID               int64
 	Name             string
@@ -800,6 +813,18 @@ type ReviewInvoiceEvent struct {
 	SoftReject  bool
 }
 
+type ReviewPay struct {
+	ShipEventID   int64
+	ReviewerID    int64
+	FullTickets   int32
+	FullCents     int32
+	SoftTickets   int32
+	SoftCents     int32
+	MultiplierPct int32
+	Lead          bool
+	PricedAt      time.Time
+}
+
 type ReviewPayment struct {
 	ID         int64
 	ReviewerID int64
@@ -829,6 +854,7 @@ type ReviewSetting struct {
 	PrereviewsForReviewers bool
 	AutoPayReviewTickets   bool
 	AutoPayReviewTicketsBy *int64
+	BonusesFrom            time.Time
 }
 
 type ReviewSkip struct {
@@ -992,6 +1018,17 @@ type Submission struct {
 	ReturnedTo         *int64
 	Changes            *string
 	CountedAt          time.Time
+}
+
+type UsageEvent struct {
+	ID           int64
+	UserID       int64
+	At           time.Time
+	Kind         string
+	Target       string
+	Page         string
+	SubmissionID *int64
+	Ms           *int32
 }
 
 type User struct {

@@ -1,6 +1,6 @@
 <script>
 	// Each reviewer's reviews in a period, and the reviews behind a row when
-	// it's opened: the admin page's Admin review stats and the review page's
+	// it's opened: the admin page's Review stats and the review page's
 	// Review stats. base is '/admin' or '/review'; reviewers can only open
 	// their own row (GET /review/reviews refuses anyone else's).
 	import { get } from '../api.js';
