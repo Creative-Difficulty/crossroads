@@ -39,13 +39,20 @@ var starter = map[string]int{
 type Fake struct {
 	mu   sync.Mutex
 	time map[string]map[string]int // slack ID → project → seconds
+	ai   map[string]map[string]int // the part of time that was AI coding
 	file string
+}
+
+// saved is what the file holds. Files from before AI time hold only time.
+type saved struct {
+	Time map[string]map[string]int `json:"time"`
+	AI   map[string]map[string]int `json:"ai"`
 }
 
 // New loads the time saved in file, if there is any, and saves to it
 // whenever time is added. An empty file name keeps time in memory only.
 func New(file string) *Fake {
-	f := &Fake{time: map[string]map[string]int{}, file: file}
+	f := &Fake{time: map[string]map[string]int{}, ai: map[string]map[string]int{}, file: file}
 	if file == "" {
 		return f
 	}
@@ -55,7 +62,18 @@ func New(file string) *Fake {
 	case err != nil:
 		log.Printf("dev hackatime: reading %s: %v", file, err)
 	default:
-		if err := json.Unmarshal(data, &f.time); err != nil {
+		var s saved
+		err := json.Unmarshal(data, &s)
+		switch {
+		case err == nil && s.Time != nil:
+			f.time = s.Time
+			if s.AI != nil {
+				f.ai = s.AI
+			}
+		case err == nil:
+			err = json.Unmarshal(data, &f.time)
+		}
+		if err != nil {
 			log.Printf("dev hackatime: reading %s: %v", file, err)
 		}
 	}
@@ -67,7 +85,7 @@ func (f *Fake) save() {
 	if f.file == "" {
 		return
 	}
-	data, err := json.Marshal(f.time)
+	data, err := json.Marshal(saved{Time: f.time, AI: f.ai})
 	if err == nil {
 		err = os.MkdirAll(filepath.Dir(f.file), 0o755)
 	}
@@ -114,6 +132,18 @@ func (f *Fake) stats(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// Only the AI coding: just its total, like the real thing.
+	if r.URL.Query().Get("filter_by_category") == "ai coding" && r.URL.Query().Get("total_seconds") == "true" {
+		ai := 0
+		for name, s := range f.ai[slackID] {
+			if filter == nil || slices.Contains(filter, name) {
+				ai += s
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]float64{"total_seconds": float64(ai)})
+		return
+	}
 	type project struct {
 		Name         string  `json:"name"`
 		TotalSeconds float64 `json:"total_seconds"`
@@ -185,8 +215,9 @@ func (f *Fake) spans(w http.ResponseWriter, r *http.Request) {
 }
 
 type mineProject struct {
-	Name    string `json:"name"`
-	Seconds int    `json:"seconds"`
+	Name      string `json:"name"`
+	Seconds   int    `json:"seconds"`
+	AISeconds int    `json:"ai_seconds"` // the part of Seconds that was AI coding
 }
 
 func (f *Fake) mine(w http.ResponseWriter, r *http.Request) {
@@ -199,23 +230,28 @@ func (f *Fake) mine(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	out := []mineProject{}
 	for name, s := range f.projects(*user.SlackID) {
-		out = append(out, mineProject{name, s})
+		out = append(out, mineProject{name, s, f.ai[*user.SlackID][name]})
 	}
 	slices.SortFunc(out, func(a, b mineProject) int { return strings.Compare(a.Name, b.Name) })
 	respond.JSON(w, http.StatusOK, out)
 }
 
 // add takes {"name": "my-project", "seconds": 3600} and adds that much time to
-// the signed-in person's Hackatime project, creating it if it's new.
+// the signed-in person's Hackatime project, creating it if it's new. With
+// "ai": true, it's AI coding.
 func (f *Fake) add(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	if user == nil || user.SlackID == nil {
 		respond.Error(w, http.StatusUnauthorized, "Sign in first.")
 		return
 	}
-	var body mineProject
+	var body struct {
+		Name    string `json:"name"`
+		Seconds int    `json:"seconds"`
+		AI      bool   `json:"ai"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		respond.Error(w, http.StatusBadRequest, "Send {\"name\", \"seconds\"}.")
+		respond.Error(w, http.StatusBadRequest, "Send {\"name\", \"seconds\", \"ai\"}.")
 		return
 	}
 	body.Name = strings.TrimSpace(body.Name)
@@ -225,6 +261,12 @@ func (f *Fake) add(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.projects(*user.SlackID)[body.Name] += body.Seconds
+	if body.AI {
+		if f.ai[*user.SlackID] == nil {
+			f.ai[*user.SlackID] = map[string]int{}
+		}
+		f.ai[*user.SlackID][body.Name] += body.Seconds
+	}
 	f.save()
 	f.mu.Unlock()
 	f.mine(w, r)

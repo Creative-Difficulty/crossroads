@@ -90,6 +90,29 @@ func (c *Client) Stats(ctx context.Context, slackID string, projects []string, s
 	return stats, nil
 }
 
+// AISeconds returns the time Hackatime logged as AI coding (its "ai coding"
+// category) since start, looking them up by Slack ID, with the same projects
+// filter as Stats. It's part of the time Stats reports, though Hackatime
+// works it out from the AI coding heartbeats alone, so it can come to a bit
+// more than they added to it.
+func (c *Client) AISeconds(ctx context.Context, slackID string, projects []string, start time.Time) (int, error) {
+	query := url.Values{
+		"total_seconds":      {"true"},
+		"filter_by_category": {"ai coding"},
+		"start_date":         {start.UTC().Format(time.RFC3339)},
+	}
+	if len(projects) > 0 {
+		query.Set("filter_by_project", strings.Join(projects, ","))
+	}
+	var body struct {
+		TotalSeconds float64 `json:"total_seconds"`
+	}
+	if err := c.get(ctx, slackID, "stats", query, &body); err != nil {
+		return 0, err
+	}
+	return int(body.TotalSeconds), nil
+}
+
 // Span is a stretch of coding, from Hackatime's heartbeats.
 type Span struct {
 	Start time.Time

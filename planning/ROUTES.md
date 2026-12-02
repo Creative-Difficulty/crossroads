@@ -741,7 +741,7 @@ interface ReviewDetail {
   events: ShipEvent[];     // the project's whole timeline, oldest first
   checks: Check[];         // run just now
   projects_sharing_links: { id: number; name: string; repo_url: string | null; demo_url: string | null; user_id: number; user_name: string }[];
-  hackatime: { seconds: number; projects: { name: string; seconds: number; project_id: null }[]; convicted: boolean } | null;
+  hackatime: { seconds: number; projects: { name: string; seconds: number; project_id: null }[]; convicted: boolean; ai_seconds: number | null } | null; // ai_seconds: the part of seconds Hackatime logged as AI coding, null if it couldn't say
   hackatime_error?: string;
   claim: Claim | null;
   can_decide: boolean;     // whether the viewer can decide it right now

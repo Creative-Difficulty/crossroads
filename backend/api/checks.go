@@ -142,6 +142,8 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		unifiedErr error
 		spans      []hackatime.Span
 		spansErr   error
+		aiSeconds  int
+		aiErr      error
 	)
 	repoURL, demoURL := deref(project.RepoUrl), deref(project.DemoUrl)
 	_, _, onGitHub := github.ParseRepo(repoURL)
@@ -160,6 +162,9 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	if user.SlackID != nil {
 		ask("hackatime", func() {
 			stats, statsErr = a.Hackatime.Stats(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
+		})
+		ask("hackatime-ai", func() {
+			aiSeconds, aiErr = a.Hackatime.AISeconds(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
 		})
 	}
 	switch {
@@ -202,6 +207,9 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		report.HackatimeUserID = stats.UserID
 		for _, p := range stats.Projects {
 			report.Hackatime.Projects = append(report.Hackatime.Projects, hackatimeProjectJSON{Name: p.Name, Seconds: p.Seconds})
+		}
+		if aiErr == nil {
+			report.Hackatime.AISeconds = &aiSeconds
 		}
 	}
 	switch {
