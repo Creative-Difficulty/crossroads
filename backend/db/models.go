@@ -678,6 +678,13 @@ type BoxType struct {
 	UpdatedAt   time.Time
 }
 
+type EventDateVote struct {
+	UserID    int64
+	Choice    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type FeedbackTemplate struct {
 	ID        int64
 	Title     string
