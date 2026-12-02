@@ -1,0 +1,9 @@
+<svg width="2401" height="462" viewBox="-243 0 2401 462" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M1960.64 127.255L2086.77 151.997L2158 462H-243V95.9634L-110.991 18.8264H-56.0957L38.5 0L183 69.5H347L408 152L542 172.373L627 233.5L890.842 172.373L1088 247.326L1152.5 209.884L1208 192.013L1262.5 233.5H1326.5L1495.5 106.485L1526.05 95.9634L1628.5 118.612L1691.5 95.9634L1790.07 5L1905.74 79.9538L1960.64 127.255Z" fill="url(#back)" fill-opacity="0.5"/>
+<defs>
+<linearGradient id="back" x1="957.5" y1="5" x2="957.5" y2="462" gradientUnits="userSpaceOnUse">
+<stop stop-opacity="0.65"/>
+<stop offset="1" stop-opacity="0.19"/>
+</linearGradient>
+</defs>
+</svg>

@@ -14,6 +14,7 @@
 	import BlockedProjects from '#lib/admin/BlockedProjects.svelte';
 	import AuditLog from '#lib/admin/AuditLog.svelte';
 	import Announce from '#lib/admin/Announce.svelte';
+	import EventPollResponses from '#lib/admin/EventPollResponses.svelte';
 	import { track } from '#lib/usage.js';
 	import { isSuperadmin } from '#lib/session.svelte.js';
 
@@ -23,6 +24,7 @@
 		reviewers: ['Review stats', ReviewerStats],
 		blocked: ["Can't ship again", BlockedProjects],
 		stats: ['Stats', Stats],
+		poll: ['Event poll', EventPollResponses],
 		orders: ['Orders', Orders],
 		shop: ['Shop items', ShopItems],
 		stamps: ['Special stamp types', StampTypes],
