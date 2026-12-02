@@ -1,6 +1,7 @@
 <script>
 	// The last car of the train (Boxes): every special stamp you own, laid out
-	// on wood like the stamp box. Stamps stuck on a project link to it.
+	// on wood like the stamp box. Stamps stuck on a project link to it, and
+	// discount stamps stuck on something in the shop link to the shop.
 	import { get, peek } from '../api.js';
 	import { rail } from '../rail.svelte.js';
 	import { effectShort } from '../format.js';
@@ -22,7 +23,7 @@
 <div class="stamp-car" style="--wood: url({wood})">
 	<div class="head">
 		<h2>Your stamps{stamps ? ` (${stamps.length})` : ''}</h2>
-		<span class="small">Stick them on your projects from a project's page.</span>
+		<span class="small">Stick them on your projects from a project's page, and discount stamps on things in the shop.</span>
 	</div>
 	<div class="tray">
 		{#if error}
@@ -41,6 +42,10 @@
 							<a class="where" href="/projects/{s.project_id}">On a project</a>
 						{:else if s.submission_id}
 							<span class="where">Used on a ship</span>
+						{:else if s.order_id}
+							<a class="where" href="/shop/orders">Used on an order</a>
+						{:else if s.shop_item_id}
+							<a class="where" href="/shop">On something in the shop</a>
 						{:else}
 							<span class="where">{effectShort(s.type.effect)} · in your box</span>
 						{/if}

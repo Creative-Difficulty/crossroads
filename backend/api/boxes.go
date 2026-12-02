@@ -74,6 +74,9 @@ type specialStampJSON struct {
 	// Null for one an admin gave that its owner hasn't seen come out yet:
 	// Home opens with it until they have.
 	SeenAt *time.Time `json:"seen_at"`
+	// Coupons: the shop item it's stuck on, and the order that used it up.
+	ShopItemID *int64 `json:"shop_item_id"`
+	OrderID    *int64 `json:"order_id"`
 }
 
 func toSpecialStampJSON(s db.SpecialStamp, t db.SpecialStampType) specialStampJSON {
@@ -85,6 +88,8 @@ func toSpecialStampJSON(s db.SpecialStamp, t db.SpecialStampType) specialStampJS
 		AcquiredAt:   s.AcquiredAt,
 		ProjectID:    s.ProjectID,
 		SeenAt:       s.SeenAt,
+		ShopItemID:   s.ShopItemID,
+		OrderID:      s.OrderID,
 	}
 }
 

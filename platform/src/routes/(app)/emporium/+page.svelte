@@ -8,6 +8,9 @@
 	import { session, refresh } from '#lib/session.svelte.js';
 	import { stampHours, homeCountry } from '#lib/format.js';
 	import StampIcon from '#lib/StampIcon.svelte';
+	import CouponLayer from '#lib/CouponLayer.svelte';
+	import CouponSpot from '#lib/CouponSpot.svelte';
+	import { Coupons, takesCoupons, couponPrice } from '#lib/coupons.svelte.js';
 
 	let items = $state(peek('/emporium/items') ?? null);
 	let ticket = $state(null); // the rail pass, from the shop, to warn before spending what it needs
@@ -35,6 +38,9 @@
 		get('/shop/items').then((all) => (ticket = all.find((i) => i.kind === 'ticket') ?? null)).catch(() => {});
 	}
 	onMount(load);
+	// Discount stamps stuck on goods change what they cost, so sticking one reloads them.
+	const coupons = new Coupons(load);
+	onMount(() => coupons.load());
 
 	const stamps = $derived(session.me.stamps);
 	const rate = $derived(session.me.stamps_per_hour);
@@ -62,7 +68,7 @@
 	// The most pieces they could get now: what they can afford, what's left, and 200 at once.
 	function mostPieces(g) {
 		let n = Math.min(200, g.stock ?? 200);
-		while (n > 0 && grantPrice(g, n) > stamps) n--;
+		while (n > 0 && couponPrice(g, grantPrice(g, n)) > stamps) n--;
 		return n;
 	}
 	function setPieces(g, n) {
@@ -76,7 +82,9 @@
 	}
 
 	function ask(item, n = 1) {
-		pending = { item, pieces: n, price: item.kind === 'grant' ? grantPrice(item, n) : item.price };
+		// full is the price before a discount stamp: a grant's takes 10% off the whole order.
+		const full = item.kind === 'grant' ? grantPrice(item, n) : (item.coupon?.full_price ?? item.price);
+		pending = { item, pieces: n, full, price: item.kind === 'grant' ? couponPrice(item, full) : item.price };
 		other = item.kind === 'physical' && !session.me.address ? blank() : null;
 		dialogError = '';
 		message = null;
@@ -99,7 +107,7 @@
 						: `Ordered ${item.name} (order #${order.id}). Track it in My orders.`
 			};
 			dialog.close();
-			await Promise.all([load(), refresh()]);
+			await Promise.all([load(), refresh(), coupons.load()]);
 		} catch (err) {
 			if (err.status === 422) dialogError = err.message;
 			else {
@@ -157,10 +165,13 @@
 			<ul>
 		{#each grants as g (g.id)}
 			{@const n = pieces[g.id] ?? 1}
-			{@const cost = grantPrice(g, n)}
+			{@const full = grantPrice(g, n)}
+			{@const cost = couponPrice(g, full)}
 			{@const reason = soldOutReason(g)}
-			<li class="grant" aria-labelledby="grant-{g.id}">
+			<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
+			<li class="grant" aria-labelledby="grant-{g.id}" data-coupon-item={takesCoupons(g) && !g.coupon ? g.id : undefined} class:coupon-over={coupons.drag?.over === g.id}>
 				<div class="grant-text">
+					<CouponSpot {coupons} item={g} />
 					<h3 id="grant-{g.id}">{g.name}</h3>
 					{#if !sharedRate}<p class="rate"><b>{dollars(g.grant_cents_per_hour)}</b> for every approved hour, in {dollars(g.grant_cents)} pieces.</p>{/if}
 					{#if g.description}<p class="muted">{g.description}</p>{/if}
@@ -184,7 +195,7 @@
 								<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
 							</button>
 						</div>
-						<p class="cost">{cost} tickets <span class="muted">· {stampHours(cost, rate)}</span></p>
+						<p class="cost">{#if g.coupon}<s aria-hidden="true">{full}</s>{' '}{/if}{cost} tickets <span class="muted">· {stampHours(cost, rate)}</span>{#if g.coupon}<span class="visually-hidden"> ({g.coupon.percent}% off with your {g.coupon.type.name} stamp, was {full})</span>{/if}</p>
 						{#if cost > stamps}
 							<button class="btn" disabled>Need {cost - stamps} more tickets (~{hoursFor(cost - stamps)}h)</button>
 							{#if mostPieces(g) > 0}<button class="link-btn small" onclick={() => setPieces(g, mostPieces(g))}>Most you can get now: {dollars(mostPieces(g) * g.grant_cents)}</button>{/if}
@@ -209,13 +220,21 @@
 					{#each goods as item (item.id)}
 						{@const reason = soldOutReason(item)}
 						{@const short = item.price - stamps}
-						<li>
-							<div class="thumb">{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}</div>
+						<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
+						<li data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+							<div class="thumb-spot">
+								<div class="thumb">{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}</div>
+								<CouponSpot {coupons} {item} />
+							</div>
 							<div class="what">
 								<h3>{item.name}</h3>
 								{#if item.description}<p class="desc">{item.description}</p>{/if}
 							</div>
-							<p class="cost-col"><b>{item.price.toLocaleString()}</b> <span>tickets</span></p>
+							<p class="cost-col">
+								{#if item.coupon}<s aria-hidden="true">{item.coupon.full_price.toLocaleString()}</s>{/if}
+								<b>{item.price.toLocaleString()}</b> <span>tickets</span>
+								{#if item.coupon}<span class="visually-hidden">({item.coupon.percent}% off with your {item.coupon.type.name} stamp, was {item.coupon.full_price})</span>{/if}
+							</p>
 							<div class="act">
 								{#if reason}
 									<button class="btn" disabled>{reason}</button>
@@ -235,16 +254,19 @@
 	{/if}
 </div>
 
+{#if error !== 'closed'}<CouponLayer {coupons} />{/if}
+
 <dialog bind:this={dialog} aria-labelledby="buy-title" onclose={() => (pending = null)}>
 	{#if pending}
 		{@const { item } = pending}
 		<form class="stack" method="dialog" onsubmit={buy}>
 			<h2 id="buy-title">{item.kind === 'grant' ? `Take a ${dollars(pending.pieces * item.grant_cents)} grant?` : `Buy ${item.name}?`}</h2>
 			<dl class="sums">
-				<dt>Price</dt><dd>{pending.price} tickets</dd>
+				<dt>Price</dt><dd>{#if item.coupon}<s aria-hidden="true">{pending.full}</s>{' '}{/if}{pending.price} tickets</dd>
 				<dt>You have</dt><dd>{stamps} tickets</dd>
 				<dt>Left after</dt><dd><b>{stamps - pending.price} tickets</b></dd>
 			</dl>
+			{#if item.coupon}<p class="small">Your {item.coupon.type.name} stamp takes {item.coupon.percent}% off. Buying this uses it up.</p>{/if}
 			{#if item.kind === 'grant'}
 				<p class="small">That's {stampHours(pending.price, rate)} of approved time at {dollars(item.grant_cents_per_hour)} an hour. We'll send it once an admin processes the order.</p>
 			{/if}
@@ -367,6 +389,10 @@
 	}
 	.thumb { width: 72px; height: 72px; overflow: hidden; background: var(--navy-deep); border-radius: 6px; }
 	.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	/* A discount stamp's place, over the picture's corner (CouponSpot). */
+	.thumb-spot { position: relative; border-radius: 6px; --coupon-height: 40px; }
+	.grant-text { position: relative; }
+	.grant.coupon-over, .manifest li.coupon-over { outline: 3px dashed var(--info); outline-offset: 2px; border-radius: 6px; }
 	.what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 	.what h3 { font-size: 26px; line-height: 1.15; }
 	.desc {
@@ -381,6 +407,7 @@
 	.cost-col { margin: 0; text-align: right; line-height: 1.1; }
 	.cost-col b { display: block; font-weight: 400; font-size: 28px; color: var(--brass); font-variant-numeric: tabular-nums; }
 	.cost-col span { font-size: 16px; color: var(--muted); }
+	.cost-col s { font-size: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.act { display: flex; justify-content: flex-end; }
 	.act .btn { width: 100%; white-space: normal; }
 	.act .btn .muted { color: inherit; opacity: 0.75; }

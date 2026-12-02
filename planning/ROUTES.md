@@ -40,7 +40,7 @@ type Role = "participant" | "reviewer" | "admin" | "superadmin";
 type SubmissionStatus = "pending" | "final_check" | "approved" | "rejected";
 type ReviewStatus = "pending" | "fraud_check" | "awaiting_hq" | "approved" | "rejected";
 type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
-type Effect = "none" | "priority_review" | "stamp_multiplier";
+type Effect = "none" | "priority_review" | "stamp_multiplier" | "shop_discount";
 type ShopItemKind = "ticket" | "price_lock" | "physical" | "stipend";
 type OrderStatus = "pending" | "fulfilled" | "cancelled";
 
@@ -136,6 +136,10 @@ interface SpecialStamp {
   submission_id: number | null; // set once it's been used
   acquired_at: string;
   seen_at: string | null;       // null for one an admin gave that its owner hasn't opened on Home yet
+  // Discount stamps (see "Discount stamps"): the shop item it's stuck on, and
+  // the order that used it up. Both null while it's in the box.
+  shop_item_id: number | null;
+  order_id: number | null;
 }
 
 interface Box {
@@ -164,7 +168,7 @@ interface ShopItem {
   name: string;
   description: string;
   image_url: string | null;
-  price: number;                // stamps; in GET /api/shop/items, what they'd pay now: a ticket's batch (see below), or the sale price
+  price: number;                // stamps; in GET /api/shop/items, what they'd pay now: a ticket's batch (see below), the sale price, less a discount stamp
   stipend_cents: number | null; // stipends only
   stock: number | null;         // left in stock; null is unlimited
   max_per_user: number | null;  // null is unlimited; tickets and price locks are always 1
@@ -181,12 +185,22 @@ interface ShopItem {
     countries: string[];        // ISO 3166-1 alpha-2 codes, upper case; empty for everywhere
   };
   category: 'peripherals' | 'everyday' | 'games' | 'hardware' | null; // for the shop's filters; never on a ticket or price lock
+  takes_coupons: boolean;       // whether discount stamps go on it: never a rail pass or price lock
+  coupon: Coupon | null;        // the discount stamp they stuck on it (null on admin routes)
 }
 
 interface Sale {
   full_price: number;    // what it costs once the sale's over
   percent: number;       // how much is off: 10
   ends_at: string;       // when the sale ends
+}
+
+interface Coupon {
+  stamp_id: number;
+  type: SpecialStampType;
+  rotation: number;      // degrees, set when it's stuck on
+  full_price: number;    // what it costs them without it (the sale price, if there's a sale); a grant's is one piece's
+  percent: number;       // how much it takes off: 10
 }
 
 interface Batches {
@@ -246,6 +260,8 @@ Reviewer and admin shapes are listed with their routes below.
 | GET | `/api/box-types` | signed in | Box types and their current odds |
 | GET | `/api/special-stamps` | signed in | Their special stamps |
 | POST | `/api/special-stamps/{id}/placement` | owner | Stick a special stamp on a project, or move it there |
+| POST | `/api/special-stamps/{id}/shop-item` | owner | Stick a discount stamp on a shop item, or move it there |
+| DELETE | `/api/special-stamps/{id}/shop-item` | owner | Peel a discount stamp off its shop item |
 | POST | `/api/special-stamps/{id}/seen` | owner | Mark a stamp an admin gave as seen, once it's opened on Home |
 | POST | `/api/special-stamps/claims` | signed in | Claim a stamp with a claim link's code |
 | GET | `/api/shop/items` | signed in | What's in the shop |
@@ -265,6 +281,7 @@ Reviewer and admin shapes are listed with their routes below.
 | GET | `/api/review/reviewer-stats?from=&to=` | reviewer | Everyone's review counts, without emails |
 | GET | `/api/review/reviews?from=&to=` | reviewer | Your own reviews (admins: anyone's, with `&reviewer=`) |
 | PUT | `/api/review/projects/{id}/resubmit-block` | HQ, admin | Stop a project being shipped again, or allow it |
+| GET | `/api/review/projects/{id}` | reviewer | A project's latest ship, at any stage |
 | PATCH | `/api/review/projects/{id}` | reviewer | Fix a shipped project's demo link or screenshot |
 | GET | `/api/review/prereviews/prompt?limit=&all=` | reviewer | One prompt for pre-reviews of ships without one |
 | GET | `/api/review/prereviews/batch?limit=&all=` | reviewer | The same ships for `scripts/prereview.mjs` |
@@ -522,6 +539,8 @@ Claims a stamp of the type with that claim code (the platform's `/claim/{code}` 
 
 **The launch sale.** Until 11:59 PM EST on November 18, 2026, when the community goal closes (`saleEnd` in `main.go`), everything except tickets and price locks is 10% off, rounded down but never below 1 stamp. Those items have a `sale`, and their `price` is the sale price, which is what buying charges. Prices go back to full when it ends, so a page showing sale prices should reload them at `ends_at`.
 
+**Discount stamps.** A discount stamp stuck on an item (see "Discount stamps") takes another 10% off what they'd pay, rounded down the same way. The item has a `coupon`, its `price` is the price with it off, and buying it uses the stamp up.
+
 **Price locks.** The item with `kind: "price_lock"` fixes their ticket at the price of the batch on sale when they buy it, for whenever they buy the ticket. It's on top of the ticket's price, it doesn't hold a ticket, and it's one per person. If the tickets sell out before they buy one, the lock is cancelled and its stamps refunded automatically.
 
 ### `PATCH /api/me`
@@ -562,7 +581,7 @@ If it's left out, the address they gave Hack Club Auth is used. Name, `line_1`, 
 
 Buying needs a verified identity that Hack Club Auth says is eligible for YSWS programs. If what was saved at sign-in doesn't say that, the backend asks Hack Club Auth again first.
 
-`201` → `Order` (status `pending`; a price lock is `fulfilled` straight away, with its `locked_price`). Their stamps go down by `price` straight away.
+`201` → `Order` (status `pending`; a price lock is `fulfilled` straight away, with its `locked_price`). Their stamps go down by `price` straight away. A discount stamp they stuck on the item takes 10% off, and the order uses it up.
 
 | Status | When |
 |---|---|
@@ -797,6 +816,7 @@ interface ReviewResult {
 - **`GET /api/review/prereviews/prompt?limit=10&all=1`** → `200 {prompt, ship_ids, waiting}`: the instructions and up to `limit` (default 10, at most 25) ships in review without a pre-review, oldest first (`all=1`: with one too). `waiting` is how many have none. The fraud check, HQ and admins; reviewers with only Review when `prereviews_for_reviewers` is on (`403` otherwise, for all three of these). The ship detail's `prereviews_visible` says the same, and `prereview` is null when it's false.
 - **`GET /api/review/prereviews/batch`** (or `GET /api/prereviews` with `Authorization: Bearer $PREREVIEW_TOKEN`) → `200 {instructions, ships: [{id, name, repo_url, demo_url, context}]}`: the same ships, with instructions for one cloned repo, for `scripts/prereview.mjs`.
 - **`POST /api/review/prereviews`** (or `POST /api/prereviews` with the token) `{"text": "<Claude's answer as pasted>"}` or `{"prereviews": [{ship_id, summary, scale, features, ai_usage: {level, evidence}, readme, demo, contributions: [{name, commits, areas}], notes}], "model": "sonnet", "source": "script"}` → `200 {saved: [ids], failed: [{ship_id, error}]}`. Each is saved or refused on its own: no ship_id, a level that isn't none/low/medium/high, a ship that's been decided. `422` if there's no JSON or no pre-reviews in it. The review page's ship detail has it as `prereview` (null without one), with `source`, `model`, `by` and `created_at`. Never a ship event, never paid.
+- **`GET /api/review/projects/{id}`** → `200 {submission_id}`: the project's latest ship, at any stage, so a link to someone else's project (`/projects/{id}`, which only its owner can open) takes a reviewer to its review page. `404` if there's no such project, or it's never been shipped.
 - **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://..."}` → `200 Project`: anyone who can review fixes a shipped project's demo link or screenshot, even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and neither can be emptied (`422`). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)"); comments aren't reviews, so it isn't paid. `403` on their own project, `409` if it was never shipped.
 - **`PUT /api/review/projects/{id}/resubmit-block`** `{"blocked": false}` or `{"blocked": true, "reason": "..."}` → `200 {resubmit_blocked, resubmit_block}`. HQ and admins only; not on their own project. Blocking takes back the project's tickets like a hard reject, and is `409` while it has a ship in review (hard-reject that ship instead). Allowing it with `"restore_stamps": true` gives back what was taken; without it they stay taken.
 - **`GET /api/review/hard-rejects`** → hard rejects waiting for their check, the oldest first: `{submission_id, project_id, project_name, owner_name, reviewer_name, stage, feedback, reason, new_seconds, rejected_at, held, forfeited_stamps, shipped_again}`. HQ and admins only. `held: false` is one from before checks existed (migration 46), which already took effect.
@@ -1000,7 +1020,7 @@ interface Milestone { id: number; name: string; approved_seconds: number; box_ty
 
 `kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends need `stipend_cents`, and nothing else can have it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `category` is one of `peripherals`, `everyday` (everyday items), `games` (games and consoles) or `hardware` (hardware supplies), or null; rail passes and price locks can't have one (`422`). `stock`, `max_per_user`, `image_url` and `category` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
 
-**`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop.
+**`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop. `takes_coupons` (default true) says whether discount stamps go on it; it's ignored for rail passes and price locks, which never take them, and migration 54 unticked travel stipends. Discount stamps stuck on an item go back in their owners' boxes when it's taken out, unticked, made a rail pass or price lock, or moved in or out of the Emporium or given different regions.
 
 ### Orders
 
@@ -1013,7 +1033,7 @@ interface AdminOrder extends Order {
 
 **`GET /api/admin/orders?status=pending`** → `200 AdminOrder[]`, oldest first. `status` is optional.
 
-**`PATCH /api/admin/orders/{id}`** with `{"status": "fulfilled" | "cancelled", "notes": "shipped 11/10"}` → `200 Order`. Only pending orders can change (`409` otherwise). Cancelling refunds the stamps and puts the item back in stock. Orders can also be fulfilled by ticking **Fulfilled** in the Shop Orders table in Airtable (see INTERNALS.md, "Airtable sync").
+**`PATCH /api/admin/orders/{id}`** with `{"status": "fulfilled" | "cancelled", "notes": "shipped 11/10"}` → `200 Order`. Only pending orders can change (`409` otherwise). Cancelling refunds the stamps, puts the item back in stock, and puts a discount stamp the order used back in its owner's box. Orders can also be fulfilled by ticking **Fulfilled** in the Shop Orders table in Airtable (see INTERNALS.md, "Airtable sync").
 
 ### Activity
 
@@ -1078,14 +1098,23 @@ interface PlacedStamp {
 
 `SpecialStamp` (from `GET /api/special-stamps`) also has `project_id: number | null`: null means it's in the stamp box. `GET /api/projects/{id}` returns the project's `stamps: PlacedStamp[]`. Nothing in `PlacedStamp` is private, so it's meant to be shown to anyone viewing the project once project pages are public.
 
-**`POST /api/special-stamps/{id}/placement`** with `{"project_id": 3, "x": 0.4, "y": 0.2, "rotation": -6}` → `200 PlacedStamp`. The first call sticks it on (x and y are clamped to 0-1, rotation to ±45 and only taken then). Later calls with the same `project_id` move it. `404` if it isn't their stamp or project, `409` if it's on another project or was used on a ship before placement existed.
+**`POST /api/special-stamps/{id}/placement`** with `{"project_id": 3, "x": 0.4, "y": 0.2, "rotation": -6}` → `200 PlacedStamp`. The first call sticks it on (x and y are clamped to 0-1, rotation to ±45 and only taken then). Later calls with the same `project_id` move it. `404` if it isn't their stamp or project, `409` if it's on another project or was used on a ship before placement existed, `422` for a discount stamp, which goes on shop items instead.
 
 Effects, from when the stamp goes on:
 - **priority_review** (Express): the project's ship in review gets priority review; if nothing is in review, the next ship does. One Express per ship.
 - **stamp_multiplier** (Golden Spike): every approved ship of the project pays 10% more stamps (rounded), as a separate `bonus` ledger entry and included in `stamps_paid`. More than one spike is still 10%.
 - **none**: a collectible; it's only shown on the project.
+- **shop_discount** (discount stamps) go on shop items, not projects: see below.
 
 The old `special_stamp_id` on `POST /api/projects/{id}/submissions` still works, but the site now uses placement instead.
+
+## Discount stamps
+
+Special stamps with the `shop_discount` effect go on shop items instead of projects, and only their owner sees them there. One stuck on an item takes 10% off the next time they buy it (`coupon` on the item in `GET /api/shop/items` and `GET /api/emporium/items`), and that order uses it up: its `order_id` is set, and it's never in the box again unless an admin cancels the order. Until it's used it can be peeled off, or moved to another item. They go on anything in their shop or Emporium whose `takes_coupons` is true, one per item, and they stack with the launch sale. On a grant, `coupon` and `price` are for one piece, and buying takes 10% off the whole order, however many pieces.
+
+**`POST /api/special-stamps/{id}/shop-item`** with `{"shop_item_id": 15, "rotation": -6}` → `200 SpecialStamp`. Sticks it on from the box, or moves it from another item; rotation is clamped to ±45. `404` if it isn't their stamp, or the item isn't in their shop (inactive, in the Emporium without access, or not sent to their country), `422` for a stamp that isn't a discount stamp or an item whose `takes_coupons` is false, `409` if it's been used or there's already one on that item.
+
+**`DELETE /api/special-stamps/{id}/shop-item`** → `200 SpecialStamp`, back in the box. `409` if it's been used.
 
 ## Community goal
 

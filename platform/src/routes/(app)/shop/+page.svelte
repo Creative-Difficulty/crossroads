@@ -9,6 +9,9 @@
 	import StampIcon from '#lib/StampIcon.svelte';
 	import ShopCar from '#lib/cars/ShopCar.svelte';
 	import ShopLadder, { hasLadder } from '#lib/cars/ShopLadder.svelte';
+	import CouponLayer from '#lib/CouponLayer.svelte';
+	import CouponSpot from '#lib/CouponSpot.svelte';
+	import { Coupons, takesCoupons, couponPrice } from '#lib/coupons.svelte.js';
 
 	let items = $state(peek('/shop/items') ?? []);
 	// Wide enough for the batches and the price lock to ride in the ticket car;
@@ -36,6 +39,9 @@
 		}
 	}
 	onMount(load);
+	// Discount stamps stuck on items change what they cost, so sticking one reloads them.
+	const coupons = new Coupons(load);
+	onMount(() => coupons.load());
 
 	// The ticket is the point of the shop, so it gets its own card first, with
 	// the price lock for it.
@@ -93,7 +99,7 @@
 	// The most pieces they could get now: what they can afford, what's left, and 200 at once.
 	function mostPieces(g) {
 		let n = Math.min(200, g.stock ?? 200);
-		while (n > 0 && grantPrice(g, n) > stamps) n--;
+		while (n > 0 && couponPrice(g, grantPrice(g, n)) > stamps) n--;
 		return n;
 	}
 	function setPieces(g, n) {
@@ -109,6 +115,11 @@
 		const timer = setTimeout(load, Math.min(Math.max(new Date(sale.ends_at) - Date.now(), 0) + 5000, 2 ** 31 - 1));
 		return () => clearTimeout(timer);
 	});
+	// What an item costs before the sale and a discount stamp take their part
+	// off, if either does, and what they took.
+	const fullPrice = (item) => item.sale?.full_price ?? item.coupon?.full_price;
+	const discounts = (item) =>
+		[item.sale && `${item.sale.percent}% off in the sale`, item.coupon && `${item.coupon.percent}% off with your ${item.coupon.type.name} stamp`].filter(Boolean).join(', ');
 	const until = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 	// The sale sticker's starburst, as a clip-path: 18 points.
 	const burst = `polygon(${Array.from({ length: 36 }, (_, i) => {
@@ -131,7 +142,11 @@
 	}
 
 	function ask(item, n = 1) {
-		pending = item.kind === 'grant' ? { ...item, pieces: n, price: grantPrice(item, n) } : item;
+		// A grant's discount stamp takes its 10% off the whole order.
+		pending =
+			item.kind === 'grant'
+				? { ...item, pieces: n, price: couponPrice(item, grantPrice(item, n)), coupon: item.coupon && { ...item.coupon, full_price: grantPrice(item, n) } }
+				: item;
 		// No address on Hack Club Auth: start with the form open.
 		other = item.kind === 'physical' && !address ? blank() : null;
 		dialogError = '';
@@ -159,7 +174,7 @@
 								: `Ordered ${item.name} (order #${order.id}). Track it in My orders.`
 			};
 			dialog.close();
-			await Promise.all([load(), refresh()]);
+			await Promise.all([load(), refresh(), coupons.load()]);
 		} catch (err) {
 			// Address problems are fixable in the popup; anything else goes on the page.
 			if (err.status === 422) dialogError = err.message;
@@ -241,10 +256,14 @@
 				{@const short = item.price - stamps}
 				{#if item.kind === 'grant'}
 					{@const n = pieces[item.id] ?? 1}
-					{@const cost = grantPrice(item, n)}
-					<article class="card item grant">
-						<div class="thumb">
-							{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}
+					{@const full = grantPrice(item, n)}
+					{@const cost = couponPrice(item, full)}
+					<article class="card item grant" data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+						<div class="thumb-spot">
+							<div class="thumb">
+								{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}
+							</div>
+							<CouponSpot {coupons} {item} />
 						</div>
 						<div class="info">
 							<h3 class="item-name">{item.name}</h3>
@@ -270,7 +289,7 @@
 										<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
 									</button>
 								</div>
-								<span class="cost">{cost} tickets · {inHours(cost)}</span>
+								<span class="cost">{#if item.coupon}<s aria-hidden="true">{full}</s>{' '}{/if}{cost} tickets · {inHours(cost)}{#if item.coupon}<span class="visually-hidden"> ({item.coupon.percent}% off with your {item.coupon.type.name} stamp, was {full})</span>{/if}</span>
 								{#if cost > stamps}
 									<button class="btn" disabled>Need {cost - stamps} more tickets (~{hoursFor(cost - stamps)}h)</button>
 									{#if mostPieces(item) > 0}<button class="link-btn small" onclick={() => setPieces(item, mostPieces(item))}>Most you can get now: {dollars(mostPieces(item) * item.grant_cents)}</button>{/if}
@@ -281,17 +300,22 @@
 						</div>
 					</article>
 				{:else}
-				<article class="card item">
+				{@const was = fullPrice(item)}
+				<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
+				<article class="card item" data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
 					{#if item.sale}
 						<span class="sticker" style:--burst={burst} aria-hidden="true"><span><b>{item.sale.percent}%</b>off</span></span>
 					{/if}
-					<div class="thumb">
-						{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}
+					<div class="thumb-spot">
+						<div class="thumb">
+							{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}
+						</div>
+						<CouponSpot {coupons} {item} />
 					</div>
 					<div class="info">
 						<h3 class="item-name">{item.name}</h3>
-						{#if item.sale}
-							<span class="price"><s aria-hidden="true">{item.sale.full_price}</s> {item.price} tickets<span class="visually-hidden"> ({item.sale.percent}% off, was {item.sale.full_price})</span></span>
+						{#if was}
+							<span class="price"><s aria-hidden="true">{was}</s> {item.price} tickets<span class="visually-hidden"> ({discounts(item)}, was {was})</span></span>
 						{:else}
 							<span class="price">{item.price} tickets</span>
 						{/if}
@@ -321,6 +345,8 @@
 	</section>
 </div>
 
+<CouponLayer {coupons} />
+
 <dialog bind:this={dialog} aria-labelledby="buy-title" onclose={() => (pending = null)}>
 	{#if pending}
 		{@const left = stamps - pending.price}
@@ -328,10 +354,11 @@
 		<form class="stack" method="dialog" onsubmit={buy}>
 			<h2 id="buy-title">{pending.kind === 'price_lock' ? `Lock your rail pass at ${inHours(batches.prices[batches.current])}?` : pending.kind === 'grant' ? `Take a ${dollars(pending.pieces * pending.grant_cents)} grant?` : `Buy ${pending.name}?`}</h2>
 			<dl class="sums">
-				<dt>Price</dt><dd>{#if pending.sale}<s aria-hidden="true">{pending.sale.full_price}</s> {/if}{pending.price} tickets{#if pending.sale}<span class="visually-hidden"> ({pending.sale.percent}% off)</span>{/if}</dd>
+				<dt>Price</dt><dd>{#if fullPrice(pending)}<s aria-hidden="true">{fullPrice(pending)}</s>{' '}{/if}{pending.price} tickets{#if fullPrice(pending)}<span class="visually-hidden"> ({discounts(pending)})</span>{/if}</dd>
 				<dt>You have</dt><dd>{stamps} tickets</dd>
 				<dt>Left after</dt><dd><b>{left} tickets</b></dd>
 			</dl>
+			{#if pending.coupon}<p class="small">Your {pending.coupon.type.name} stamp takes {pending.coupon.percent}% off. Buying this uses it up.</p>{/if}
 			{#if pending.kind === 'ticket'}
 				<p>Buying the rail pass is how you qualify for the trip.</p>
 			{:else if pending.kind === 'price_lock'}
@@ -397,6 +424,9 @@
 		border-radius: 14px;
 	}
 	.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	/* A discount stamp's place, over the picture's corner (CouponSpot). */
+	.thumb-spot { position: relative; align-self: start; border-radius: 14px; }
+	.item.coupon-over { outline: 3px dashed var(--info); outline-offset: 4px; }
 	.info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 	.item .item-name { font-size: 28px; line-height: 1.1; }
 	.item .price { font-size: 22px; }
@@ -485,7 +515,7 @@
 	.sticker b { font-size: 34px; font-weight: 900; letter-spacing: -0.02em; }
 	/* Gloss on the vinyl. */
 	.sticker::after { content: ''; margin: 5px; background: linear-gradient(140deg, rgb(255 255 255 / 0.4), transparent 42%); }
-	.price s, .sums s { color: var(--muted); }
+	.price s, .sums s, .cost s { color: var(--muted); }
 
 	dialog {
 		width: min(560px, calc(100vw - 32px));

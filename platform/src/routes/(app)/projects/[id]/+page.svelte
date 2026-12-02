@@ -89,7 +89,8 @@
 	// is owner-only today, so canEdit is always true here. A public project
 	// page would render the same board with canEdit false.
 	const canEdit = true;
-	const inBox = $derived(stamps.filter((st) => !st.project_id && !st.submission_id));
+	// Discount stamps go on things in the shop, so they aren't in a project's box.
+	const inBox = $derived(stamps.filter((st) => !st.project_id && !st.submission_id && !st.shop_item_id && st.type.effect !== 'shop_discount'));
 	const placed = $derived(project?.stamps ?? []);
 	const priority = $derived(!!latest && placed.some((st) => st.type.effect === 'priority_review' && st.submission_id === latest.id));
 	const spiked = $derived(placed.some((st) => st.type.effect === 'stamp_multiplier'));

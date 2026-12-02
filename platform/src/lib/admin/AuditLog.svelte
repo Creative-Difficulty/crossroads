@@ -82,7 +82,9 @@
 				return `${d.special_stamp_type} (${d.rarity}) ${from}`;
 			}
 			case 'special_stamp.used':
-				return `${d.special_stamp_type} used on ${d.project} (ship #${d.submission_id})`;
+				return d.order_id
+					? `${d.special_stamp_type} used on ${d.item} (order #${d.order_id})`
+					: `${d.special_stamp_type} used on ${d.project} (ship #${d.submission_id})`;
 			case 'box.granted':
 				return `${d.box_type} (box #${d.box_id}) ${d.milestone ? `for the ${d.milestone} milestone` : 'from an admin'}${d.project ? `, with ${d.project}` : ''}`;
 			case 'role.changed':

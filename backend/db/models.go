@@ -290,6 +290,7 @@ const (
 	SpecialStampEffectNone            SpecialStampEffect = "none"
 	SpecialStampEffectPriorityReview  SpecialStampEffect = "priority_review"
 	SpecialStampEffectStampMultiplier SpecialStampEffect = "stamp_multiplier"
+	SpecialStampEffectShopDiscount    SpecialStampEffect = "shop_discount"
 )
 
 func (e *SpecialStampEffect) Scan(src interface{}) error {
@@ -331,7 +332,8 @@ func (e SpecialStampEffect) Valid() bool {
 	switch e {
 	case SpecialStampEffectNone,
 		SpecialStampEffectPriorityReview,
-		SpecialStampEffectStampMultiplier:
+		SpecialStampEffectStampMultiplier,
+		SpecialStampEffectShopDiscount:
 		return true
 	}
 	return false
@@ -342,6 +344,7 @@ func AllSpecialStampEffectValues() []SpecialStampEffect {
 		SpecialStampEffectNone,
 		SpecialStampEffectPriorityReview,
 		SpecialStampEffectStampMultiplier,
+		SpecialStampEffectShopDiscount,
 	}
 }
 
@@ -934,6 +937,7 @@ type ShopItem struct {
 	RegionRule        string
 	RegionCountries   []string
 	Category          *string
+	TakesCoupons      bool
 }
 
 type SlackClick struct {
@@ -960,6 +964,8 @@ type SpecialStamp struct {
 	PlacedAt           *time.Time
 	Claimed            bool
 	SeenAt             *time.Time
+	ShopItemID         *int64
+	OrderID            *int64
 }
 
 type SpecialStampType struct {

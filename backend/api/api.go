@@ -104,6 +104,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Get("/special-stamps", a.listSpecialStamps)
 	r.Post("/special-stamps/claims", a.claimSpecialStamp)
 	r.Post("/special-stamps/{stampID}/placement", a.placeStamp)
+	r.Post("/special-stamps/{stampID}/shop-item", a.stickCoupon)
+	r.Delete("/special-stamps/{stampID}/shop-item", a.peelCoupon)
 	r.Post("/special-stamps/{stampID}/seen", a.seeSpecialStamp)
 	r.Get("/shop/items", a.listShopItems)
 	r.Get("/emporium/items", a.listEmporiumItems)

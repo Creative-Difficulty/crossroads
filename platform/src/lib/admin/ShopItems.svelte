@@ -10,7 +10,7 @@
 
 	let items = $state([]);
 	let msg = $state(null);
-	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '' });
+	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true });
 	// Tickets and price locks are one per person; the backend insists.
 	const onePerPerson = (kind) => kind === 'ticket' || kind === 'price_lock';
 	let form = $state(blank());
@@ -76,7 +76,9 @@
 			// Rail passes and price locks are for everyone.
 			regions: onePerPerson(f.kind) ? undefined : f.region_rule === 'everywhere' ? { rule: 'everywhere', countries: [] } : { rule: f.region_rule, countries: parseCountries(f.region_countries) },
 			// They have their own place at the top of the shop.
-			category: onePerPerson(f.kind) ? null : f.category || null
+			category: onePerPerson(f.kind) ? null : f.category || null,
+			// Discount stamps never go on them, whatever this says.
+			takes_coupons: !onePerPerson(f.kind) && f.takes_coupons
 		};
 	}
 
@@ -138,7 +140,7 @@
 					{@const info = regionalPrices(i, session.me.stamps_per_hour)}
 					<tr class:open={opened === i.id}>
 						<td>{i.position}</td>
-						<td>{i.name}{#if i.emporium} <span class="badge warn">Emporium</span>{/if}{#if regionNote(i.regions)}<div class="small muted" title={i.regions.countries.map((c) => countryName(c) ?? c).join(', ')}>{regionNote(i.regions)}</div>{/if}</td>
+						<td>{i.name}{#if i.emporium} <span class="badge warn">Emporium</span>{/if}{#if !i.takes_coupons && !onePerPerson(i.kind)} <span class="badge">No discount stamps</span>{/if}{#if regionNote(i.regions)}<div class="small muted" title={i.regions.countries.map((c) => countryName(c) ?? c).join(', ')}>{regionNote(i.regions)}</div>{/if}</td>
 						<td>{i.kind === 'ticket' ? 'rail pass' : i.kind}{i.stipend_cents ? ` (${money(i.stipend_cents)})` : ''}{i.grant_cents ? ` (${money(i.grant_cents)} pieces at ${money(i.grant_cents_per_hour)}/h)` : ''}{#if i.category}<div class="small muted">{CATEGORIES[i.category] ?? i.category}</div>{/if}</td>
 						<td>{i.price}{i.batch_step ? ` (+${i.batch_step} a batch)` : ''}{#if i.batches}<br /><span class="small muted">{batchNote(i)}</span>{/if}</td>
 						<td>{i.stock ?? '∞'}</td>
@@ -233,6 +235,7 @@
 		<label class="check"><input type="checkbox" bind:checked={form.active} /> In the shop (active)</label>
 		{#if !onePerPerson(form.kind)}
 			<label class="check"><input type="checkbox" bind:checked={form.emporium} /> Emporium: only sold in the Smugglers' Emporium, not the shop</label>
+			<label class="check"><input type="checkbox" bind:checked={form.takes_coupons} /> Discount stamps work on it (10% off)</label>
 		{/if}
 		{#if form.kind === 'grant'}
 			<p class="small muted">People choose how many pieces; at {session.me.stamps_per_hour} tickets an hour a piece costs {Math.ceil((Number(form.grant_dollars) * session.me.stamps_per_hour) / Number(form.grant_rate)) || '–'} tickets. Grants aren't in the launch sale.</p>

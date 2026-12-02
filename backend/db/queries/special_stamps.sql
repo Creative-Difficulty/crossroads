@@ -119,3 +119,41 @@ select exists (
 -- The project's ship in review, at any stage.
 select * from submissions where project_id = $1 and status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check')
 for update;
+
+-- name: StickCoupon :one
+-- Sticks a coupon on a shop item, from the box or from another item.
+update special_stamps set shop_item_id = $2, rotation = $3, placed_at = now()
+where id = $1
+returning *;
+
+-- name: PeelCoupon :one
+-- Takes a coupon off its item, back into the box.
+update special_stamps set shop_item_id = null, placed_at = null
+where id = $1
+returning *;
+
+-- name: CouponOnItem :one
+-- The unused coupon someone has stuck on an item, if they have one.
+select * from special_stamps
+where user_id = $1 and shop_item_id = $2 and order_id is null
+for update;
+
+-- name: UseCoupon :exec
+update special_stamps set order_id = $2 where id = $1;
+
+-- name: ListCoupons :many
+-- Someone's unused coupons on shop items.
+select sqlc.embed(special_stamps), sqlc.embed(special_stamp_types)
+from special_stamps
+join special_stamp_types on special_stamp_types.id = special_stamps.special_stamp_type_id
+where special_stamps.user_id = $1 and special_stamps.shop_item_id is not null and special_stamps.order_id is null;
+
+-- name: ReturnOrderCoupon :exec
+-- A cancelled order's coupon goes back in its owner's box.
+update special_stamps set shop_item_id = null, order_id = null, placed_at = null
+where order_id = $1;
+
+-- name: ReturnItemCoupons :exec
+-- Unused coupons on an item that stopped taking them go back in their boxes.
+update special_stamps set shop_item_id = null, placed_at = null
+where shop_item_id = $1 and order_id is null;
