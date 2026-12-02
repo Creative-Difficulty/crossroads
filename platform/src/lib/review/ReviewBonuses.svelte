@@ -133,7 +133,7 @@
 
 		<div class="part lead" class:leading={data?.you_lead}>
 			<div class="head">
-				<h2>First place</h2>
+				<h2 class="medal gold">First place</h2>
 				<span class="reset">resets in <time datetime={data?.week_end}>{data ? clock(until(data.week_end)) : '–'}</time></span>
 			</div>
 			<p class="rule">Reviews you make while you lead the week pay <b>{multiplier}</b>.</p>

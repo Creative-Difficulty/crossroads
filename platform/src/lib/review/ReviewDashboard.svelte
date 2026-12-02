@@ -30,6 +30,8 @@
 	const allTime = $derived(data ? rankIn(data.all_time) : null);
 	const rows = $derived(data ? data[board].filter((r) => r.points > 0) : []);
 	const shown = $derived(rows.slice(0, SHOWN));
+	// First, second and third place are in gold, silver and bronze.
+	const MEDALS = ['gold', 'silver', 'bronze'];
 
 	// The week as a bar per day, Monday first. Days still to come stay empty.
 	const days = $derived(data?.days ?? []);
@@ -118,8 +120,8 @@
 				<ol class="leaders">
 					{#each shown as r, i (r.id)}
 						<li class:you={r.id === me}>
-							<span class="place">{i + 1}</span>
-							<span class="name" title={r.name}>{r.name}</span>
+							<span class="place {i < 3 ? `medal ${MEDALS[i]}` : ''}">{i + 1}</span>
+							<span class="name {i < 3 ? `medal ${MEDALS[i]}` : ''}" title={r.name}>{r.name}</span>
 							<span class="tag">{#if r.id === me}<span class="badge">You</span>{/if}</span>
 							<span class="count">{reviewCount(r.points)}</span>
 						</li>
@@ -230,5 +232,4 @@
 	.tag .badge { font-size: 16px; padding: 0 8px; }
 	.count { min-width: 2ch; text-align: right; }
 	.count { font-variant-numeric: tabular-nums; }
-	.leaders li:nth-child(1) .place { color: var(--head); }
 </style>

@@ -331,6 +331,37 @@ img { max-width: 100%; }
 .badge.info { background: var(--info-bg); color: var(--info); }
 .light-card .badge { background: var(--body); color: var(--text); }
 
+/* Gold, silver and bronze lettering, for first, second and third place: the
+   metal, lighter at the top, with a glint that sweeps across now and then
+   and a soft glow. Text fill rather than color, so a component's own color
+   can't cover it, and the page's text shadow is a filter instead, since a
+   text shadow is painted over the metal. */
+.medal {
+	background-image:
+		linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.95) 50%, transparent 65%),
+		linear-gradient(180deg, var(--metal-light), var(--metal) 55%, var(--metal-dark));
+	background-size: 250% 100%, 100% 100%;
+	background-repeat: no-repeat;
+	background-position: 100% 0, 0 0;
+	-webkit-background-clip: text;
+	background-clip: text;
+	-webkit-text-fill-color: transparent;
+	text-shadow: none;
+	filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)) drop-shadow(0 0 8px var(--metal-glow));
+	animation: medal-glint 5s ease-in-out infinite;
+}
+.medal.gold { --metal-light: #fff8cf; --metal: #ffd23f; --metal-dark: #e3a400; --metal-glow: rgb(255 210 63 / 0.55); }
+.medal.silver { --metal-light: #ffffff; --metal: #c4ced9; --metal-dark: #7f8c9b; --metal-glow: rgb(196 206 217 / 0.45); }
+.medal.bronze { --metal-light: #ffd9b3; --metal: #ec9a52; --metal-dark: #b9682a; --metal-glow: rgb(236 154 82 / 0.5); }
+/* The glint crosses in the first third, then rests off to the side. */
+@keyframes medal-glint {
+	0% { background-position: 100% 0, 0 0; }
+	30%, 100% { background-position: 0% 0, 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.medal { animation: none; }
+}
+
 .callout {
 	display: flex;
 	flex-direction: column;
