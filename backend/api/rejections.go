@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -268,6 +269,18 @@ func restoreStamps(ctx context.Context, q *db.Queries, projectID, by int64) (int
 	return ledgerTotal(entries), err
 }
 
+// projectLinks is the names of the Hackatime projects in links that count
+// toward projectID.
+func projectLinks(links []db.ProjectHackatimeProject, projectID int64) []string {
+	var names []string
+	for _, link := range links {
+		if link.ProjectID == projectID {
+			names = append(names, link.HackatimeProject)
+		}
+	}
+	return names
+}
+
 func ledgerTotal(entries []db.StampLedger) int64 {
 	var total int64
 	for _, e := range entries {
@@ -326,6 +339,24 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 	if row.User.ID == viewer.ID {
 		return problem(http.StatusForbidden, "You can't undo a rejection of your own project.")
 	}
+	// Its time went back to them when it was rejected, so another of their
+	// ships may have claimed it since: moved there with its Hackatime
+	// projects, or under a new name. Like shipping, ask Hackatime before
+	// taking any locks, and check the links didn't change meanwhile.
+	userLinks, err := a.Queries.ListHackatimeLinks(ctx, row.User.ID)
+	if err != nil {
+		return err
+	}
+	if !sameNames(projectLinks(userLinks, row.Project.ID), row.Submission.HackatimeProjects) {
+		return problem(http.StatusConflict, "Its Hackatime projects have changed since it was rejected, so they'll have to ship it again.")
+	}
+	totals, trouble, err := a.hackatimeTotals(r, &row.User, row.Project, row.Submission.HackatimeProjects, userLinks)
+	if err != nil {
+		return err
+	}
+	if trouble != "" {
+		return problem(http.StatusUnprocessableEntity, "Couldn't check their time on Hackatime, so it can't go back in review. Try again in a bit, or have them ship it again.")
+	}
 	tx, err := a.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -344,14 +375,21 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 	if s.Status != db.SubmissionStatusRejected {
 		return problem(http.StatusConflict, "It isn't rejected: it's %s.", s.Status)
 	}
-	// Its time went back to them when it was rejected. Once they've shipped
-	// the project again, that time may be in the newer ship.
+	// Once they've shipped the project again, its time may be in the newer
+	// ship.
 	newer, err := q.NewerSubmissionExists(ctx, db.NewerSubmissionExistsParams{ProjectID: s.ProjectID, ID: s.ID})
 	if err != nil {
 		return err
 	}
 	if newer {
 		return problem(http.StatusConflict, "They've shipped this project again since, so review the newer ship instead.")
+	}
+	lockedLinks, err := q.ListHackatimeLinks(ctx, row.User.ID)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(lockedLinks, userLinks) {
+		return problem(http.StatusConflict, "Their Hackatime projects just changed. Please try again.")
 	}
 	s = sentBack(s)
 	if _, err := q.SaveSubmissionReview(ctx, db.SaveSubmissionReviewParams{
@@ -373,6 +411,20 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 	}
 	if _, err := q.AllowResubmit(ctx, s.ProjectID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
+	}
+	// Back in review, it claims its time again: it has to still be there to
+	// claim, counted as if it were being shipped now (see recount).
+	submissions, err := q.ListSubmissions(ctx, s.ProjectID)
+	if err != nil {
+		return err
+	}
+	claimed, err := q.ClaimedSecondsForUser(ctx, row.User.ID)
+	if err != nil {
+		return err
+	}
+	accounted, _ := accountedFor(submissions)
+	if totals.unclaimed(accounted-int(s.NewSeconds), int(claimed)-int(s.NewSeconds)) < int(s.NewSeconds) {
+		return problem(http.StatusConflict, "Some of its time has been claimed since, by another of their ships, so they'll have to ship it again.")
 	}
 	var restored int64
 	if restore {

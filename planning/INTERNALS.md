@@ -146,6 +146,8 @@ The second limit catches:
 
 Rejected submissions aren't counted as claimed, so their time goes back into the pool, except on a hard-rejected project: its time is forfeit, so every ship it made counts as claimed and none of it can be shipped on another project.
 
+**Undoing a rejection** (`reopen`, also a hard reject check's `requeue` once it's taken effect) makes the ship claim its time again, so it's checked the same way: the project's links have to be the ones the ship counted, and its `new_seconds` have to fit both limits with its own time taken back out, as in `recount`. Otherwise it's refused and they ship again, which counts whatever's left. Without this, a soft-rejected ship's time could be moved to another project, shipped there, and then paid on both once the rejection was undone.
+
 ### Hard rejects forfeit tickets
 
 A hard reject (a reviewer's, or HQ blocking a project by hand) takes back every ticket the project's ships were paid, payouts and Golden Spike bonuses, as one `forfeit` entry per ship (`ForfeitProjectStamps`). It takes what each ship still holds, so blocking again never takes twice. That can leave a balance below zero if they've been spent. Blocking by hand is refused while a ship is in review, so nothing is paid on a blocked project. The project's approved hours stop counting toward the running total that payouts and milestones use (`ApprovedSecondsForUser`), and the home page's bar leaves them out.

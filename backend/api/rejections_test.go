@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/scherepi/crossroads-backend/db"
 )
 
 type pastReviews struct {
@@ -341,5 +343,59 @@ func TestUndoingARejection(t *testing.T) {
 	}
 	if status := e.call(t, hq, "POST", reopen, map[string]any{"reason": "Oops."}, nil); status != http.StatusConflict {
 		t.Errorf("undoing a rejection after shipping again: %d, want 409", status)
+	}
+}
+
+// A soft reject gives its time back, so it can be shipped on another project.
+// Undoing the rejection after that would claim it twice: it's refused, whether
+// the time moved with its Hackatime project or under a renamed one.
+func TestUndoingARejectionAfterItsTimeMoved(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newReviewer(t)
+	hq := e.newStageReviewer(t, "UHQ", true, true, true)
+	softReject := func(id int64) {
+		t.Helper()
+		if status, _ := e.decide(t, reviewer, id, map[string]any{"action": "reject", "feedback": "Add a demo."}); status != http.StatusOK {
+			t.Fatalf("soft reject: %d", status)
+		}
+	}
+	reopen := func(id int64) int {
+		t.Helper()
+		return e.call(t, hq, "POST", "/api/review/submissions/"+itoa(id)+"/reopen", map[string]any{"reason": "It was fine."}, nil)
+	}
+	shipElsewhere := func(user *db.User, p project) {
+		t.Helper()
+		if status, s, problem := e.submit(t, user, p.ID); status != http.StatusCreated || s.NewSeconds != 3*3600 {
+			t.Fatalf("shipping the time on another project: %d %+v %q", status, s, problem.Error)
+		}
+	}
+
+	user := e.newUser(t, "U1")
+	racer := e.createProject(t, user, completeProject("racer"))
+	other := e.createProject(t, user, completeProject())
+	id := e.submitHours(t, user, "U1", racer, "racer", 3*3600)
+	softReject(id)
+	// While its time is still free, it can be undone.
+	if status := reopen(id); status != http.StatusNoContent {
+		t.Fatalf("undoing a soft reject: %d, want 204", status)
+	}
+	softReject(id)
+	e.mustCall(t, user, http.StatusOK, "PATCH", "/api/projects/"+itoa(racer.ID), map[string]any{"hackatime_projects": []string{}}, nil)
+	e.mustCall(t, user, http.StatusOK, "PATCH", "/api/projects/"+itoa(other.ID), map[string]any{"hackatime_projects": []string{"racer"}}, nil)
+	shipElsewhere(user, other)
+	if status := reopen(id); status != http.StatusConflict {
+		t.Errorf("undoing a rejection whose Hackatime project moved and was shipped: %d, want 409", status)
+	}
+
+	user = e.newUser(t, "U2")
+	old := e.createProject(t, user, completeProject("old"))
+	renamed := e.createProject(t, user, completeProject("new"))
+	id = e.submitHours(t, user, "U2", old, "old", 3*3600)
+	softReject(id)
+	e.hackatime.set("U2", "old", 0)
+	e.hackatime.set("U2", "new", 3*3600)
+	shipElsewhere(user, renamed)
+	if status := reopen(id); status != http.StatusConflict {
+		t.Errorf("undoing a rejection whose time was renamed and shipped: %d, want 409", status)
 	}
 }
