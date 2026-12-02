@@ -198,3 +198,24 @@ func TestTelescreenLinks(t *testing.T) {
 		t.Errorf("Telescreen Hackatime link %q, want %q", d.TelescreenHackatimeURL, want)
 	}
 }
+
+// The review page gets Hackatime's AI coding time on the ship's projects.
+func TestAITime(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newReviewer(t)
+	_, id := e.shipFor(t, "U1", 10)
+	e.hackatime.setAI("U1", "ht-U1", 3*3600)
+	// AI time on another of their Hackatime projects doesn't count.
+	e.hackatime.setAI("U1", "elsewhere", 9*3600)
+
+	var d struct {
+		Hackatime struct {
+			Seconds   int  `json:"seconds"`
+			AISeconds *int `json:"ai_seconds"`
+		} `json:"hackatime"`
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(id), nil, &d)
+	if d.Hackatime.Seconds != 10*3600 || d.Hackatime.AISeconds == nil || *d.Hackatime.AISeconds != 3*3600 {
+		t.Errorf("got %ds tracked and %v of AI coding, want 36000 and 10800", d.Hackatime.Seconds, d.Hackatime.AISeconds)
+	}
+}

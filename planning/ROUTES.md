@@ -246,6 +246,8 @@ Reviewer and admin shapes are listed with their routes below.
 | GET | `/api/me` | signed in | The signed-in person |
 | GET | `/api/hackatime/projects` | signed in | Their Hackatime projects, for linking |
 | GET | `/api/community` | signed in | The community goal: hours shipped by everyone so far |
+| GET | `/api/event-poll` | signed in | The departure-date poll: the dates, votes for each, and yours |
+| PUT | `/api/event-poll/vote` | signed in | Vote for a departure date, or change your vote |
 | GET | `/api/projects` | signed in | Their projects |
 | POST | `/api/projects` | signed in | Create a project |
 | GET | `/api/projects/{id}` | owner | One project, with live Hackatime numbers |
@@ -741,7 +743,7 @@ interface ReviewDetail {
   events: ShipEvent[];     // the project's whole timeline, oldest first
   checks: Check[];         // run just now
   projects_sharing_links: { id: number; name: string; repo_url: string | null; demo_url: string | null; user_id: number; user_name: string }[];
-  hackatime: { seconds: number; projects: { name: string; seconds: number; project_id: null }[]; convicted: boolean } | null;
+  hackatime: { seconds: number; projects: { name: string; seconds: number; project_id: null }[]; convicted: boolean; ai_seconds: number | null } | null; // ai_seconds: the part of seconds Hackatime logged as AI coding, null if it couldn't say
   hackatime_error?: string;
   claim: Claim | null;
   can_decide: boolean;     // whether the viewer can decide it right now
@@ -1132,6 +1134,19 @@ interface Community {
 ```
 
 `seconds` is the `new_seconds` of every participant's submission made between `starts_at` and `ends_at`. A ship counts as soon as it's submitted, without waiting for review, and drops out if it's rejected; a reviewer cutting its hours doesn't change it. The goal and deadline are `communityGoal` in `backend/main.go`.
+
+## Departure-date poll
+
+On Home, above the train: which date participants would rather the trip leave on. One vote each; voting again changes it. The dates are `EventDateOptions` in `backend/api/eventpoll.go`.
+
+**`GET /api/event-poll`** → `200`, and **`PUT /api/event-poll/vote`** `{"choice": "feb-9"}` → `200` with the same body after saving (`422` if `choice` isn't one of the dates):
+
+```ts
+interface EventPoll {
+  options: { id: string; label: string; votes: number }[]; // "feb-9" "Feb 9th", "feb-16" "Feb 16th"
+  mine: string | null; // the id they voted for
+}
+```
 
 ## Riders
 

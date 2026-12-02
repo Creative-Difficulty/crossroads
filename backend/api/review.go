@@ -366,6 +366,9 @@ type reviewHackatimeJSON struct {
 	Seconds   int                    `json:"seconds"`
 	Projects  []hackatimeProjectJSON `json:"projects"`
 	Convicted bool                   `json:"convicted"`
+	// The part of Seconds Hackatime logged as AI coding. Nil when Hackatime
+	// couldn't say.
+	AISeconds *int `json:"ai_seconds"`
 }
 
 // shipEventJSON is one thing on a project's timeline, as reviewers see it.

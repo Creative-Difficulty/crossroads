@@ -120,6 +120,10 @@
 	const fraudPass = $derived(shipEvents.findLast((e) => e.kind === 'fraud_pass'));
 	const failing = $derived(d?.checks.filter((c) => c.status !== 'pass') ?? []);
 	const passing = $derived(d?.checks.filter((c) => c.status === 'pass') ?? []);
+	// How much of the time Hackatime has now it logged as AI coding, as a
+	// rounded percentage. Over AI_LIMIT, the rail shows it in red.
+	const AI_LIMIT = 30;
+	const aiShare = $derived(d?.hackatime?.ai_seconds != null && d.hackatime.seconds > 0 ? Math.round((d.hackatime.ai_seconds * 100) / d.hackatime.seconds) : null);
 	// The most hours this stage can approve.
 	const maxSeconds = $derived(!sub ? 0 : stage === 'fraud' ? sub.approved_seconds : sub.new_seconds);
 	// The fraud check can only cut, so only the first review and HQ can go over.
@@ -742,6 +746,11 @@
 					<div><dt>Hackatime now</dt><dd>{waiting ? '…' : d.hackatime ? hours(d.hackatime.seconds) : '–'}</dd></div>
 					<div><dt>Earlier ships</dt><dd>{hours(p.approved_seconds)}</dd></div>
 				</dl>
+				<!-- Under the numbers, as wide as them all. -->
+				<dl class="ai-time" class:over={!waiting && aiShare > AI_LIMIT}>
+					<dt>AI coding{!waiting && aiShare > AI_LIMIT ? `, over ${AI_LIMIT}%` : ''}</dt>
+					<dd>{waiting ? '…' : d.hackatime?.ai_seconds != null ? `${hours(d.hackatime.ai_seconds)} · ${aiShare ?? 0}%` : '–'}</dd>
+				</dl>
 
 				{#if result}
 					<div class="callout good small" role="status">
@@ -927,6 +936,7 @@
 		--rv-bar: rgb(0 0 0 / 0.55);
 		--rv-tabs: rgb(30 28 28 / 0.92);
 		--rv-on-danger: #000;
+		--rv-alarm: #dc2626; /* bright red, in every theme */
 		font-family: 'Crimson Pro', Georgia, serif;
 		font-size: 19px;
 		color: var(--text);
@@ -1087,6 +1097,12 @@
 	.numbers dt { color: var(--muted); font-size: 14px; }
 	.numbers dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
 	.numbers .lead dd { font-size: 24px; }
+	/* One line, the numbers' gap below them. */
+	.ai-time { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: -6px 0 0; padding: 10px 10px; border-radius: 8px; background: var(--rv-sunk); }
+	.ai-time dt { color: var(--muted); font-size: 17px; }
+	.ai-time dd { margin: 0; font-size: 22px; font-variant-numeric: tabular-nums; }
+	.ai-time.over { background: var(--rv-alarm); }
+	.ai-time.over dt, .ai-time.over dd { color: #fff; }
 
 	.decision { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
 	.form-cols, .form-a, .form-b { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

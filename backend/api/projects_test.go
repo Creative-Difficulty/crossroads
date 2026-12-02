@@ -38,9 +38,11 @@ type fakeHackatime struct {
 	seconds map[string]map[string]int // Slack ID → Hackatime project → seconds
 	// sinceLater is the same, but only the time since laterStart.
 	sinceLater map[string]map[string]int
-	overlaps   []fakeOverlap
-	private    map[string]bool
-	convicted  map[string]bool
+	// ai is the part of seconds that was AI coding.
+	ai        map[string]map[string]int
+	overlaps  []fakeOverlap
+	private   map[string]bool
+	convicted map[string]bool
 	// beforeStats, if set, runs at the start of every request.
 	beforeStats func(*http.Request)
 }
@@ -59,6 +61,16 @@ func (f *fakeHackatime) set(slackID, project string, seconds int) {
 		f.seconds[slackID] = map[string]int{}
 	}
 	f.seconds[slackID][project] = seconds
+}
+
+// setAI sets how much of the time on a Hackatime project was AI coding.
+func (f *fakeHackatime) setAI(slackID, project string, seconds int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ai[slackID] == nil {
+		f.ai[slackID] = map[string]int{}
+	}
+	f.ai[slackID][project] = seconds
 }
 
 // setLater sets the time on a Hackatime project since laterStart, for
@@ -105,6 +117,17 @@ func (f *fakeHackatime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var filter []string
 	if v := r.URL.Query().Get("filter_by_project"); v != "" {
 		filter = strings.Split(v, ",")
+	}
+	// Only the AI coding: just its total.
+	if r.URL.Query().Get("filter_by_category") == "ai coding" && r.URL.Query().Get("total_seconds") == "true" {
+		ai := 0
+		for name, seconds := range f.ai[slackID] {
+			if filter == nil || slices.Contains(filter, name) {
+				ai += seconds
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"total_seconds": float64(ai)})
+		return
 	}
 	total := 0
 	list := []map[string]any{}
@@ -171,7 +194,7 @@ func newEnv(t *testing.T) *env {
 	pool := dbtest.New(t)
 	fake := &fakeHackatime{
 		start: hoursStart, seconds: map[string]map[string]int{}, sinceLater: map[string]map[string]int{},
-		private: map[string]bool{}, convicted: map[string]bool{},
+		private: map[string]bool{}, convicted: map[string]bool{}, ai: map[string]map[string]int{},
 	}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)

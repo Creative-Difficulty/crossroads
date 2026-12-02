@@ -12,6 +12,7 @@
 	let time = $state([]);
 	let name = $state('crossroads-game');
 	let addHours = $state(5);
+	let addAI = $state(false);
 	let error = $state('');
 	let boxNote = $state(null);
 	let giving = $state(false);
@@ -65,7 +66,7 @@
 		e.preventDefault();
 		error = '';
 		try {
-			time = await devHackatime({ name, seconds: Math.round(addHours * 3600) });
+			time = await devHackatime({ name, seconds: Math.round(addHours * 3600), ai: addAI });
 			onchange?.();
 		} catch (err) {
 			error = err.message;
@@ -92,6 +93,7 @@
 					add <input type="number" min="0.1" step="0.1" bind:value={addHours} style="width: 70px" /> h to
 					<input list="dev-projects" bind:value={name} style="width: 180px" />
 					<datalist id="dev-projects">{#each time as t}<option value={t.name}></option>{/each}</datalist>
+					<label><input type="checkbox" bind:checked={addAI} /> as AI coding</label>
 					<button class="btn small">Add</button>
 				</form>
 				<div class="row small">
@@ -103,7 +105,7 @@
 					{#if boxNote}<a href={boxNote.href} data-sveltekit-reload>{boxNote.text}</a>{/if}
 				</div>
 				{#if time.length}
-					<span class="small muted">Your Hackatime: {time.map((t) => `${t.name} ${(t.seconds / 3600).toFixed(1)}h`).join(' · ')}</span>
+					<span class="small muted">Your Hackatime: {time.map((t) => `${t.name} ${(t.seconds / 3600).toFixed(1)}h${t.ai_seconds ? ` (${(t.ai_seconds / 3600).toFixed(1)}h AI)` : ''}`).join(' · ')}</span>
 				{/if}
 				{#if error}<span class="small" style="color: var(--danger)">{error}</span>{/if}
 			</div>
