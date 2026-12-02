@@ -131,6 +131,51 @@ func TestReviewNeedsAReviewer(t *testing.T) {
 	}
 }
 
+// A link to someone's project takes a reviewer to its latest ship, whatever
+// stage that's at.
+func TestReviewersFindAProjectsLatestShip(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newReviewer(t)
+	user, first := e.shipFor(t, "U1", 3)
+	projectID := e.projectOf(t, first)
+	path := "/api/review/projects/" + itoa(projectID)
+	latest := func() int64 {
+		t.Helper()
+		var got struct {
+			SubmissionID int64 `json:"submission_id"`
+		}
+		e.mustCall(t, reviewer, http.StatusOK, "GET", path, nil, &got)
+		return got.SubmissionID
+	}
+
+	if got := latest(); got != first {
+		t.Errorf("in review: got ship %d, want %d", got, first)
+	}
+	e.review(t, projectID, "rejected")
+	if got := latest(); got != first {
+		t.Errorf("rejected: got ship %d, want %d", got, first)
+	}
+	status, second, _ := e.submit(t, user, projectID)
+	if status != http.StatusCreated {
+		t.Fatalf("shipping again: got %d", status)
+	}
+	if got := latest(); got != second.ID {
+		t.Errorf("shipped again: got ship %d, want the new one, %d", got, second.ID)
+	}
+
+	if status := e.call(t, user, "GET", path, nil, nil); status != http.StatusForbidden {
+		t.Errorf("a participant: got %d, want 403", status)
+	}
+	draft := e.createProject(t, user, projectNamed("draft", "ht-draft"))
+	var problem apiError
+	if status := e.call(t, reviewer, "GET", "/api/review/projects/"+itoa(draft.ID), nil, &problem); status != http.StatusNotFound || !strings.Contains(problem.Error, "shipped") {
+		t.Errorf("never shipped: got %d %q, want 404 saying so", status, problem.Error)
+	}
+	if status := e.call(t, reviewer, "GET", "/api/review/projects/999999", nil, nil); status != http.StatusNotFound {
+		t.Errorf("no such project: got %d, want 404", status)
+	}
+}
+
 func TestReviewQueueOrder(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t)
