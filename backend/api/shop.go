@@ -59,6 +59,13 @@ type shopItemJSON struct {
 	// What sort of thing it is, for the shop's filters: one of
 	// itemCategories, or null.
 	Category *string `json:"category"`
+	// Whether discount stamps go on it (coupons.go): never on the rail pass
+	// or its price lock, and admins untick it for anything else.
+	TakesCoupons bool `json:"takes_coupons"`
+	// The coupon the signed-in person stuck on it, if they have: price has
+	// it taken off. For a grant, both prices are one piece's. Not filled in
+	// for admins.
+	Coupon *couponJSON `json:"coupon"`
 }
 
 // itemCategories are what an item's category can be (migration 48).
@@ -76,6 +83,7 @@ func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 		Stock:             item.Stock,
 		MaxPerUser:        item.MaxPerUser,
 		Active:            item.Active,
+		TakesCoupons:      takesCoupons(item),
 		Position:          item.Position,
 		BatchSize:         item.BatchSize,
 		BatchStep:         item.BatchStep,
@@ -171,7 +179,8 @@ func toOrderJSON(order db.Order, item db.ShopItem) orderJSON {
 
 // listShopItems lists what's in the shop. Prices are what the signed-in
 // person would pay now: for a ticket, the batch on sale, or the price they
-// locked in if that's lower; for anything on sale, the sale price.
+// locked in if that's lower; for anything on sale, the sale price; and 10%
+// off that for anything they stuck a coupon on.
 func (a *API) listShopItems(w http.ResponseWriter, r *http.Request) {
 	items, err := a.Queries.ListShopItems(r.Context())
 	if err != nil {
@@ -220,6 +229,15 @@ func (a *API) respondItems(w http.ResponseWriter, r *http.Request, items []db.Sh
 		respond.ServerError(w, r, err)
 		return
 	}
+	couponRows, err := a.Queries.ListCoupons(r.Context(), user.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	coupons := map[int64]db.ListCouponsRow{}
+	for _, c := range couponRows {
+		coupons[*c.SpecialStamp.ShopItemID] = c
+	}
 	now := time.Now()
 	home := homeCountry(user.Address)
 	out := []shopItemJSON{}
@@ -245,6 +263,13 @@ func (a *API) respondItems(w http.ResponseWriter, r *http.Request, items []db.Sh
 				j.Price = *locked
 			}
 		}
+		if c, ok := coupons[item.ID]; ok && takesCoupons(item) {
+			j.Coupon = &couponJSON{
+				StampID: c.SpecialStamp.ID, Type: toSpecialStampTypeJSON(c.SpecialStampType), Rotation: c.SpecialStamp.Rotation,
+				FullPrice: j.Price, Percent: couponPercent,
+			}
+			j.Price = couponPrice(j.Price)
+		}
 		out = append(out, j)
 	}
 	respond.JSON(w, http.StatusOK, out)
@@ -267,8 +292,9 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request) {
 // buy orders a shop item. Physical items ship to {"shipping_address": {...}},
 // or to the address they gave Hack Club Auth if that's left out. Tickets
 // cost the batch on sale, or the buyer's locked price if that's lower, and
-// anything on sale costs the sale price. A price lock is done as soon as
-// it's bought, so its order starts fulfilled.
+// anything on sale costs the sale price. A coupon the buyer stuck on the
+// item takes 10% off that, and the order uses it up. A price lock is done as
+// soon as it's bought, so its order starts fulfilled.
 func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	id, ok := idParam(w, r, "itemID")
@@ -417,6 +443,16 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 		}
 		status, lockedPrice = db.OrderStatusFulfilled, &lockIn
 	}
+	var coupon *db.SpecialStamp
+	if takesCoupons(item) {
+		c, err := q.CouponOnItem(r.Context(), db.CouponOnItemParams{UserID: user.ID, ShopItemID: &item.ID})
+		if err == nil {
+			coupon, price = &c, couponPrice(price)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			respond.ServerError(w, r, err)
+			return
+		}
+	}
 	if locked.Stamps < price {
 		respond.Error(w, http.StatusUnprocessableEntity, fmt.Sprintf(
 			"That costs %d tickets and you have %d, so you need %d more.", price, locked.Stamps, price-locked.Stamps))
@@ -436,6 +472,12 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
+	}
+	if coupon != nil {
+		if err := q.UseCoupon(r.Context(), db.UseCouponParams{ID: coupon.ID, OrderID: &order.ID}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
 	}
 	// The ledger refuses to go below zero, so this is the real guard; the
 	// check above is just for a friendlier message.
@@ -539,6 +581,8 @@ type shopItemFields struct {
 	// {"rule": "except", "countries": ["IN"]}, or everywhere.
 	Regions  *regionsJSON     `json:"regions"`
 	Category optional[string] `json:"category"`
+	// Whether discount stamps go on it; true unless set.
+	TakesCoupons *bool `json:"takes_coupons"`
 }
 
 func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
@@ -571,6 +615,9 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 	}
 	if f.Active != nil {
 		item.Active = *f.Active
+	}
+	if f.TakesCoupons != nil {
+		item.TakesCoupons = *f.TakesCoupons
 	}
 	if f.Position != nil {
 		item.Position = *f.Position
@@ -679,7 +726,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &fields) {
 		return
 	}
-	item := db.ShopItem{Active: true}
+	item := db.ShopItem{Active: true, TakesCoupons: true}
 	if fields.Kind != nil && (*fields.Kind == db.ShopItemKindTicket || *fields.Kind == db.ShopItemKindPriceLock) && !fields.MaxPerUser.Set {
 		one := int32(1)
 		item.MaxPerUser = &one
@@ -700,6 +747,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		Position: item.Position, BatchSize: item.BatchSize, BatchStep: item.BatchStep,
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
+		TakesCoupons: item.TakesCoupons,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -709,7 +757,10 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminUpdateShopItem edits an item. Price changes don't affect existing
-// orders, which keep what was paid.
+// orders, which keep what was paid. Coupons on an item go back in their
+// owners' boxes if it's taken out of the shop, made something coupons don't
+// go on, or moved in or out of the Emporium or given different regions,
+// which can take it out of someone's shop with their coupon on it.
 func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "itemID")
 	if !ok {
@@ -736,6 +787,7 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	before := item
 	if problem := fields.apply(&item, a.StampsPerHour); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
@@ -746,10 +798,18 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		Position: item.Position, BatchSize: item.BatchSize, BatchStep: item.BatchStep,
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
+		TakesCoupons: item.TakesCoupons,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
+	}
+	if !item.Active || !takesCoupons(item) || item.Emporium != before.Emporium ||
+		item.RegionRule != before.RegionRule || !slices.Equal(item.RegionCountries, before.RegionCountries) {
+		if err := q.ReturnItemCoupons(r.Context(), &item.ID); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)
@@ -792,8 +852,8 @@ func (a *API) adminListOrders(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminUpdateOrder marks a pending order fulfilled or cancelled: {"status":
-// "fulfilled", "notes": "..."}. Cancelling refunds the stamps and puts the
-// item back in stock.
+// "fulfilled", "notes": "..."}. Cancelling refunds the stamps, puts the item
+// back in stock, and puts a coupon the order used back in its owner's box.
 func (a *API) adminUpdateOrder(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "orderID")
 	if !ok {
@@ -852,6 +912,10 @@ func (a *API) adminUpdateOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := q.ReturnShopItemStock(r.Context(), db.ReturnShopItemStockParams{ID: order.ShopItemID, Quantity: order.Quantity}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		if err := q.ReturnOrderCoupon(r.Context(), &order.ID); err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}

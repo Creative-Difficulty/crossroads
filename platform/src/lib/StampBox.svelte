@@ -1,13 +1,16 @@
 <script>
 	// The stamp box from the Figma ("stamp box", node 219:246): a wooden tray
-	// holding the special stamps you haven't stuck on a project yet. It sits
-	// in the bottom-right corner of a project page. Drag a stamp out of it
-	// onto the project; or click / press Enter on one to stick it on without
-	// dragging. The page does the dragging and placing (see ondragstart/onpick).
+	// holding the special stamps you haven't stuck on anything yet. It sits
+	// in the bottom-right corner of a project page, and of the shop and the
+	// Emporium with your discount stamps in it. Drag a stamp out of it onto
+	// the project or an item; or click / press Enter on one to stick it on
+	// without dragging. The page does the dragging and placing (see
+	// ondragstart/onpick); onto is what the stamps go on.
 	import wood from './assets/rail/wood.webp';
 	import { effectShort } from './format.js';
 
-	let { stamps = [], open = $bindable(true), ondragstart, onpick } = $props();
+	let { stamps = [], open = $bindable(true), ondragstart, onpick, onto = 'project' } = $props();
+	const shop = $derived(onto === 'shop');
 
 	// A slight, steady tilt per stamp, like the Figma's scattered stamps.
 	const tilt = (id) => ((id * 37) % 17) - 8;
@@ -18,7 +21,7 @@
 		<section class="box" id="stamp-box" aria-label="Your stamp box" style="--wood: url({wood})">
 			<div class="tray">
 				{#if stamps.length}
-					<p class="hint">Drag a stamp onto your project, or pick one to stick it on.</p>
+					<p class="hint">{shop ? "Drag a stamp onto something you'd like 10% off, or pick one and then the item." : 'Drag a stamp onto your project, or pick one to stick it on.'}</p>
 					<ul>
 						{#each stamps as s (s.id)}
 							<li style="rotate: {tilt(s.id)}deg">
@@ -31,7 +34,7 @@
 										if (e.detail === 0 || !e.currentTarget.dataset.dragged) onpick?.(s);
 										delete e.currentTarget.dataset.dragged;
 									}}
-									aria-label="{s.type.name}: {effectShort(s.type.effect)}. Stick on this project"
+									aria-label="{s.type.name}: {effectShort(s.type.effect)}. {shop ? 'Pick an item to stick it on' : 'Stick on this project'}"
 								>
 									{#if s.type.image_url}<img src={s.type.image_url} alt="" draggable="false" />{:else}<span class="blank">{s.type.name}</span>{/if}
 								</button>
@@ -40,7 +43,7 @@
 						{/each}
 					</ul>
 				{:else}
-					<p class="empty">Your stamp box is empty. Open boxes on the <a href="/boxes">Boxes page</a> to get special stamps.</p>
+					<p class="empty">{shop ? 'No discount stamps in your box.' : 'Your stamp box is empty.'} Open boxes on the <a href="/boxes">Boxes page</a> to get special stamps.</p>
 				{/if}
 			</div>
 		</section>

@@ -10,6 +10,8 @@ package api
 //   - Golden Spike (stamp_multiplier): approved ships of the project pay 10%
 //     more stamps (see reviewSubmission). One spike or several, it's 10%.
 //   - Collectibles (none): just there to look at.
+//
+// Coupons (shop_discount) go on shop items instead (coupons.go).
 
 import (
 	"errors"
@@ -108,6 +110,10 @@ func (a *API) placeStamp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stamp := locked.SpecialStamp
+	if locked.Effect == db.SpecialStampEffectShopDiscount {
+		respond.Error(w, http.StatusUnprocessableEntity, "That stamp goes on something in the shop, not on a project.")
+		return
+	}
 
 	// Moving a stamp that's already on this project.
 	if stamp.ProjectID != nil {
