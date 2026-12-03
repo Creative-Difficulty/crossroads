@@ -401,9 +401,12 @@ type shipEventJSON struct {
 	// Why this approval was lower than what came in, if it was.
 	DeflationReason *string `json:"deflation_reason"`
 	// A hard reject: the project can't be shipped again.
-	BlocksResubmit bool       `json:"blocks_resubmit"`
-	CreatedAt      time.Time  `json:"created_at"`
-	EditedAt       *time.Time `json:"edited_at"`
+	BlocksResubmit bool `json:"blocks_resubmit"`
+	// Whoever did it is an admin or superadmin, so the review page makes
+	// their notes stand out.
+	ByAdmin   bool       `json:"by_admin"`
+	CreatedAt time.Time  `json:"created_at"`
+	EditedAt  *time.Time `json:"edited_at"`
 }
 
 func toShipEventJSON(row db.ListProjectShipEventsRow) shipEventJSON {
@@ -411,7 +414,7 @@ func toShipEventJSON(row db.ListProjectShipEventsRow) shipEventJSON {
 	out := shipEventJSON{
 		ID: e.ID, SubmissionID: e.SubmissionID, Kind: string(e.Kind), Stage: string(e.Stage),
 		Seconds: e.Seconds, Message: e.Message, Internal: e.Internal, DeflationReason: e.DeflationReason,
-		BlocksResubmit: e.BlocksResubmit, CreatedAt: e.CreatedAt, EditedAt: e.EditedAt,
+		BlocksResubmit: e.BlocksResubmit, ByAdmin: row.ByAdmin, CreatedAt: e.CreatedAt, EditedAt: e.EditedAt,
 	}
 	if e.ActorID != nil {
 		out.Actor = &personJSON{ID: *e.ActorID, Name: *row.ActorName}

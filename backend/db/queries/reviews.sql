@@ -276,7 +276,9 @@ returning *;
 -- A project's whole timeline, oldest first, with who did each thing.
 -- held_from_owner: a hard reject its owner hasn't been told about, because
 -- it's waiting for its check or the check put the ship back in the queue.
+-- by_admin: whoever did it is an admin or superadmin now.
 select sqlc.embed(ship_events), actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id,
+    coalesce(actor.role in ('admin', 'superadmin'), false)::boolean as by_admin,
     exists (
         select 1 from hard_reject_checks c
         where c.ship_event_id = ship_events.id and c.held and (c.verdict is null or c.verdict = 'requeued')

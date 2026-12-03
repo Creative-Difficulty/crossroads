@@ -650,9 +650,11 @@
 								<ol class="timeline">
 									{#each d.events as ev (ev.id)}
 										{@const hidden = ev.kind === 'internal_comment' || ev.kind === 'flagged' || (!ev.message && ev.internal)}
-										<li class:internal={hidden} class:other={ev.submission_id !== sub.id}>
+										{@const adminNote = ev.kind === 'internal_comment' && ev.by_admin}
+										<li class:internal={hidden && !adminNote} class:admin-note={adminNote} class:other={ev.submission_id !== sub.id}>
 											<div class="row between small">
 												<span>
+													{#if adminNote}<span class="admin-tag">Admin note</span>{/if}
 													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{ev.actor?.name ?? 'Someone'}</strong> {eventLabel(ev)}{/if}
 													{#if ev.seconds != null} · {hours(ev.seconds)}{/if}
 													<span class="muted"> · ship #{ev.submission_id}</span>
@@ -1127,6 +1129,11 @@
 	.timeline li p { margin: 0; }
 	.timeline li.internal { background: transparent; border: 2px dashed var(--deep); }
 	.timeline li.other { opacity: 0.7; }
+	/* A note an admin or superadmin left for reviewers: gold on black in
+	   every theme, and never faded, so nobody reviewing misses it. */
+	.timeline li.admin-note { background: #000; border: 2px solid #ffd23f; box-shadow: 0 0 12px rgb(255 210 63 / 0.25); color: #f1eee8; --muted: #b9b3a8; opacity: 1; }
+	.timeline li.admin-note .badge { background: rgb(255 255 255 / 0.16); color: #f1eee8; }
+	.admin-tag { margin-right: 6px; padding: 0 8px; border-radius: 999px; background: #ffd23f; color: #000; font-weight: 600; }
 	.pre { white-space: pre-wrap; }
 	.tiny { font-size: 14px; padding: 0 8px; }
 

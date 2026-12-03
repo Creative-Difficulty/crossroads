@@ -766,6 +766,7 @@ interface ShipEvent {
   seconds: number | null;  // approvals: the hours from then on; time_updated: what the ship claims now
   message: string | null;  // what the participant sees
   internal: string | null; // reviewers only: justification, notes, reasons
+  by_admin: boolean;       // the actor is an admin or superadmin now; the review page shows their internal comments in gold on black
   created_at: string;
   edited_at: string | null;
 }
