@@ -63,6 +63,7 @@ select
     projects.name as project_name,
     projects.category,
     projects.repo_language,
+    projects.hardware,
     users.id as user_id,
     users.name as user_name,
     users.slack_id,
@@ -105,22 +106,25 @@ left join lateral (
     order by ship_events.id desc limit 1
 ) back on true
 where submissions.status = sqlc.arg(status)
+    and (sqlc.narg(hardware)::boolean is null or projects.hardware = sqlc.narg(hardware))
 order by priority desc, submissions.submitted_at, submissions.id;
 
 -- name: CountOpenSubmissions :many
-select status, count(*) as count from submissions
-where status in ('pending', 'fraud_check', 'awaiting_hq')
-group by status;
+select submissions.status, projects.hardware, count(*) as count from submissions
+join projects on projects.id = submissions.project_id
+where submissions.status in ('pending', 'fraud_check', 'awaiting_hq')
+group by submissions.status, projects.hardware;
 
 -- name: ClaimNextSubmission :one
 -- Claims the next ship at a stage for a reviewer: their own live claim if they
 -- have one, then ships sent back to them to change their review, otherwise
 -- the first one nobody's holding that isn't theirs, wasn't sent back to
 -- someone else, and that they haven't skipped lately, priority review
--- first, then oldest first. If categories or languages are given, only
--- ships in one of them ('' is none: uncategorized, or no language known),
--- except their own claim and ships sent back to them, which are theirs to
--- finish whatever they are.
+-- first, then oldest first. If hardware is given, only hardware ships or
+-- only software ones; if categories or languages are, only ships in one of
+-- them ('' is none: uncategorized, or no language known). Either way except
+-- their own claim and ships sent back to them, which are theirs to finish
+-- whatever they are.
 -- SKIP LOCKED keeps two reviewers asking at once from getting the same ship.
 update submissions set claimed_by = sqlc.arg(user_id), claim_expires_at = now() + interval '30 minutes'
 where submissions.id = (
@@ -134,7 +138,8 @@ where submissions.id = (
             (s.claimed_by = sqlc.arg(user_id) and s.claim_expires_at > now())
             or s.returned_to = sqlc.arg(user_id)
             or (
-                (coalesce(cardinality(sqlc.arg(categories)::text[]), 0) = 0 or coalesce(p.category, '') = any(sqlc.arg(categories)::text[]))
+                (sqlc.narg(hardware)::boolean is null or p.hardware = sqlc.narg(hardware))
+                and (coalesce(cardinality(sqlc.arg(categories)::text[]), 0) = 0 or coalesce(p.category, '') = any(sqlc.arg(categories)::text[]))
                 and (coalesce(cardinality(sqlc.arg(languages)::text[]), 0) = 0 or coalesce(p.repo_language, '') = any(sqlc.arg(languages)::text[]))
             )
         )

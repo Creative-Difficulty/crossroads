@@ -83,8 +83,9 @@ type queueItemJSON struct {
 	ID                int64      `json:"id"` // submission ID
 	ProjectID         int64      `json:"project_id"`
 	ProjectName       string     `json:"project_name"`
-	Category          *string    `json:"category"`      // null if its maker hasn't picked one
+	Category          *string    `json:"category"`      // null if its maker hasn't picked one; 'cad' or null for hardware
 	RepoLanguage      *string    `json:"repo_language"` // null if GitHub hasn't said
+	Hardware          bool       `json:"hardware"`
 	UserID            int64      `json:"user_id"`
 	UserName          string     `json:"user_name"`
 	SlackID           *string    `json:"slack_id"`
@@ -118,49 +119,58 @@ type returnedJSON struct {
 }
 
 type queueCountsJSON struct {
-	Review int64 `json:"review"`
-	Fraud  int64 `json:"fraud"`
-	HQ     int64 `json:"hq"`
+	Review   int64 `json:"review"` // software ships waiting for a reviewer
+	Hardware int64 `json:"hardware"`
+	Fraud    int64 `json:"fraud"`
+	HQ       int64 `json:"hq"`
 }
 
 func (a *API) queueCounts(r *http.Request) (queueCountsJSON, error) {
 	var counts queueCountsJSON
 	rows, err := a.Queries.CountOpenSubmissions(r.Context())
 	for _, row := range rows {
-		switch row.Status {
-		case db.SubmissionStatusPending:
-			counts.Review = row.Count
-		case db.SubmissionStatusFraudCheck:
-			counts.Fraud = row.Count
-		case db.SubmissionStatusAwaitingHq:
-			counts.HQ = row.Count
+		switch {
+		case row.Status == db.SubmissionStatusPending && row.Hardware:
+			counts.Hardware += row.Count
+		case row.Status == db.SubmissionStatusPending:
+			counts.Review += row.Count
+		case row.Status == db.SubmissionStatusFraudCheck:
+			counts.Fraud += row.Count
+		case row.Status == db.SubmissionStatusAwaitingHq:
+			counts.HQ += row.Count
 		}
 	}
 	return counts, err
 }
 
-// stageParam reads a queue name ("review", "fraud" or "hq"). If it returns
-// false, it has already responded.
-func stageParam(w http.ResponseWriter, name string) (db.SubmissionStatus, bool) {
-	if name == "" {
-		name = "review"
+// stageParam reads a queue name: "review" (software ships waiting for a
+// reviewer), "hardware" (hardware ones), "fraud" or "hq". hardware says which
+// of the first two it is, and is nil for the later stages, which hold both.
+// If ok is false, it has already responded.
+func stageParam(w http.ResponseWriter, name string) (status db.SubmissionStatus, hardware *bool, ok bool) {
+	switch name {
+	case "", "review":
+		return db.SubmissionStatusPending, new(false), true
+	case "hardware":
+		return db.SubmissionStatusPending, new(true), true
 	}
-	status, ok := stageStatuses[name]
+	status, ok = stageStatuses[name]
 	if !ok {
-		respond.Error(w, http.StatusUnprocessableEntity, `stage has to be "review", "fraud" or "hq".`)
+		respond.Error(w, http.StatusUnprocessableEntity, `stage has to be "review", "hardware", "fraud" or "hq".`)
 	}
-	return status, ok
+	return status, nil, ok
 }
 
-// reviewQueue is GET /review/queue?stage=review|fraud|hq: the ships at one
-// stage, priority review first, then oldest first, and how many are at each.
+// reviewQueue is GET /review/queue?stage=review|hardware|fraud|hq: the ships
+// in one queue, priority review first, then oldest first, and how many are in
+// each.
 func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 	viewer := auth.User(r.Context())
-	status, ok := stageParam(w, r.URL.Query().Get("stage"))
+	status, hardware, ok := stageParam(w, r.URL.Query().Get("stage"))
 	if !ok {
 		return
 	}
-	rows, err := a.Queries.ListReviewQueue(r.Context(), db.ListReviewQueueParams{ViewerID: viewer.ID, Status: status})
+	rows, err := a.Queries.ListReviewQueue(r.Context(), db.ListReviewQueueParams{ViewerID: viewer.ID, Status: status, Hardware: hardware})
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -178,6 +188,7 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 			ProjectName:       row.ProjectName,
 			Category:          row.Category,
 			RepoLanguage:      nonEmpty(deref(row.RepoLanguage)),
+			Hardware:          row.Hardware,
 			UserID:            row.UserID,
 			UserName:          row.UserName,
 			SlackID:           row.SlackID,
@@ -218,10 +229,10 @@ func returned(row db.ListReviewQueueRow, viewerID int64) *returnedJSON {
 }
 
 // claimNext is POST /review/next {"stage": "review", "categories": ["game"],
-// "languages": ["Rust"]}: claims the next ship at a stage and says which, or
-// 204 if there's nothing left. With categories or languages, only a ship in
-// one of them ("" for none), unless it's already theirs (see
-// ClaimNextSubmission).
+// "languages": ["Rust"]}: claims the next ship in a queue (see stageParam)
+// and says which, or 204 if there's nothing left. With categories or
+// languages, only a ship in one of them ("" for none), unless it's already
+// theirs (see ClaimNextSubmission).
 func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
 	var body struct {
@@ -232,13 +243,13 @@ func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	status, ok := stageParam(w, body.Stage)
+	status, hardware, ok := stageParam(w, body.Stage)
 	if !ok {
 		return
 	}
 	for _, c := range body.Categories {
-		if c != "" && !slices.Contains(projectCategories, c) {
-			respond.Error(w, http.StatusUnprocessableEntity, "Pick categories from: "+strings.Join(projectCategories, ", ")+".")
+		if c != "" && c != cadCategory && !slices.Contains(projectCategories, c) {
+			respond.Error(w, http.StatusUnprocessableEntity, "Pick categories from: "+strings.Join(append(projectCategories, cadCategory), ", ")+".")
 			return
 		}
 	}
@@ -247,7 +258,7 @@ func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s, err := a.Queries.ClaimNextSubmission(r.Context(), db.ClaimNextSubmissionParams{
-		UserID: &reviewer.ID, Status: status, Categories: body.Categories, Languages: body.Languages,
+		UserID: &reviewer.ID, Status: status, Hardware: hardware, Categories: body.Categories, Languages: body.Languages,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		w.WriteHeader(http.StatusNoContent)

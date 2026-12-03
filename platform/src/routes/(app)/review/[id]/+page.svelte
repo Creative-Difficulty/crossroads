@@ -73,6 +73,9 @@
 	let busy = $state(false);
 	let formError = $state('');
 	let result = $state(null);
+	// Whether the ship was a hardware one when this page opened it, for which
+	// queue Next and the way back go to (see queueStage).
+	let openedAs = $state(null); // { ship, hardware }
 
 	let claimError = $state('');
 	let comment = $state({ message: '', internal: true });
@@ -150,6 +153,7 @@
 			const got = await get(corePath(asked));
 			if (asked !== id) return; // they've moved on to another ship
 			core = got;
+			if (openedAs?.ship !== core.submission.id) openedAs = { ship: core.submission.id, hardware: core.project.hardware };
 			const start = core.stage === 'review' ? core.submission.new_seconds : (core.submission.approved_seconds ?? core.submission.new_seconds);
 			approvedHours = toHours(start);
 			// At HQ, a reviewer's override carries over until HQ changes it.
@@ -237,7 +241,7 @@
 		claimError = '';
 		try {
 			await api('POST', `/review/submissions/${id}/skip`);
-			goto(`/review?stage=${stage ?? 'review'}`);
+			goto(`/review?stage=${queueStage}`);
 		} catch (e) {
 			claimError = e.message;
 		}
@@ -247,8 +251,13 @@
 	let moving = $state(false);
 	// The queue this page belongs to: the ship's stage if you can decide it,
 	// or else the stage you just decided it at (a fraud reviewer who passed it
-	// goes back to the fraud queue, not HQ's).
-	const queueStage = $derived((d?.can_decide && stage) || result?.stage || stage || 'review');
+	// goes back to the fraud queue, not HQ's). Hardware ships wait in a queue
+	// of their own: the one it was in when the page opened it, so a reviewer
+	// who moves it to the other queue carries on in theirs.
+	const queueStage = $derived.by(() => {
+		const s = (d?.can_decide && stage) || result?.stage || stage || 'review';
+		return s === 'review' && openedAs?.hardware ? 'hardware' : s;
+	});
 	// Next review: skip this ship if it's still waiting for you (so the queue
 	// doesn't hand it straight back), then claim the next one.
 	async function nextReview() {
@@ -257,9 +266,9 @@
 		const s = queueStage;
 		try {
 			if (stage && d.can_decide && !result) await api('POST', `/review/submissions/${id}/skip`);
-			const res = await api('POST', '/review/next', { stage: s, ...nextFilters() });
+			const res = await api('POST', '/review/next', { stage: s, ...nextFilters(s) });
 			if (res) goto(`/review/${res.submission_id}`);
-			else nextMsg = `Nothing left in the ${STAGES[s].label.toLowerCase()} queue for you${filtering() ? " in the categories and languages you've picked" : ''}.`;
+			else nextMsg = `Nothing left in the ${STAGES[s].label.toLowerCase()} queue for you${filtering(s) ? " in the categories and languages you've picked" : ''}.`;
 		} catch (e) {
 			nextMsg = e.message;
 		} finally {

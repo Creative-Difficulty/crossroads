@@ -18,7 +18,9 @@
 	let repo_url = $state(project?.repo_url ?? '');
 	let demo_url = $state(project?.demo_url ?? '');
 	let screenshot_url = $state(project?.screenshot_url ?? '');
-	let category = $state(project?.category ?? '');
+	// A software category, or 'hardware': hardware has a review queue of its
+	// own and no category.
+	let category = $state(project?.hardware ? 'hardware' : (project?.category ?? ''));
 	let linked = $state([...(project?.hackatime_projects ?? [])]);
 	// Starts from the list Home last loaded, so the form opens at its full
 	// height instead of growing when the list arrives.
@@ -42,7 +44,10 @@
 		e.preventDefault();
 		error = '';
 		saving = true;
-		const body = { name, description, repo_url, demo_url, screenshot_url, category, hackatime_projects: linked };
+		const hardware = category === 'hardware';
+		const body = { name, description, repo_url, demo_url, screenshot_url, hardware, hackatime_projects: linked };
+		// A hardware project's category is worked out when it ships.
+		if (!hardware) body.category = category;
 		// PATCH treats "" as "clear it"; on create, just leave empty fields out.
 		if (!editing) for (const k of ['repo_url', 'demo_url', 'screenshot_url', 'category']) if (!body[k]) delete body[k];
 		try {
@@ -89,7 +94,12 @@
 					<span>Category</span>
 					<select bind:value={category}>
 						<option value="">Pick one…</option>
-						{#each Object.entries(PROJECT_CATEGORIES) as [key, label]}<option value={key}>{label}</option>{/each}
+						<optgroup label="Software">
+							{#each Object.entries(PROJECT_CATEGORIES) as [key, label]}<option value={key}>{label}</option>{/each}
+						</optgroup>
+						<optgroup label="Hardware">
+							<option value="hardware">Hardware: PCBs, CAD, builds</option>
+						</optgroup>
 					</select>
 				</label>
 				<label class="message">

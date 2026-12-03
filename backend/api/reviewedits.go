@@ -1,8 +1,9 @@
 package api
 
-// Reviewers fixing a project's demo link, screenshot and category, so a ship
-// that only needs a better link doesn't have to be rejected and shipped
-// again, and the review queue's category filter stays right.
+// Reviewers fixing a project's demo link, screenshot and category, or moving
+// it between the software and hardware queues, so a ship that only needs a
+// better link doesn't have to be rejected and shipped again, and the review
+// queues and their filters stay right.
 
 import (
 	"errors"
@@ -17,10 +18,11 @@ import (
 )
 
 // reviewerEditProject is PATCH /review/projects/{id}
-// {"demo_url": "https://...", "screenshot_url": "https://...", "category": "game"}:
+// {"demo_url": "https://...", "screenshot_url": "https://...", "category": "game", "hardware": false}:
 // anyone who can review changes a shipped project's demo link, screenshot
-// or category, even while it's in review. Fields left out aren't changed;
-// none can be emptied.
+// or category, or moves it to the other queue, even while it's in review.
+// Fields left out aren't changed; none can be emptied. Moving it clears the
+// category; one moved to hardware gets "cad" if its repo is only CAD.
 // Each change goes on the timeline of the project's latest ship as a comment
 // the maker sees, saying what it was before. Not a review: it isn't paid.
 func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +39,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		DemoURL       *string `json:"demo_url"`
 		ScreenshotURL *string `json:"screenshot_url"`
 		Category      *string `json:"category"`
+		Hardware      *bool   `json:"hardware"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -65,6 +68,12 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "You can't change your own project from here. Edit it on its page.")
 		return
 	}
+	// Moving it to hardware: whether it's only CAD, asked before anything's
+	// locked.
+	var cad *bool
+	if body.Hardware != nil && *body.Hardware && !found.Hardware {
+		cad = a.cadOnly(r.Context(), deref(found.RepoUrl), deref(cmpOr(body.DemoURL, found.DemoUrl)))
+	}
 
 	tx, err := a.Pool.Begin(r.Context())
 	if err != nil {
@@ -92,9 +101,12 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before := project
-	if problem := (projectFields{DemoURL: body.DemoURL, ScreenshotURL: body.ScreenshotURL, Category: body.Category}).apply(&project); problem != "" {
+	if problem := (projectFields{DemoURL: body.DemoURL, ScreenshotURL: body.ScreenshotURL, Category: body.Category, Hardware: body.Hardware}).apply(&project); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
+	}
+	if project.Hardware && !before.Hardware && cad != nil {
+		project.Category = hardwareCategory(*cad)
 	}
 
 	// What changed, in words the maker sees on their project.
@@ -105,7 +117,14 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	if deref(before.ScreenshotUrl) != deref(project.ScreenshotUrl) {
 		changes = append(changes, "the screenshot")
 	}
-	if deref(before.Category) != deref(project.Category) {
+	switch {
+	case before.Hardware != project.Hardware:
+		// Its category went with the move, so only one given with it is news.
+		changes = append(changes, "the project to "+kindLabel(project.Hardware)+" (it was "+kindLabel(before.Hardware)+")")
+		if project.Category != nil && !project.Hardware {
+			changes = append(changes, "the category to "+categoryLabels[*project.Category])
+		}
+	case deref(before.Category) != deref(project.Category):
 		change := "the category to " + categoryLabels[*project.Category]
 		if before.Category != nil {
 			change += " (it was " + categoryLabels[*before.Category] + ")"
@@ -116,6 +135,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		project, err = q.UpdateProject(r.Context(), db.UpdateProjectParams{
 			ID: project.ID, UserID: project.UserID, Name: project.Name, Description: project.Description,
 			RepoUrl: project.RepoUrl, DemoUrl: project.DemoUrl, ScreenshotUrl: project.ScreenshotUrl, Category: project.Category,
+			Hardware: project.Hardware,
 		})
 		if err != nil {
 			respond.ServerError(w, r, err)
@@ -141,7 +161,15 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // categoryLabels are the categories as makers see them.
-var categoryLabels = map[string]string{"website": "Website", "webapp": "Webapp", "game": "Game", "cli": "CLI", "api": "API", "other": "Other"}
+var categoryLabels = map[string]string{"website": "Website", "webapp": "Webapp", "game": "Game", "cli": "CLI", "api": "API", "other": "Other", cadCategory: "CAD"}
+
+// kindLabel is software or hardware, as makers see it.
+func kindLabel(hardware bool) string {
+	if hardware {
+		return "Hardware"
+	}
+	return "Software"
+}
 
 func orNone(s *string) string {
 	if s == nil || *s == "" {

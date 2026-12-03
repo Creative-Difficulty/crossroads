@@ -104,8 +104,9 @@ where submissions.id = (
             (s.claimed_by = $1 and s.claim_expires_at > now())
             or s.returned_to = $1
             or (
-                (coalesce(cardinality($3::text[]), 0) = 0 or coalesce(p.category, '') = any($3::text[]))
-                and (coalesce(cardinality($4::text[]), 0) = 0 or coalesce(p.repo_language, '') = any($4::text[]))
+                ($3::boolean is null or p.hardware = $3)
+                and (coalesce(cardinality($4::text[]), 0) = 0 or coalesce(p.category, '') = any($4::text[]))
+                and (coalesce(cardinality($5::text[]), 0) = 0 or coalesce(p.repo_language, '') = any($5::text[]))
             )
         )
         and not exists (
@@ -131,6 +132,7 @@ returning id, project_id, status, hackatime_projects, hackatime_seconds, new_sec
 type ClaimNextSubmissionParams struct {
 	UserID     *int64
 	Status     SubmissionStatus
+	Hardware   *bool
 	Categories []string
 	Languages  []string
 }
@@ -139,15 +141,17 @@ type ClaimNextSubmissionParams struct {
 // have one, then ships sent back to them to change their review, otherwise
 // the first one nobody's holding that isn't theirs, wasn't sent back to
 // someone else, and that they haven't skipped lately, priority review
-// first, then oldest first. If categories or languages are given, only
-// ships in one of them (” is none: uncategorized, or no language known),
-// except their own claim and ships sent back to them, which are theirs to
-// finish whatever they are.
+// first, then oldest first. If hardware is given, only hardware ships or
+// only software ones; if categories or languages are, only ships in one of
+// them (” is none: uncategorized, or no language known). Either way except
+// their own claim and ships sent back to them, which are theirs to finish
+// whatever they are.
 // SKIP LOCKED keeps two reviewers asking at once from getting the same ship.
 func (q *Queries) ClaimNextSubmission(ctx context.Context, arg ClaimNextSubmissionParams) (Submission, error) {
 	row := q.db.QueryRow(ctx, claimNextSubmission,
 		arg.UserID,
 		arg.Status,
+		arg.Hardware,
 		arg.Categories,
 		arg.Languages,
 	)
@@ -238,14 +242,16 @@ func (q *Queries) ClaimSubmission(ctx context.Context, arg ClaimSubmissionParams
 }
 
 const countOpenSubmissions = `-- name: CountOpenSubmissions :many
-select status, count(*) as count from submissions
-where status in ('pending', 'fraud_check', 'awaiting_hq')
-group by status
+select submissions.status, projects.hardware, count(*) as count from submissions
+join projects on projects.id = submissions.project_id
+where submissions.status in ('pending', 'fraud_check', 'awaiting_hq')
+group by submissions.status, projects.hardware
 `
 
 type CountOpenSubmissionsRow struct {
-	Status SubmissionStatus
-	Count  int64
+	Status   SubmissionStatus
+	Hardware bool
+	Count    int64
 }
 
 func (q *Queries) CountOpenSubmissions(ctx context.Context) ([]CountOpenSubmissionsRow, error) {
@@ -257,7 +263,7 @@ func (q *Queries) CountOpenSubmissions(ctx context.Context) ([]CountOpenSubmissi
 	var items []CountOpenSubmissionsRow
 	for rows.Next() {
 		var i CountOpenSubmissionsRow
-		if err := rows.Scan(&i.Status, &i.Count); err != nil {
+		if err := rows.Scan(&i.Status, &i.Hardware, &i.Count); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -366,7 +372,7 @@ func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) 
 }
 
 const getSubmissionForReview = `-- name: GetSubmissionForReview :one
-select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page
+select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page
 from submissions
 join projects on projects.id = submissions.project_id
 join users on users.id = projects.user_id
@@ -427,6 +433,7 @@ func (q *Queries) GetSubmissionForReview(ctx context.Context, id int64) (GetSubm
 		&i.Project.HoursStart,
 		&i.Project.Category,
 		&i.Project.RepoLanguage,
+		&i.Project.Hardware,
 		&i.User.ID,
 		&i.User.HcaID,
 		&i.User.SlackID,
@@ -904,6 +911,7 @@ select
     projects.name as project_name,
     projects.category,
     projects.repo_language,
+    projects.hardware,
     users.id as user_id,
     users.name as user_name,
     users.slack_id,
@@ -946,12 +954,14 @@ left join lateral (
     order by ship_events.id desc limit 1
 ) back on true
 where submissions.status = $2
+    and ($3::boolean is null or projects.hardware = $3)
 order by priority desc, submissions.submitted_at, submissions.id
 `
 
 type ListReviewQueueParams struct {
 	ViewerID int64
 	Status   SubmissionStatus
+	Hardware *bool
 }
 
 type ListReviewQueueRow struct {
@@ -971,6 +981,7 @@ type ListReviewQueueRow struct {
 	ProjectName       string
 	Category          *string
 	RepoLanguage      *string
+	Hardware          bool
 	UserID            int64
 	UserName          string
 	SlackID           *string
@@ -989,7 +1000,7 @@ type ListReviewQueueRow struct {
 // Ships at one stage, priority review first, then oldest first. Claims are
 // returned as they are; expired ones are ignored in Go.
 func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams) ([]ListReviewQueueRow, error) {
-	rows, err := q.db.Query(ctx, listReviewQueue, arg.ViewerID, arg.Status)
+	rows, err := q.db.Query(ctx, listReviewQueue, arg.ViewerID, arg.Status, arg.Hardware)
 	if err != nil {
 		return nil, err
 	}
@@ -1014,6 +1025,7 @@ func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams
 			&i.ProjectName,
 			&i.Category,
 			&i.RepoLanguage,
+			&i.Hardware,
 			&i.UserID,
 			&i.UserName,
 			&i.SlackID,

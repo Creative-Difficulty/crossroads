@@ -752,6 +752,7 @@ type Project struct {
 	HoursStart          *time.Time
 	Category            *string
 	RepoLanguage        *string
+	Hardware            bool
 }
 
 type ProjectActivity struct {
