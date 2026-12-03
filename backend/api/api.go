@@ -56,6 +56,9 @@ type API struct {
 	// (dms.go). A channel here gets every DM instead, so a dev build never
 	// DMs anyone; empty sends them to the people they're for.
 	DMRedirect string
+	// Where Tickets, Please posts the top reviewers on Sundays and Wednesdays
+	// (reviewleaders.go). Empty turns the post off.
+	ReviewChannel string
 	// The landing page's riders (riders.go). Nil Cachet leaves the trains to
 	// the team.
 	Cachet *cachet.Client

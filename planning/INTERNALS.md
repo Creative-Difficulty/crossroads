@@ -29,6 +29,7 @@ backend/
     audit.go          GET /api/superadmin/audit-log
     announcements.go  Slack announcements: drafts, posting, engagement
     dms.go            Tickets, Please: Slack DMs about people's projects, and sending them
+    reviewleaders.go  Tickets, Please's Sunday and Wednesday posts of the top three reviewers
     riders.go         GET /api/riders: participants who said yes, with Slack pictures, for the landing page's trains
     me.go             PATCH /api/me: their name and settings
   hca/              Hack Club Auth client: OAuth, GET /api/v1/me, the public verification check
@@ -264,6 +265,15 @@ The same bot DMs people when something happens to one of their projects, under t
 - Text from people (project names, feedback) is escaped, so it can't make links or `@channel`s.
 - People can turn them off on the platform's Settings page (`users.dms_enabled`). Ones waiting to go out then are given up on too.
 - Only one server instance should send them, like the Airtable sync.
+
+### The top reviewers
+
+Every Sunday and Wednesday at noon Eastern, Tickets, Please also posts the three people who reviewed the most in the 7 days before to the reviewers' channel, @ing them (`api/reviewleaders.go`). It counts and ranks reviews the way the dashboard does (`ReviewerStats`, points first: a soft reject is a quarter of a review, and redos don't count), but over the last 7 days and not the dashboard's Monday-to-Sunday week, so the two can differ. The post thanks everyone with the number of reviewers and their total. Anyone without a Slack ID is named, since they can't be @ed.
+
+- **Where:** the real site posts to `reviewChannel` in `main.go`. Every other build posts to #xr-station-test, still @ing people. It's private, so people who aren't in it aren't notified.
+- **Once each:** `review_leader_posts` has a row per time a post was due (`due_at`), which a backend claims before posting. A claim that never got a `message_ts`, because Slack turned the post down or the backend stopped, can be claimed again after five minutes. `RunReviewLeaders` checks every 10 minutes.
+- **Skipped:** a post when nobody reviewed, and one more than a day late, so a backend that was down doesn't post stale news.
+- The bot has to be in the channel. Until it is, Slack answers `not_in_channel`, and the backend logs it and tries again on later checks.
 
 ## Airtable sync
 

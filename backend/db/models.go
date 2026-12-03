@@ -823,6 +823,14 @@ type ReviewInvoiceEvent struct {
 	SoftReject  bool
 }
 
+type ReviewLeaderPost struct {
+	DueAt     time.Time
+	ClaimedAt time.Time
+	ChannelID *string
+	MessageTs *string
+	PostedAt  *time.Time
+}
+
 type ReviewPay struct {
 	ShipEventID   int64
 	ReviewerID    int64
