@@ -128,7 +128,13 @@ select days.day::date as day,
     (select coalesce(sum(submissions.new_seconds), 0) from submissions
         join projects on projects.id = submissions.project_id
         join users on users.id = projects.user_id
-        where (submissions.submitted_at at time zone 'UTC')::date = days.day::date and users.role = 'participant')::bigint as shipped_seconds
+        where (submissions.submitted_at at time zone 'UTC')::date = days.day::date and users.role = 'participant')::bigint as shipped_seconds,
+    -- Projects shipped that day, whatever became of them. A project shipped
+    -- twice in a day (rejected and shipped again) counts once.
+    (select count(distinct submissions.project_id) from submissions
+        join projects on projects.id = submissions.project_id
+        join users on users.id = projects.user_id
+        where (submissions.submitted_at at time zone 'UTC')::date = days.day::date and users.role = 'participant')::integer as projects_shipped
 from generate_series($2::date, $3::date, interval '1 day') as days (day)
 left join per_user on per_user.day = days.day::date
 group by days.day
@@ -150,13 +156,14 @@ type DailyActivityRow struct {
 	SignUps            int32
 	Participants       int32
 	ShippedSeconds     int64
+	ProjectsShipped    int32
 }
 
 // Each day from start_day to end_day, including empty ones: how many
 // participants spent at least min_seconds on their projects, how many of
 // their projects got any time, and the total; and how many participants
 // used the platform, how many signed up, how many there were by the end
-// of the day, and the hours they shipped.
+// of the day, the hours they shipped, and how many projects they shipped.
 func (q *Queries) DailyActivity(ctx context.Context, arg DailyActivityParams) ([]DailyActivityRow, error) {
 	rows, err := q.db.Query(ctx, dailyActivity, arg.MinSeconds, arg.StartDay, arg.EndDay)
 	if err != nil {
@@ -175,6 +182,7 @@ func (q *Queries) DailyActivity(ctx context.Context, arg DailyActivityParams) ([
 			&i.SignUps,
 			&i.Participants,
 			&i.ShippedSeconds,
+			&i.ProjectsShipped,
 		); err != nil {
 			return nil, err
 		}

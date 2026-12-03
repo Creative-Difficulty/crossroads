@@ -178,6 +178,10 @@
 					<div><h3>Hours shipped</h3><p class="small muted">Hours claimed by the ships each day, whatever became of them</p></div>
 					<DailyChart days={data.days} value={shippedOf} format={formatHours} integer={false} label="shipped" />
 				</section>
+				<section class="card">
+					<div><h3>Projects shipped</h3><p class="small muted">Projects shipped each day, whatever became of them</p></div>
+					<DailyChart days={data.days} value={(d) => d.projects_shipped} label="projects shipped" />
+				</section>
 			</div>
 
 			<section class="card people">
@@ -217,7 +221,7 @@
 				<table>
 					<thead>
 						<tr>
-							<th>Day (UTC)</th><th>On the platform</th><th>Signed up</th><th>Participants</th><th>Working on projects</th><th>Projects worked on</th><th>Hours</th><th>Hours shipped</th>
+							<th>Day (UTC)</th><th>On the platform</th><th>Signed up</th><th>Participants</th><th>Working on projects</th><th>Projects worked on</th><th>Hours</th><th>Hours shipped</th><th>Projects shipped</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -225,7 +229,7 @@
 							<tr>
 								<td>{utcDay(d.day)}</td><td>{d.visitors}</td><td>{d.sign_ups}</td><td>{d.participants}</td><td>{d.active_participants}</td><td
 									>{d.active_projects}</td
-								><td>{hours(d.seconds)}</td><td>{hours(d.shipped_seconds)}</td>
+								><td>{hours(d.seconds)}</td><td>{hours(d.shipped_seconds)}</td><td>{d.projects_shipped}</td>
 							</tr>
 						{/each}
 					</tbody>

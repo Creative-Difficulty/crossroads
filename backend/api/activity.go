@@ -76,10 +76,11 @@ func (a *API) adminActivity(w http.ResponseWriter, r *http.Request) {
 		SignUps            int32  `json:"sign_ups"`
 		Participants       int32  `json:"participants"`
 		ShippedSeconds     int64  `json:"shipped_seconds"`
+		ProjectsShipped    int32  `json:"projects_shipped"`
 	}
 	out := make([]dayJSON, len(rows))
 	for i, row := range rows {
-		out[i] = dayJSON{row.Day.Format(time.DateOnly), row.ActiveParticipants, row.ActiveProjects, row.Seconds, row.Visitors, row.SignUps, row.Participants, row.ShippedSeconds}
+		out[i] = dayJSON{row.Day.Format(time.DateOnly), row.ActiveParticipants, row.ActiveProjects, row.Seconds, row.Visitors, row.SignUps, row.Participants, row.ShippedSeconds, row.ProjectsShipped}
 	}
 	flow, err := a.Queries.HoursFlow(r.Context())
 	if err != nil {
