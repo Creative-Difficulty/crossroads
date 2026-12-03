@@ -83,6 +83,8 @@ type queueItemJSON struct {
 	ID                int64      `json:"id"` // submission ID
 	ProjectID         int64      `json:"project_id"`
 	ProjectName       string     `json:"project_name"`
+	Category          *string    `json:"category"`      // null if its maker hasn't picked one
+	RepoLanguage      *string    `json:"repo_language"` // null if GitHub hasn't said
 	UserID            int64      `json:"user_id"`
 	UserName          string     `json:"user_name"`
 	SlackID           *string    `json:"slack_id"`
@@ -174,6 +176,8 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 			ID:                row.ID,
 			ProjectID:         row.ProjectID,
 			ProjectName:       row.ProjectName,
+			Category:          row.Category,
+			RepoLanguage:      nonEmpty(deref(row.RepoLanguage)),
 			UserID:            row.UserID,
 			UserName:          row.UserName,
 			SlackID:           row.SlackID,
@@ -213,12 +217,17 @@ func returned(row db.ListReviewQueueRow, viewerID int64) *returnedJSON {
 	return out
 }
 
-// claimNext is POST /review/next {"stage": "review"}: claims the next ship at
-// a stage and says which, or 204 if there's nothing left.
+// claimNext is POST /review/next {"stage": "review", "categories": ["game"],
+// "languages": ["Rust"]}: claims the next ship at a stage and says which, or
+// 204 if there's nothing left. With categories or languages, only a ship in
+// one of them ("" for none), unless it's already theirs (see
+// ClaimNextSubmission).
 func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
 	var body struct {
-		Stage string `json:"stage"`
+		Stage      string   `json:"stage"`
+		Categories []string `json:"categories"`
+		Languages  []string `json:"languages"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -227,11 +236,19 @@ func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	for _, c := range body.Categories {
+		if c != "" && !slices.Contains(projectCategories, c) {
+			respond.Error(w, http.StatusUnprocessableEntity, "Pick categories from: "+strings.Join(projectCategories, ", ")+".")
+			return
+		}
+	}
 	if !permissionsOf(reviewer).canDecide(status) {
 		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabels[status]+".")
 		return
 	}
-	s, err := a.Queries.ClaimNextSubmission(r.Context(), db.ClaimNextSubmissionParams{UserID: &reviewer.ID, Status: status})
+	s, err := a.Queries.ClaimNextSubmission(r.Context(), db.ClaimNextSubmissionParams{
+		UserID: &reviewer.ID, Status: status, Categories: body.Categories, Languages: body.Languages,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		w.WriteHeader(http.StatusNoContent)
 		return

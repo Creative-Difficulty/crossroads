@@ -27,6 +27,8 @@ type projectJSON struct {
 	RepoURL           *string  `json:"repo_url"`
 	DemoURL           *string  `json:"demo_url"`
 	ScreenshotURL     *string  `json:"screenshot_url"`
+	Category          *string  `json:"category"`      // see projectCategories; null until its maker picks one
+	RepoLanguage      *string  `json:"repo_language"` // what GitHub said when it last shipped, or null
 	HackatimeProjects []string `json:"hackatime_projects"`
 	ApprovedSeconds   int      `json:"approved_seconds"`
 	// A hard reject stopped it being shipped again, until HQ or an admin
@@ -131,6 +133,8 @@ func toProjectJSON(project db.Project, links []string, submissions []db.Submissi
 		RepoURL:           project.RepoUrl,
 		DemoURL:           project.DemoUrl,
 		ScreenshotURL:     project.ScreenshotUrl,
+		Category:          project.Category,
+		RepoLanguage:      nonEmpty(deref(project.RepoLanguage)),
 		HackatimeProjects: links,
 		CreatedAt:         project.CreatedAt,
 		UpdatedAt:         project.UpdatedAt,
@@ -226,15 +230,20 @@ func hasPending(submissions []db.Submission) bool {
 	})
 }
 
+// projectCategories are what sort of project it can be, as the API names
+// them, in the order they're shown.
+var projectCategories = []string{"website", "webapp", "game", "cli", "api", "other"}
+
 // projectFields is the body of POST and PATCH /projects. Fields left out
-// aren't changed. A URL set to "" is cleared. hackatime_projects replaces the
-// whole list.
+// aren't changed. A URL or the category set to "" is cleared.
+// hackatime_projects replaces the whole list.
 type projectFields struct {
 	Name              *string  `json:"name"`
 	Description       *string  `json:"description"`
 	RepoURL           *string  `json:"repo_url"`
 	DemoURL           *string  `json:"demo_url"`
 	ScreenshotURL     *string  `json:"screenshot_url"`
+	Category          *string  `json:"category"`
 	HackatimeProjects []string `json:"hackatime_projects"`
 }
 
@@ -268,6 +277,16 @@ func (f projectFields) apply(project *db.Project) string {
 			return link.label + " has to start with http:// or https://."
 		}
 		*link.field = &value
+	}
+	if f.Category != nil {
+		switch category := strings.TrimSpace(*f.Category); {
+		case category == "":
+			project.Category = nil
+		case !slices.Contains(projectCategories, category):
+			return "Pick one of the categories: " + strings.Join(projectCategories, ", ") + "."
+		default:
+			project.Category = &category
+		}
 	}
 	switch {
 	case project.Name == "":
@@ -490,6 +509,7 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		RepoUrl:       project.RepoUrl,
 		DemoUrl:       project.DemoUrl,
 		ScreenshotUrl: project.ScreenshotUrl,
+		Category:      project.Category,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -564,6 +584,7 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 		RepoUrl:       project.RepoUrl,
 		DemoUrl:       project.DemoUrl,
 		ScreenshotUrl: project.ScreenshotUrl,
+		Category:      project.Category,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -807,6 +828,9 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	if project.ScreenshotUrl == nil {
 		missing = append(missing, "a screenshot")
 	}
+	if project.Category == nil {
+		missing = append(missing, "a category")
+	}
 	if len(links) == 0 {
 		missing = append(missing, "at least one Hackatime project")
 	}
@@ -815,12 +839,23 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The repo's main language, for the review queue, asked for while
+	// Hackatime is. If GitHub can't say, the ship goes ahead without it.
+	language := make(chan *string, 1)
+	go func() { language <- a.repoLanguage(r.Context(), deref(project.RepoUrl)) }()
+
 	sh, ok := a.lockForShipping(w, r, user, project, links)
 	if !ok {
 		return
 	}
 	defer sh.tx.Rollback(r.Context())
 	q, project, submissions := sh.q, sh.project, sh.submissions
+	if l := <-language; l != nil {
+		if err := q.SetProjectRepoLanguage(r.Context(), db.SetProjectRepoLanguageParams{ID: project.ID, RepoLanguage: l}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+	}
 	if hasPending(submissions) {
 		respond.Error(w, http.StatusConflict, "This project is already waiting for review.")
 		return

@@ -750,6 +750,8 @@ type Project struct {
 	ResubmitBlockedBy   *int64
 	ResubmitBlockReason *string
 	HoursStart          *time.Time
+	Category            *string
+	RepoLanguage        *string
 }
 
 type ProjectActivity struct {

@@ -13,6 +13,8 @@
 	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
 	import RejectionControls from '#lib/review/RejectionControls.svelte';
 	import FixLinks from '#lib/review/FixLinks.svelte';
+	import CategoryPicker from '#lib/review/CategoryPicker.svelte';
+	import { nextFilters, filtering } from '#lib/review/filters.svelte.js';
 	import UnifiedHistory from '#lib/review/UnifiedHistory.svelte';
 	import PrereviewPanel from '#lib/review/PrereviewPanel.svelte';
 	import GitHubPanel from '#lib/review/GitHubPanel.svelte';
@@ -255,9 +257,9 @@
 		const s = queueStage;
 		try {
 			if (stage && d.can_decide && !result) await api('POST', `/review/submissions/${id}/skip`);
-			const res = await api('POST', '/review/next', { stage: s });
+			const res = await api('POST', '/review/next', { stage: s, ...nextFilters() });
 			if (res) goto(`/review/${res.submission_id}`);
-			else nextMsg = `Nothing left in the ${STAGES[s].label.toLowerCase()} queue for you.`;
+			else nextMsg = `Nothing left in the ${STAGES[s].label.toLowerCase()} queue for you${filtering() ? " in the categories and languages you've picked" : ''}.`;
 		} catch (e) {
 			nextMsg = e.message;
 		} finally {
@@ -497,6 +499,7 @@
 						<span class="badge {statusTone(sub.status)}">{STATUS_LABELS[sub.status] ?? sub.status}</span>
 						{#if reship}<span class="badge">Re-ship</span>{/if}
 					</div>
+					<CategoryPicker project={p} editable={d.user.id !== session.me.id} onsaved={reloadAll} />
 					<button class="description" class:clipped={descClipped} bind:this={descEl} data-track="read-description" onclick={() => descClipped && descDialog.showModal()} tabindex={descClipped ? 0 : -1} aria-label={descClipped ? 'Read the whole description' : undefined}>{p.description}</button>
 					{#if descClipped}<button class="link-btn small read-all" data-track="read-description" onclick={() => descDialog.showModal()}>Read it all</button>{/if}
 					<dialog class="desc-dialog" bind:this={descDialog} aria-labelledby="desc-title">

@@ -116,6 +116,7 @@ Existing reviewers were given **Review** by the migration, and nothing else. An 
 ## Working through a queue
 
 - **Next** claims the next ship in a queue for 30 minutes: your own claim first, then priority review (Express stamps), then oldest first, skipping ships someone else holds and ones you've skipped in the last 3 hours. Two reviewers pressing Next at once never get the same ship.
+- **Filters.** Every project has a category its maker picks (Website, Webapp, Game, CLI, API or Other), and the language GitHub says its repo is mostly in. Above each queue, pick categories and languages to see only those ships; **Next keeps to them too**, from the queue and from a ship's page, except for your own claim and ships sent back to you. A search box narrows the list by project name, and clicking a column's head sorts by it (a third click goes back to the queue's order); neither changes what Next gives you. Your picks stay in your browser. A wrong category can be fixed from the ship's page, and the maker sees a note saying so.
 - **Claims** can be renewed, released, or skipped. Nobody can decide a ship someone else holds; claims run out on their own.
 - **Comments** go on a ship's timeline, either for the participant or for reviewers only. There's also a reviewers-only **note on the person**, shown on all their ships (Sidekick shows and edits the same note).
 - **Feedback templates** (`/review/templates`) are snippets anyone who reviews can drop into feedback. They're shared and anyone can edit them.
