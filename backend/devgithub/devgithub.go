@@ -12,6 +12,8 @@
 //	template                   the README is a framework's template
 //	no-readme                  there's no README
 //	team                       someone else made a third of the commits
+//	cad                        only CAD models (a word of its own: not "arcade")
+//	pcb                        a KiCad board and its firmware
 package devgithub
 
 import (
@@ -20,6 +22,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +44,7 @@ func (f *Fake) Routes() chi.Router {
 		r.Get("/commits", f.commits)
 		r.Get("/commits/{sha}", f.commit)
 		r.Get("/readme", f.readme)
+		r.Get("/git/trees/{sha}", f.tree)
 	})
 	return r
 }
@@ -195,6 +199,27 @@ func (f *Fake) readme(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, map[string]string{
 		"content": base64.StdEncoding.EncodeToString([]byte(text)), "encoding": "base64",
 	})
+}
+
+// tree lists the repo's files: a README, plus CAD models, a board and its
+// firmware, or code, by the words in its name.
+func (f *Fake) tree(w http.ResponseWriter, r *http.Request) {
+	if !exists(r) {
+		notFound(w)
+		return
+	}
+	files := []string{"README.md", "src/main.ts", "src/app.ts", "package.json"}
+	switch words := strings.Split(strings.ToLower(chi.URLParam(r, "repo")), "-"); {
+	case slices.Contains(words, "cad"):
+		files = []string{"README.md", "LICENSE", "models/body.step", "models/body.stl", "renders/front.png"}
+	case slices.Contains(words, "pcb"):
+		files = []string{"README.md", "pcb/board.kicad_pcb", "pcb/board.kicad_sch", "firmware/main.c", "case/case.stl"}
+	}
+	tree := []map[string]string{}
+	for _, file := range files {
+		tree = append(tree, map[string]string{"path": file, "type": "blob"})
+	}
+	respond.JSON(w, http.StatusOK, map[string]any{"tree": tree, "truncated": false})
 }
 
 func hash(s string) uint32 {

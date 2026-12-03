@@ -1,11 +1,12 @@
 <script>
-	// The three review queues: ships waiting for a reviewer, for the fraud
-	// check, and for HQ sign-off. See backend/api/stages.go for the rules.
+	// The review queues: software and hardware ships waiting for a reviewer,
+	// and ships waiting for the fraud check and for HQ sign-off. See
+	// backend/api/stages.go for the rules.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
 	import { session } from '#lib/session.svelte.js';
-	import { hours, date, PROJECT_CATEGORIES } from '#lib/format.js';
+	import { hours, date, CATEGORY_LABELS } from '#lib/format.js';
 	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time } from '#lib/review.js';
 	import ReviewDashboard from '#lib/review/ReviewDashboard.svelte';
 	import ReviewBonuses from '#lib/review/ReviewBonuses.svelte';
@@ -15,7 +16,7 @@
 	import HardRejectChecks from '#lib/review/HardRejectChecks.svelte';
 	import Compensation from '#lib/review/Compensation.svelte';
 	import { track } from '#lib/usage.js';
-	import { queueFilters, saveQueueFilters, nextFilters, filtering } from '#lib/review/filters.svelte.js';
+	import { queueFilters, saveQueueFilters, filtersFor, nextFilters, filtering } from '#lib/review/filters.svelte.js';
 
 	// Besides the three queues: decided ships, (HQ and admins) every
 	// rejection, pre-reviews, and the review stats.
@@ -63,26 +64,29 @@
 	const waiting = $derived((data?.items ?? []).filter((q) => !q.returned));
 
 	// Narrowing the list down: by category and language (which Next keeps to
-	// as well), and by searching project names (which it doesn't).
-	const CATEGORY_CHOICES = [...Object.entries(PROJECT_CATEGORIES), ['', 'Uncategorized']];
-	const categoryLabel = (c) => (c ? (PROJECT_CATEGORIES[c] ?? c) : 'Uncategorized');
+	// as well), and by searching project names (which it doesn't). The
+	// hardware queue's only category is CAD, and its filters are its own.
+	const hardware = $derived(stage === 'hardware');
+	const f = $derived(filtersFor(stage));
+	const categoryChoices = $derived(hardware ? [['cad', 'CAD'], ['', 'Not CAD']] : [...Object.entries(CATEGORY_LABELS), ['', 'Uncategorized']]);
+	const categoryLabel = (c) => (c ? (CATEGORY_LABELS[c] ?? c) : 'Uncategorized');
 	const languageLabel = (l) => l || 'Unknown';
 	// The languages in this queue, most ships first, plus any picked that
 	// aren't in it right now, so they can still be unpicked.
 	const languageChoices = $derived.by(() => {
 		const counts = new Map();
 		for (const q of waiting) counts.set(q.repo_language ?? '', (counts.get(q.repo_language ?? '') ?? 0) + 1);
-		for (const l of queueFilters.languages) if (!counts.has(l)) counts.set(l, 0);
+		for (const l of f.languages) if (!counts.has(l)) counts.set(l, 0);
 		return [...counts].toSorted(([a, x], [b, y]) => y - x || (a === '') - (b === '') || a.localeCompare(b));
 	});
 	const inCategory = (c) => waiting.filter((q) => (q.category ?? '') === c).length;
 	function toggle(list, value) {
-		queueFilters[list] = queueFilters[list].includes(value) ? queueFilters[list].filter((v) => v !== value) : [...queueFilters[list], value];
+		f[list] = f[list].includes(value) ? f[list].filter((v) => v !== value) : [...f[list], value];
 		saveQueueFilters();
 	}
 	function clearFilters() {
-		queueFilters.categories = [];
-		queueFilters.languages = [];
+		f.categories = [];
+		f.languages = [];
 		queueFilters.search = '';
 		saveQueueFilters();
 	}
@@ -90,8 +94,8 @@
 	const matching = $derived(
 		waiting.filter(
 			(q) =>
-				(!queueFilters.categories.length || queueFilters.categories.includes(q.category ?? '')) &&
-				(!queueFilters.languages.length || queueFilters.languages.includes(q.repo_language ?? '')) &&
+				(!f.categories.length || f.categories.includes(q.category ?? '')) &&
+				(!f.languages.length || f.languages.includes(q.repo_language ?? '')) &&
 				(!searchFor || q.project_name.toLowerCase().includes(searchFor))
 		)
 	);
@@ -144,9 +148,9 @@
 		busy = true;
 		nextMsg = '';
 		try {
-			const res = await api('POST', '/review/next', { stage, ...nextFilters() });
+			const res = await api('POST', '/review/next', { stage, ...nextFilters(stage) });
 			if (res) goto(`/review/${res.submission_id}`);
-			else if (filtering()) nextMsg = "Nothing left for you in the categories and languages you've picked. Clear them to get anything.";
+			else if (filtering(stage)) nextMsg = "Nothing left for you in the categories and languages you've picked. Clear them to get anything.";
 			else nextMsg = "Nothing left for you here: everything's taken, skipped, or yours.";
 		} catch (e) {
 			nextMsg = e.message;
@@ -199,7 +203,7 @@
 {:else}
 <div class="stack">
 	{#if !canDecide}
-		<p class="callout info small">You can look, but you can't decide ships at {STAGES[stage].label.toLowerCase()}. An admin can give you that on the Admin page.</p>
+		<p class="callout info small">You can look, but you can't decide ships in the {STAGES[stage].label.toLowerCase()} queue. An admin can give you that on the Admin page.</p>
 	{/if}
 	{#if nextMsg}<p class="callout info small" role="status">{nextMsg}</p>{/if}
 	{#if error}<p class="callout warn">{error}</p>{/if}
@@ -237,22 +241,22 @@
 			<input class="search" type="search" placeholder="Search projects by name" aria-label="Search projects by name" bind:value={queueFilters.search} />
 			<div class="filter-row" role="group" aria-label="Categories">
 				<span class="small muted">Category</span>
-				{#each CATEGORY_CHOICES as [key, label]}
+				{#each categoryChoices as [key, label]}
 					{@const n = inCategory(key)}
-					{#if n || queueFilters.categories.includes(key)}
-						<button class="chip" aria-pressed={queueFilters.categories.includes(key)} onclick={() => toggle('categories', key)}>{label} <span class="chip-count">{n}</span></button>
+					{#if n || f.categories.includes(key)}
+						<button class="chip" aria-pressed={f.categories.includes(key)} onclick={() => toggle('categories', key)}>{label} <span class="chip-count">{n}</span></button>
 					{/if}
 				{/each}
 			</div>
 			<div class="filter-row" role="group" aria-label="Languages">
 				<span class="small muted">Language</span>
 				{#each languageChoices as [language, n] (language)}
-					<button class="chip" aria-pressed={queueFilters.languages.includes(language)} onclick={() => toggle('languages', language)}>{languageLabel(language)} <span class="chip-count">{n}</span></button>
+					<button class="chip" aria-pressed={f.languages.includes(language)} onclick={() => toggle('languages', language)}>{languageLabel(language)} <span class="chip-count">{n}</span></button>
 				{/each}
 			</div>
-			{#if filtering() || searchFor}
+			{#if filtering(stage) || searchFor}
 				<p class="small muted">
-					Showing {shown.length} of {waiting.length}.{#if filtering()}{' '}Next only gives you ships in the categories and languages picked, besides your own claim and ships sent back to you.{/if}
+					Showing {shown.length} of {waiting.length}.{#if filtering(stage)}{' '}Next only gives you ships in the categories and languages picked, besides your own claim and ships sent back to you.{/if}
 					<button class="link-btn" onclick={clearFilters}>Clear</button>
 				</p>
 			{/if}
@@ -279,7 +283,7 @@
 						<tr>
 							<td>
 								<div class="stack-sm">
-									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{#if q.reship}<span class="badge info" title={q.changes ? `What changed: ${q.changes}` : 'Approved before: this claims only the time since'}>Re-ship</span> {/if}{q.project_name}</span>
+									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{#if q.reship}<span class="badge info" title={q.changes ? `What changed: ${q.changes}` : 'Approved before: this claims only the time since'}>Re-ship</span> {/if}{#if q.hardware && !hardware}<span class="badge">Hardware</span> {/if}{q.project_name}</span>
 									{#if q.fraud_reasons?.length || q.override_reason}
 										<span class="pill-row">
 											{#each q.fraud_reasons as r}<span class="badge warn tiny">{reasonLabel(r)}</span>{/each}

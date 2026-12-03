@@ -168,6 +168,37 @@ func (c *Client) Language(ctx context.Context, repoURL string) (string, error) {
 	return *info.Language, nil
 }
 
+// Files lists the paths of every file in the repo at repoURL, on its default
+// branch: none for a repo with no commits, and only the first many thousand
+// of a huge one. It returns ErrNotFound for a repo that doesn't exist or is
+// private.
+func (c *Client) Files(ctx context.Context, repoURL string) ([]string, error) {
+	owner, repo, ok := ParseRepo(repoURL)
+	if !ok {
+		return nil, fmt.Errorf("%q isn't a GitHub repo link", repoURL)
+	}
+	var tree struct {
+		Tree []struct {
+			Path string `json:"path"`
+			Type string `json:"type"` // blob for a file
+		} `json:"tree"`
+	}
+	_, err := c.get(ctx, "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+"/git/trees/HEAD", url.Values{"recursive": {"1"}}, &tree)
+	if errors.Is(err, errEmptyRepo) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, entry := range tree.Tree {
+		if entry.Type == "blob" {
+			files = append(files, entry.Path)
+		}
+	}
+	return files, nil
+}
+
 const (
 	maxCommits     = 300
 	maxLineCommits = 60

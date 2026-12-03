@@ -229,7 +229,7 @@
 					!project.repo_url && 'a repo link',
 					!project.demo_url && 'a demo link',
 					!project.screenshot_url && 'a screenshot',
-					!project.category && 'a category',
+					!project.category && !project.hardware && 'a category',
 					!project.hackatime_projects.length && 'a Hackatime project'
 				].filter(Boolean)
 			: []
@@ -316,7 +316,7 @@
 					</div>
 					<div class="line">
 						<span class="label">Category</span>
-						{#if project.category}<span>{PROJECT_CATEGORIES[project.category]}</span>{:else}<span class="none">Not picked yet</span>{/if}
+						{#if project.hardware}<span>Hardware</span>{:else if project.category}<span>{PROJECT_CATEGORIES[project.category]}</span>{:else}<span class="none">Not picked yet</span>{/if}
 					</div>
 				</div>
 				<!-- Special stamps stuck on the project. -->

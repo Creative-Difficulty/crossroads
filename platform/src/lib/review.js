@@ -1,13 +1,22 @@
 // Shared by the review pages. The rules themselves live in the backend
 // (backend/api/stages.go); this only names and explains them.
 
-// The three queues, keyed by the API's stage names.
+// The queues, keyed by the API's stage names: software and hardware ships
+// waiting for a reviewer, then the fraud check and HQ sign-off, which hold
+// both.
 export const STAGES = {
 	review: {
 		label: 'Review',
 		status: 'pending',
 		perm: 'can_review',
-		blurb: 'New ships. Try the project and decide how many of its hours to approve.'
+		blurb: 'New software ships. Try the project and decide how many of its hours to approve.'
+	},
+	// The same stage as review, for hardware projects: a queue of its own.
+	hardware: {
+		label: 'Hardware',
+		status: 'pending',
+		perm: 'can_review',
+		blurb: 'New hardware ships: PCBs, CAD and builds. Look at what was made and decide how many of its hours to approve.'
 	},
 	fraud: {
 		label: 'Fraud check',

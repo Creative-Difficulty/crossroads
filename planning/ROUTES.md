@@ -75,8 +75,9 @@ interface Project {
   repo_url: string | null;
   demo_url: string | null;
   screenshot_url: string | null;
-  category: 'website' | 'webapp' | 'game' | 'cli' | 'api' | 'other' | null; // null until its maker picks one; needed to ship
+  category: 'website' | 'webapp' | 'game' | 'cli' | 'api' | 'other' | 'cad' | null; // null until its maker picks one; needed to ship software
   repo_language: string | null; // its repo's main language, as GitHub said when it last shipped ("TypeScript"); null if unknown
+  hardware: boolean;            // reviewed in the hardware queue; its category is 'cad' if its repo is only CAD, or else null
   hackatime_projects: string[]; // linked Hackatime project names, sorted
   approved_seconds: number;     // total approved across its submissions
   created_at: string;
@@ -401,7 +402,7 @@ Ends the session and clears the cookie. `204`. Safe to call when already signed 
 }
 ```
 
-Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. `category` is one of `website`, `webapp`, `game`, `cli` (a command-line tool), `api` or `other`; the review queue filters by it. `repo_language` can't be set: shipping asks GitHub for it. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
+Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. `category` is one of `website`, `webapp`, `game`, `cli` (a command-line tool), `api` or `other`; the review queue filters by it. `"hardware": true` makes it a hardware project (PCBs, CAD, builds), reviewed in a queue of its own: it ships without a category and can't be given one (`422`). Its category is set when it ships: `cad` if its repo has CAD files (or its demo is on a CAD site like Onshape or Printables) and nothing else besides docs and pictures, and otherwise none (`backend/api/cad.go`). Switching between software and hardware clears the category. `repo_language` can't be set: shipping asks GitHub for it. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
 
 `201` → `Project`.
 
@@ -451,7 +452,7 @@ The submission claims the project's Hackatime time that nobody has claimed yet. 
 
 | Status | When |
 |---|---|
-| 422 | Missing a description, repo link, demo link, screenshot, category or Hackatime project. The `error` lists them all. |
+| 422 | Missing a description, repo link, demo link, screenshot, category (software only) or Hackatime project. The `error` lists them all. |
 | 422 | Notes for reviewers over 2,000 characters |
 | 422 | A re-ship without `changes`, or `changes` over 500 characters |
 | 422 | A Hackatime problem (no Slack, no account, private stats, unreachable) |
@@ -628,18 +629,19 @@ interface Check {
 interface Claim { user_id: number; name: string; expires_at: string }
 ```
 
-### `GET /api/review/queue?stage=review|fraud|hq`
+### `GET /api/review/queue?stage=review|hardware|fraud|hq`
 
-`stage` defaults to `review`. `200` →
+`stage` defaults to `review`. `review` and `hardware` both hold ships waiting for their first review: software ones and hardware ones. The fraud check and HQ hold both. `200` →
 
 ```ts
 interface Queue {
-  counts: { review: number; fraud: number; hq: number };
+  counts: { review: number; hardware: number; fraud: number; hq: number };
   items: {
     id: number;            // submission ID
     project_id: number; project_name: string;
     category: string | null;      // the project's (see Project)
     repo_language: string | null; // the project's (see Project)
+    hardware: boolean;            // the project's (see Project)
     user_id: number; user_name: string; slack_id: string | null;
     status: ReviewStatus;
     hackatime_projects: string[];
@@ -721,7 +723,7 @@ How reviewers and admins use the platform (`backend/api/usage.go`, `platform/src
 
 `{"stage": "review"}` claims the next ship in that queue for 30 minutes and answers `200 {submission_id, claim}`: their own live claim if they have one, otherwise the first ship (priority first, then oldest) that nobody's holding, isn't theirs, and they haven't skipped in the last 3 hours. `204` when there's nothing left. `403` for a stage they can't decide. Two reviewers asking at once never get the same ship.
 
-`"categories": ["game", "website"]` and `"languages": ["Rust"]` (both optional) keep it to ships whose project is in one of those categories and one of those languages; `""` in either matches none (uncategorized, or no language known). Their own claim and ships sent back to them still come first, whatever they are. `422` for an unknown category. The queue page keeps a reviewer's picks in their browser and sends them from the ship page's Next as well.
+`"stage": "hardware"` claims from the hardware queue, and `"review"` only software ships. `"categories": ["game", "website"]` and `"languages": ["Rust"]` (both optional) keep it to ships whose project is in one of those categories (`cad` included) and one of those languages; `""` in either matches none (uncategorized, or no language known). Their own claim and ships sent back to them still come first, whatever queue or category they're in. `422` for an unknown category. The queue page keeps a reviewer's picks in their browser, the hardware queue's apart from the others', and sends them from the ship page's Next as well.
 
 ### Claims
 
@@ -827,7 +829,7 @@ interface ReviewResult {
 - **`GET /api/review/prereviews/batch`** (or `GET /api/prereviews` with `Authorization: Bearer $PREREVIEW_TOKEN`) → `200 {instructions, ships: [{id, name, repo_url, demo_url, context}]}`: the same ships, with instructions for one cloned repo, for `scripts/prereview.mjs`.
 - **`POST /api/review/prereviews`** (or `POST /api/prereviews` with the token) `{"text": "<Claude's answer as pasted>"}` or `{"prereviews": [{ship_id, summary, scale, features, ai_usage: {level, evidence}, readme, demo, contributions: [{name, commits, areas}], notes}], "model": "sonnet", "source": "script"}` → `200 {saved: [ids], failed: [{ship_id, error}]}`. Each is saved or refused on its own: no ship_id, a level that isn't none/low/medium/high, a ship that's been decided. `422` if there's no JSON or no pre-reviews in it. The review page's ship detail has it as `prereview` (null without one), with `source`, `model`, `by` and `created_at`. Never a ship event, never paid.
 - **`GET /api/review/projects/{id}`** → `200 {submission_id}`: the project's latest ship, at any stage, so a link to someone else's project (`/projects/{id}`, which only its owner can open) takes a reviewer to its review page. `404` if there's no such project, or it's never been shipped.
-- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://...", "category": "game"}` → `200 Project`: anyone who can review fixes a shipped project's demo link, screenshot or category, even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and none can be emptied (`422`, and for an unknown category). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)", "A reviewer changed the category to Game (it was Webapp)."); comments aren't reviews, so it isn't paid. `403` on their own project, `409` if it was never shipped.
+- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://...", "category": "game", "hardware": true}` → `200 Project`: anyone who can review fixes a shipped project's demo link, screenshot or category, or moves it to the other queue (`hardware`), even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and none can be emptied (`422`, and for an unknown category or a category on a hardware project). Moving it clears its category: one moved to hardware gets `cad` if its repo is only CAD, and one moved to software has none until a reviewer picks one (in the same request, or after). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)", "A reviewer changed the category to Game (it was Webapp).", "A reviewer changed the project to Hardware (it was Software)."); comments aren't reviews, so it isn't paid. `403` on their own project, `409` if it was never shipped.
 - **`PUT /api/review/projects/{id}/resubmit-block`** `{"blocked": false}` or `{"blocked": true, "reason": "..."}` → `200 {resubmit_blocked, resubmit_block}`. HQ and admins only; not on their own project. Blocking takes back the project's tickets like a hard reject, and is `409` while it has a ship in review (hard-reject that ship instead). Allowing it with `"restore_stamps": true` gives back what was taken; without it they stay taken.
 - **`GET /api/review/hard-rejects`** → hard rejects waiting for their check, the oldest first: `{submission_id, project_id, project_name, owner_name, reviewer_name, stage, feedback, reason, new_seconds, rejected_at, held, forfeited_stamps, shipped_again}`. HQ and admins only. `held: false` is one from before checks existed (migration 46), which already took effect.
 - **`POST /api/review/submissions/{id}/hard-reject-check`** `{"verdict": "uphold" | "soften" | "requeue", "note": "...", "restore_stamps": false}` → `204`. HQ and admins only; not on their own project. `uphold`: it takes effect (blocked, tickets taken back, the `rejected` DM). `soften`: it goes out as a soft reject. `requeue` (needs `note`): back to the review queue, its owner told nothing. On one that already took effect, `soften` lets the project back in and `requeue` undoes it like `reopen`; letting a project back in or undoing its rejection any other way counts as not upholding. `409` if nothing's waiting. Reviewer pay pays a hard reject in full only once upheld. The review page shows HQ and admins this as **Hard reject check**.

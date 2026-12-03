@@ -37,7 +37,7 @@ export const CATEGORIES = {
 	hardware: 'Hardware supplies'
 };
 
-// What sort of thing a project is (projectCategories in
+// What sort of thing a software project is (projectCategories in
 // backend/api/projects.go): the API's name for it, and what people see.
 export const PROJECT_CATEGORIES = {
 	website: 'Website',
@@ -47,6 +47,9 @@ export const PROJECT_CATEGORIES = {
 	api: 'API',
 	other: 'Other'
 };
+// Every category a project can have: hardware projects that are only CAD
+// get one of their own (backend/api/cad.go), which nobody picks.
+export const CATEGORY_LABELS = { ...PROJECT_CATEGORIES, cad: 'CAD' };
 
 // The ticket's first batch; later batches cost more (the ticket's price in
 // GET /shop/items says what it costs now).

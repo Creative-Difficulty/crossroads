@@ -1,6 +1,6 @@
 -- name: CreateProject :one
-insert into projects (user_id, name, description, repo_url, demo_url, screenshot_url, category)
-values ($1, $2, $3, $4, $5, $6, $7)
+insert into projects (user_id, name, description, repo_url, demo_url, screenshot_url, category, hardware)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 returning *;
 
 -- name: GetProject :one
@@ -13,12 +13,16 @@ select * from projects where id = $1 and user_id = $2 for update;
 select * from projects where user_id = $1 order by id desc;
 
 -- name: UpdateProject :one
-update projects set name = $3, description = $4, repo_url = $5, demo_url = $6, screenshot_url = $7, category = $8
+update projects set name = $3, description = $4, repo_url = $5, demo_url = $6, screenshot_url = $7, category = $8, hardware = $9
 where id = $1 and user_id = $2
 returning *;
 
 -- name: SetProjectRepoLanguage :exec
 update projects set repo_language = $2 where id = $1;
+
+-- name: SetHardwareCategory :exec
+-- A hardware project's category: 'cad' if its repo is only CAD, or null.
+update projects set category = sqlc.narg(category) where id = sqlc.arg(id) and hardware;
 
 -- name: ListProjectsWithoutRepoLanguage :many
 -- Projects with a ship in review whose repo's language hasn't been asked
