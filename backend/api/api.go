@@ -86,6 +86,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Get("/community", a.community)
 	r.Get("/event-poll", a.eventPoll)
 	r.Put("/event-poll/vote", a.voteEventDate)
+	r.Delete("/event-poll/vote", a.retractEventDateVote)
 	if a.Uploads != nil {
 		r.Post("/uploads", a.Uploads.Upload)
 	}

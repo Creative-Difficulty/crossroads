@@ -1,7 +1,8 @@
 package api
 
 // The departure-date poll on Home: which date participants would rather the
-// trip leave on. Everyone signed in gets one vote and can change it.
+// trip leave on. Everyone signed in gets one vote and can change or retract
+// it.
 
 import (
 	"errors"
@@ -61,6 +62,17 @@ func (a *API) voteEventDate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.Queries.SetEventDateVote(r.Context(), db.SetEventDateVoteParams{UserID: auth.User(r.Context()).ID, Choice: body.Choice}); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	a.writeEventPoll(w, r, http.StatusOK)
+}
+
+// retractEventDateVote is DELETE /event-poll/vote: takes back the viewer's
+// vote, if they have one, so Home asks them again, and answers with the poll
+// as GET /event-poll does.
+func (a *API) retractEventDateVote(w http.ResponseWriter, r *http.Request) {
+	if err := a.Queries.DeleteEventDateVote(r.Context(), auth.User(r.Context()).ID); err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
