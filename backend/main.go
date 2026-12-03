@@ -87,10 +87,10 @@ const (
 )
 
 // The launch sale: from launch on November 6 until 11:59 PM Eastern on
-// December 2, two weeks past the community goal's close, to celebrate the
-// community reaching it. It first ran for a week, to Nov 13, then until the
-// goal closed on Nov 18.
-var saleEnd = communityGoal.Ends.AddDate(0, 0, 14)
+// Friday, December 4, to celebrate the community reaching its goal. It first
+// ran for a week, to Nov 13, then until the goal closed on Nov 18, then two
+// weeks past that, to Dec 2.
+var saleEnd = time.Date(2026, time.December, 4, 23, 59, 0, 0, time.FixedZone("EST", -5*3600))
 
 func main() {
 	ctx := context.Background()
