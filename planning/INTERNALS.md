@@ -29,6 +29,7 @@ backend/
     audit.go          GET /api/superadmin/audit-log
     announcements.go  Slack announcements: drafts, posting, engagement
     dms.go            Tickets, Please: Slack DMs about people's projects, and sending them
+    reviewleaders.go  Tickets, Please's Sunday and Wednesday posts of the top three reviewers
     riders.go         GET /api/riders: participants who said yes, with Slack pictures, for the landing page's trains
     me.go             PATCH /api/me: their name and settings
   hca/              Hack Club Auth client: OAuth, GET /api/v1/me, the public verification check
@@ -73,7 +74,7 @@ Responses always use explicit JSON structs with `snake_case` tags. Never return 
 | `users` | Everyone. `can_review`, `can_fraud_review` and `can_hq_review` are a reviewer's stages (admins have all of them whatever these say); `reviewer_note` is the reviewers-only note on a person. `hca_id` (unique) is their Hack Club Auth identity; the profile (Slack ID, names, email, birthday, phone, address as `db.Address` JSON, verification) is refreshed at every sign-in. `role` is `participant`, `reviewer`, `admin` or `superadmin` (an admin who can read the audit log; see "Audit log"). `stamps` is their balance, kept up to date by a trigger. |
 | `sessions` | `token_hash` (SHA-256 of the cookie value) and `expires_at`. |
 | `role_invites` | A role (`reviewer` or `admin`) waiting for whoever first signs in with `email` (stored lowercase). Signing in uses it up (`auth.callback`, query `ClaimRoleInvite`). |
-| `projects` | Name, description, repo, demo and screenshot links. `category` (migration 56: `website`, `webapp`, `game`, `cli`, `api` or `other`; null until its maker picks one, and needed to ship) and `repo_language`, the repo's main language as GitHub said at shipping (null if not asked yet or GitHub couldn't be asked, `''` if GitHub had nothing to say), both for the review queue's filters. |
+| `projects` | Name, description, repo, demo and screenshot links. `category` (migration 57: `website`, `webapp`, `game`, `cli`, `api` or `other`; null until its maker picks one, and needed to ship) and `repo_language`, the repo's main language as GitHub said at shipping (null if not asked yet or GitHub couldn't be asked, `''` if GitHub had nothing to say), both for the review queue's filters. |
 | `project_hackatime_projects` | Which Hackatime projects count toward which project. The primary key is `(user_id, hackatime_project)`, so each counts toward at most one of the person's projects. |
 | `submissions` | Each time a project is sent for review: `status` (its stage, see REVIEW_FLOW.md), a snapshot of `hackatime_projects`, `hackatime_seconds` (the project's total then), `new_seconds` (what it claims), `approved_seconds` (what it pays once signed off), `feedback`, `internal_notes`, the first reviewer, `checks` and `fraud_reasons`, the fraud and HQ reviewers, the claim (`claimed_by`, `claim_expires_at`), `airtable_record_id`, `unified_submitted_at`. |
 | `ship_events` | A ship's timeline: comments (public or internal), `flagged`, and every decision (`approval`, `fraud_pass`, `sent_back`, `final_approval`, `rejection`) with its hours, `message` for the participant and `internal` notes. `submissions` is where a ship is now; this is how it got there. |
@@ -264,6 +265,15 @@ The same bot DMs people when something happens to one of their projects, under t
 - Text from people (project names, feedback) is escaped, so it can't make links or `@channel`s.
 - People can turn them off on the platform's Settings page (`users.dms_enabled`). Ones waiting to go out then are given up on too.
 - Only one server instance should send them, like the Airtable sync.
+
+### The top reviewers
+
+Every Sunday and Wednesday at noon Eastern, Tickets, Please also posts the three people who reviewed the most in the 7 days before to the reviewers' channel, @ing them (`api/reviewleaders.go`). It counts and ranks reviews the way the dashboard does (`ReviewerStats`, points first: a soft reject is a quarter of a review, and redos don't count), but over the last 7 days and not the dashboard's Monday-to-Sunday week, so the two can differ. The post thanks everyone with the number of reviewers and their total. Anyone without a Slack ID is named, since they can't be @ed.
+
+- **Where:** the real site posts to `reviewChannel` in `main.go`. Every other build posts to #xr-station-test, still @ing people. It's private, so people who aren't in it aren't notified.
+- **Once each:** `review_leader_posts` has a row per time a post was due (`due_at`), which a backend claims before posting. A claim that never got a `message_ts`, because Slack turned the post down or the backend stopped, can be claimed again after five minutes. `RunReviewLeaders` checks every 10 minutes.
+- **Skipped:** a post when nobody reviewed, and one more than a day late, so a backend that was down doesn't post stale news.
+- The bot has to be in the channel. Until it is, Slack answers `not_in_channel`, and the backend logs it and tries again on later checks.
 
 ## Airtable sync
 
