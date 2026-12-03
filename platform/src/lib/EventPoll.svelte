@@ -3,7 +3,9 @@
 	// (live site · Dec 1): a station silhouette whose two departure boards are
 	// the two dates, trees either side, grey mountains behind, and a note on
 	// the platform. Pick a board to vote; pick the other to change it
-	// (GET /api/event-poll, PUT /api/event-poll/vote).
+	// (GET /api/event-poll, PUT /api/event-poll/vote). Once they've voted,
+	// Home has a line under the train for taking it back, which opens the
+	// poll again (see eventpoll.svelte.js).
 	//
 	// It opens like the community goal did: a moment after Home appears the
 	// section opens from nothing, pushing the train down, while the scene
@@ -18,6 +20,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { api, get, peek } from './api.js';
 	import { rail } from './rail.svelte.js';
+	import { eventPoll, onRetract } from './eventpoll.svelte.js';
 	import mountainsBack from './assets/poll/mountains-back.svg';
 	import mountainsFront from './assets/poll/mountains-front.svg';
 	import groundFade from './assets/poll/ground-fade.png';
@@ -98,6 +101,19 @@
 		if (voted) done = true;
 		else rideOver = true; // folds as soon as the vote is saved
 	}
+
+	// Home's line under the train shows their vote once the poll has folded
+	// away. Taking it back there opens the poll again, as it was before they
+	// voted the first time.
+	$effect(() => {
+		eventPoll.voted = loaded && (votedBefore || done) ? (options.find((o) => o.id === poll?.mine) ?? null) : null;
+	});
+	onRetract((p) => {
+		poll = p;
+		votedBefore = voted = done = rideOver = false;
+		picked = null;
+		error = saying = '';
+	});
 
 
 	// shown: open, or opening. settled: fully open, so the ground's fade and

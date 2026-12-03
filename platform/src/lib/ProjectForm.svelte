@@ -5,7 +5,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from './api.js';
-	import { hours, inReview } from './format.js';
+	import { PROJECT_CATEGORIES, hours, inReview } from './format.js';
 	import ImageDrop from './ImageDrop.svelte';
 
 	let { project: projectProp = null } = $props();
@@ -18,6 +18,7 @@
 	let repo_url = $state(project?.repo_url ?? '');
 	let demo_url = $state(project?.demo_url ?? '');
 	let screenshot_url = $state(project?.screenshot_url ?? '');
+	let category = $state(project?.category ?? '');
 	let linked = $state([...(project?.hackatime_projects ?? [])]);
 	// Starts from the list Home last loaded, so the form opens at its full
 	// height instead of growing when the list arrives.
@@ -41,9 +42,9 @@
 		e.preventDefault();
 		error = '';
 		saving = true;
-		const body = { name, description, repo_url, demo_url, screenshot_url, hackatime_projects: linked };
+		const body = { name, description, repo_url, demo_url, screenshot_url, category, hackatime_projects: linked };
 		// PATCH treats "" as "clear it"; on create, just leave empty fields out.
-		if (!editing) for (const k of ['repo_url', 'demo_url', 'screenshot_url']) if (!body[k]) delete body[k];
+		if (!editing) for (const k of ['repo_url', 'demo_url', 'screenshot_url', 'category']) if (!body[k]) delete body[k];
 		try {
 			const saved = editing ? await api('PATCH', `/projects/${project.id}`, body) : await api('POST', '/projects', body);
 			goto(`/projects/${saved.id}`);
@@ -83,6 +84,13 @@
 					<span>Project</span>
 					<input required maxlength="100" bind:value={name} placeholder="My cool project" />
 					<em>{name.length}/100</em>
+				</label>
+				<label class="line">
+					<span>Category</span>
+					<select bind:value={category}>
+						<option value="">Pick one…</option>
+						{#each Object.entries(PROJECT_CATEGORIES) as [key, label]}<option value={key}>{label}</option>{/each}
+					</select>
 				</label>
 				<label class="message">
 					<span>Description</span>
@@ -212,7 +220,7 @@
 	.line { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; border-bottom: 1px solid var(--rule); }
 	.line span, .message span { font-size: 22px; color: var(--ink-soft); }
 	.line em { font-style: normal; font-size: 17px; color: var(--ink-soft); }
-	.postcard input, .postcard textarea {
+	.postcard input, .postcard textarea, .postcard select {
 		padding: 8px 0 6px;
 		font-size: 26px;
 		color: var(--ink);
@@ -222,6 +230,9 @@
 		border-radius: 0;
 		box-shadow: none;
 	}
+	.postcard select { width: auto; justify-self: start; padding-right: 8px; cursor: pointer; }
+	.postcard select:invalid, .postcard select:has(option[value='']:checked) { color: var(--ink-soft); font-style: italic; }
+	.postcard option { color: initial; font-style: normal; }
 	.postcard input::placeholder, .postcard textarea::placeholder { color: var(--ink-soft); font-style: italic; }
 	.postcard :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; box-shadow: none; }
 	.name-line input { font-size: 34px; }

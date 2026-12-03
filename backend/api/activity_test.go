@@ -36,6 +36,25 @@ func TestAdminActivity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Ships: the racer was rejected and shipped again today, which counts
+	// once; another project shipped today and the admin's doesn't count.
+	other := e.createProject(t, lapsed, completeProject("kart"))
+	adminProject := e.createProject(t, admin, completeProject("admin"))
+	for _, s := range []struct {
+		project int64
+		status  string
+		daysAgo int
+	}{{p.ID, "rejected", 0}, {p.ID, "pending", 0}, {other.ID, "pending", 0}, {adminProject.ID, "pending", 0}, {other.ID, "rejected", 2}} {
+		reviewer := &admin.ID
+		if s.status == "pending" {
+			reviewer = nil
+		}
+		if _, err := e.pool.Exec(context.Background(), `insert into submissions (project_id, status, hackatime_projects, hackatime_seconds, new_seconds, reviewer_id, reviewed_at, submitted_at)
+			values ($1, $2, '{}', 3600, 3600, $3, case when $3::bigint is null then null else now() end, $4)`,
+			s.project, s.status, reviewer, today.AddDate(0, 0, -s.daysAgo).Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	type day struct {
 		Day                string `json:"day"`
@@ -45,6 +64,7 @@ func TestAdminActivity(t *testing.T) {
 		Visitors           int    `json:"visitors"`
 		SignUps            int    `json:"sign_ups"`
 		Participants       int    `json:"participants"`
+		ProjectsShipped    int    `json:"projects_shipped"`
 	}
 	var out struct {
 		Days  []day `json:"days"`
@@ -72,6 +92,9 @@ func TestAdminActivity(t *testing.T) {
 	// Both participants signed up today; the admin isn't one.
 	if last.Visitors != 1 || last.SignUps != 2 || last.Participants != 2 || out.Days[5].Visitors != 0 || out.Days[5].SignUps != 0 || out.Days[5].Participants != 0 {
 		t.Errorf("platform today and yesterday: got %+v, %+v", last, out.Days[5])
+	}
+	if last.ProjectsShipped != 2 || out.Days[5].ProjectsShipped != 0 || out.Days[4].ProjectsShipped != 1 {
+		t.Errorf("projects shipped: got %d today, %d yesterday, %d the day before", last.ProjectsShipped, out.Days[5].ProjectsShipped, out.Days[4].ProjectsShipped)
 	}
 
 	// The lapsed participant's visit 9 days ago is in the last 30.

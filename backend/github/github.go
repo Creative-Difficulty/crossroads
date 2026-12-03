@@ -144,6 +144,30 @@ type Report struct {
 	Readme string `json:"-"` // empty if there isn't one
 }
 
+// Language is the main language of the repo at repoURL, as GitHub works it
+// out from the code in it, or "" if there's no code to tell by. It returns
+// ErrNotFound for a repo that doesn't exist or is private, as Activity does.
+func (c *Client) Language(ctx context.Context, repoURL string) (string, error) {
+	owner, repo, ok := ParseRepo(repoURL)
+	if !ok {
+		return "", fmt.Errorf("%q isn't a GitHub repo link", repoURL)
+	}
+	var info struct {
+		Language *string `json:"language"`
+		Private  bool    `json:"private"`
+	}
+	if _, err := c.get(ctx, "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo), nil, &info); err != nil {
+		return "", err
+	}
+	switch {
+	case info.Private:
+		return "", ErrNotFound
+	case info.Language == nil:
+		return "", nil
+	}
+	return *info.Language, nil
+}
+
 const (
 	maxCommits     = 300
 	maxLineCommits = 60

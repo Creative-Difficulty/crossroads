@@ -750,6 +750,8 @@ type Project struct {
 	ResubmitBlockedBy   *int64
 	ResubmitBlockReason *string
 	HoursStart          *time.Time
+	Category            *string
+	RepoLanguage        *string
 }
 
 type ProjectActivity struct {
@@ -821,6 +823,14 @@ type ReviewInvoiceEvent struct {
 	ShipEventID int64
 	Cents       int32
 	SoftReject  bool
+}
+
+type ReviewLeaderPost struct {
+	DueAt     time.Time
+	ClaimedAt time.Time
+	ChannelID *string
+	MessageTs *string
+	PostedAt  *time.Time
 }
 
 type ReviewPay struct {

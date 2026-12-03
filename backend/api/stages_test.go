@@ -376,6 +376,24 @@ func TestCommentsAndMessages(t *testing.T) {
 	if got := e.eventKinds(t, reviewer, id); !slices.Equal(got, []string{"comment", "internal_comment"}) {
 		t.Errorf("events are %v", got)
 	}
+
+	// An admin's notes are marked, so the review page makes them stand out.
+	admin := e.newAdmin(t)
+	e.mustCall(t, admin, http.StatusCreated, "POST", path, map[string]any{"message": "Check the commits closely", "internal": true}, nil)
+	var detail struct {
+		Events []struct {
+			Kind    string `json:"kind"`
+			ByAdmin bool   `json:"by_admin"`
+		} `json:"events"`
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(id)+"?evidence=0", nil, &detail)
+	var byAdmin []bool
+	for _, ev := range detail.Events {
+		byAdmin = append(byAdmin, ev.ByAdmin)
+	}
+	if !slices.Equal(byAdmin, []bool{false, false, true}) {
+		t.Errorf("by_admin on the events: %v, want only the admin's note", byAdmin)
+	}
 }
 
 func TestFeedbackTemplates(t *testing.T) {

@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
 	import { session } from '#lib/session.svelte.js';
-	import { hours, date } from '#lib/format.js';
+	import { hours, date, PROJECT_CATEGORIES } from '#lib/format.js';
 	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time } from '#lib/review.js';
 	import ReviewDashboard from '#lib/review/ReviewDashboard.svelte';
 	import ReviewBonuses from '#lib/review/ReviewBonuses.svelte';
@@ -15,6 +15,7 @@
 	import HardRejectChecks from '#lib/review/HardRejectChecks.svelte';
 	import Compensation from '#lib/review/Compensation.svelte';
 	import { track } from '#lib/usage.js';
+	import { queueFilters, saveQueueFilters, nextFilters, filtering } from '#lib/review/filters.svelte.js';
 
 	// Besides the three queues: decided ships, (HQ and admins) every
 	// rejection, pre-reviews, and the review stats.
@@ -60,6 +61,69 @@
 	// can open one, so nothing's stuck if they're away.
 	const returned = $derived((data?.items ?? []).filter((q) => q.returned).toSorted((a, b) => b.returned.to_me - a.returned.to_me));
 	const waiting = $derived((data?.items ?? []).filter((q) => !q.returned));
+
+	// Narrowing the list down: by category and language (which Next keeps to
+	// as well), and by searching project names (which it doesn't).
+	const CATEGORY_CHOICES = [...Object.entries(PROJECT_CATEGORIES), ['', 'Uncategorized']];
+	const categoryLabel = (c) => (c ? (PROJECT_CATEGORIES[c] ?? c) : 'Uncategorized');
+	const languageLabel = (l) => l || 'Unknown';
+	// The languages in this queue, most ships first, plus any picked that
+	// aren't in it right now, so they can still be unpicked.
+	const languageChoices = $derived.by(() => {
+		const counts = new Map();
+		for (const q of waiting) counts.set(q.repo_language ?? '', (counts.get(q.repo_language ?? '') ?? 0) + 1);
+		for (const l of queueFilters.languages) if (!counts.has(l)) counts.set(l, 0);
+		return [...counts].toSorted(([a, x], [b, y]) => y - x || (a === '') - (b === '') || a.localeCompare(b));
+	});
+	const inCategory = (c) => waiting.filter((q) => (q.category ?? '') === c).length;
+	function toggle(list, value) {
+		queueFilters[list] = queueFilters[list].includes(value) ? queueFilters[list].filter((v) => v !== value) : [...queueFilters[list], value];
+		saveQueueFilters();
+	}
+	function clearFilters() {
+		queueFilters.categories = [];
+		queueFilters.languages = [];
+		queueFilters.search = '';
+		saveQueueFilters();
+	}
+	const searchFor = $derived(queueFilters.search.trim().toLowerCase());
+	const matching = $derived(
+		waiting.filter(
+			(q) =>
+				(!queueFilters.categories.length || queueFilters.categories.includes(q.category ?? '')) &&
+				(!queueFilters.languages.length || queueFilters.languages.includes(q.repo_language ?? '')) &&
+				(!searchFor || q.project_name.toLowerCase().includes(searchFor))
+		)
+	);
+
+	// Clicking a column's head sorts by it, again the other way, and a third
+	// time goes back to the queue's own order (Express first, then oldest).
+	const SORTS = {
+		project: (q) => q.project_name.toLowerCase(),
+		by: (q) => q.user_name.toLowerCase(),
+		category: (q) => (q.category ? categoryLabel(q.category) : '\uffff'),
+		language: (q) => q.repo_language?.toLowerCase() ?? '\uffff',
+		claims: (q) => q.new_seconds,
+		approved: (q) => q.approved_seconds ?? -1,
+		shipped: (q) => q.submitted_at
+	};
+	function sortBy(key) {
+		const now = queueFilters.sort;
+		queueFilters.sort = now?.key !== key ? { key, desc: false } : !now.desc ? { key, desc: true } : null;
+		saveQueueFilters();
+	}
+	const ariaSort = (key) => (queueFilters.sort?.key !== key ? 'none' : queueFilters.sort.desc ? 'descending' : 'ascending');
+	const shown = $derived.by(() => {
+		const sort = queueFilters.sort;
+		const value = sort && SORTS[sort.key];
+		if (!value) return matching;
+		const dir = sort.desc ? -1 : 1;
+		return matching.toSorted((a, b) => {
+			const x = value(a);
+			const y = value(b);
+			return (x < y ? -1 : x > y ? 1 : 0) * dir;
+		});
+	});
 	const FROM = { fraud: 'the fraud check', hq: 'HQ sign-off' };
 	const returnedToMe = $derived(returned.filter((q) => q.returned.to_me).length);
 
@@ -80,8 +144,9 @@
 		busy = true;
 		nextMsg = '';
 		try {
-			const res = await api('POST', '/review/next', { stage });
+			const res = await api('POST', '/review/next', { stage, ...nextFilters() });
 			if (res) goto(`/review/${res.submission_id}`);
+			else if (filtering()) nextMsg = "Nothing left for you in the categories and languages you've picked. Clear them to get anything.";
 			else nextMsg = "Nothing left for you here: everything's taken, skipped, or yours.";
 		} catch (e) {
 			nextMsg = e.message;
@@ -168,17 +233,49 @@
 	{/if}
 
 	{#if waiting.length}
+		<section class="card filters" aria-label="Filter the queue">
+			<input class="search" type="search" placeholder="Search projects by name" aria-label="Search projects by name" bind:value={queueFilters.search} />
+			<div class="filter-row" role="group" aria-label="Categories">
+				<span class="small muted">Category</span>
+				{#each CATEGORY_CHOICES as [key, label]}
+					{@const n = inCategory(key)}
+					{#if n || queueFilters.categories.includes(key)}
+						<button class="chip" aria-pressed={queueFilters.categories.includes(key)} onclick={() => toggle('categories', key)}>{label} <span class="chip-count">{n}</span></button>
+					{/if}
+				{/each}
+			</div>
+			<div class="filter-row" role="group" aria-label="Languages">
+				<span class="small muted">Language</span>
+				{#each languageChoices as [language, n] (language)}
+					<button class="chip" aria-pressed={queueFilters.languages.includes(language)} onclick={() => toggle('languages', language)}>{languageLabel(language)} <span class="chip-count">{n}</span></button>
+				{/each}
+			</div>
+			{#if filtering() || searchFor}
+				<p class="small muted">
+					Showing {shown.length} of {waiting.length}.{#if filtering()}{' '}Next only gives you ships in the categories and languages picked, besides your own claim and ships sent back to you.{/if}
+					<button class="link-btn" onclick={clearFilters}>Clear</button>
+				</p>
+			{/if}
+		</section>
+	{/if}
+
+	{#if shown.length}
 		<div class="card table-wrap">
 			<table>
 				<thead>
 					<tr>
-						<th>Project</th><th>By</th><th class="num">Claims</th>
-						{#if stage !== 'review'}<th class="num">Approved</th><th>Reviewer</th>{/if}
-						<th>Shipped</th><th>Who's on it</th><th></th>
+						{#snippet head(key, label, num = false)}
+							<th class:num aria-sort={ariaSort(key)}>
+								<button class="sort" onclick={() => sortBy(key)}>{label}<span class="arrow" aria-hidden="true">{queueFilters.sort?.key === key ? (queueFilters.sort.desc ? '↓' : '↑') : ''}</span></button>
+							</th>
+						{/snippet}
+						{@render head('project', 'Project')}{@render head('by', 'By')}{@render head('category', 'Category')}{@render head('language', 'Language')}{@render head('claims', 'Claims', true)}
+						{#if stage !== 'review'}{@render head('approved', 'Approved', true)}<th>Reviewer</th>{/if}
+						{@render head('shipped', 'Shipped')}<th>Who's on it</th><th></th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each waiting as q}
+					{#each shown as q (q.id)}
 						<tr>
 							<td>
 								<div class="stack-sm">
@@ -192,6 +289,8 @@
 								</div>
 							</td>
 							<td>{q.user_name}{#if q.mine} <span class="badge">You</span>{/if}</td>
+							<td class="small">{#if q.category}{categoryLabel(q.category)}{:else}<span class="muted">–</span>{/if}</td>
+							<td class="small">{#if q.repo_language}{q.repo_language}{:else}<span class="muted">–</span>{/if}</td>
 							<td class="num">{hours(q.new_seconds)}</td>
 							{#if stage !== 'review'}
 								<td class="num">{hours(q.approved_seconds)}</td>
@@ -210,6 +309,8 @@
 				</tbody>
 			</table>
 		</div>
+	{:else if waiting.length}
+		<div class="card dashed"><p class="muted">Nothing waiting here matches. <button class="link-btn" onclick={clearFilters}>Clear the filters</button></p></div>
 	{:else if data && !returned.length}
 		<div class="card dashed"><p class="muted">Nothing waiting here.</p></div>
 	{/if}
@@ -219,6 +320,22 @@
 
 <style>
 	.tiny { font-size: 17px; padding: 0 8px; }
+
+	/* The filters above the queue: a search, then a row of toggles each for
+	   categories and languages, with how many ships are in each. */
+	.filters { gap: 12px; }
+	.search { max-width: 420px; }
+	.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+	.filter-row > .small { min-width: 6em; }
+	.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 12px; font: inherit; font-size: 19px; color: var(--text); background: rgb(0 0 0 / 0.3); border: 0; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--deep); cursor: pointer; }
+	.chip:hover { filter: brightness(1.2); }
+	.chip[aria-pressed='true'] { background: var(--head); box-shadow: none; }
+	.chip-count { font-size: 0.8em; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.chip[aria-pressed='true'] .chip-count { color: inherit; }
+	/* Column heads that sort. */
+	th .sort { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; white-space: nowrap; }
+	th .sort:hover { text-decoration: underline; }
+	th .arrow { display: inline-block; min-width: 1em; }
 	.num { text-align: right; font-variant-numeric: tabular-nums; }
 	/* Changes requested: a short list above the queue, the viewer's own
 	   marked with the info edge. */

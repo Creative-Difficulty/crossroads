@@ -53,6 +53,18 @@ func TestEventPoll(t *testing.T) {
 	if *got.Mine != "feb-16" {
 		t.Fatalf("a bad vote changed bob's: %+v", got)
 	}
+
+	// Retracting takes the vote out of the count, leaves bob's, and can be
+	// done again harmlessly; then alice can vote afresh.
+	e.mustCall(t, alice, http.StatusOK, "DELETE", "/api/event-poll/vote", nil, &got)
+	if v := votes(got); got.Mine != nil || v["feb-16"] != 1 {
+		t.Fatalf("after alice retracts: %+v", got)
+	}
+	e.mustCall(t, alice, http.StatusOK, "DELETE", "/api/event-poll/vote", nil, nil)
+	e.mustCall(t, alice, http.StatusOK, "PUT", "/api/event-poll/vote", map[string]string{"choice": "feb-9"}, &got)
+	if v := votes(got); *got.Mine != "feb-9" || v["feb-9"] != 1 || v["feb-16"] != 1 {
+		t.Fatalf("after alice votes again: %+v", got)
+	}
 }
 
 func TestAdminEventPoll(t *testing.T) {

@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+const deleteEventDateVote = `-- name: DeleteEventDateVote :exec
+delete from event_date_votes where user_id = $1
+`
+
+func (q *Queries) DeleteEventDateVote(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteEventDateVote, userID)
+	return err
+}
+
 const eventDateTally = `-- name: EventDateTally :many
 select choice, count(*)::bigint as votes from event_date_votes group by choice order by choice
 `

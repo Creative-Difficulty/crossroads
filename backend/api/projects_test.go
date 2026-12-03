@@ -304,6 +304,7 @@ func completeProject(hackatimeProjects ...string) map[string]any {
 		"repo_url":           "https://github.com/example/racer",
 		"demo_url":           "https://example.github.io/racer",
 		"screenshot_url":     "https://cdn.example.com/racer.png",
+		"category":           "game",
 		"hackatime_projects": hackatimeProjects,
 	}
 }

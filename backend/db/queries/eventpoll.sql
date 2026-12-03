@@ -7,6 +7,9 @@ select choice from event_date_votes where user_id = $1;
 insert into event_date_votes (user_id, choice) values ($1, $2)
 on conflict (user_id) do update set choice = excluded.choice, updated_at = now();
 
+-- name: DeleteEventDateVote :exec
+delete from event_date_votes where user_id = $1;
+
 -- name: EventDateTally :many
 select choice, count(*)::bigint as votes from event_date_votes group by choice order by choice;
 

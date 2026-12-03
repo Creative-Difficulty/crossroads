@@ -84,6 +84,10 @@ const (
 	realSite       = "https://crossroads.hackclub.com"
 	stationChannel = "C0CGSJP0L05" // #crossroads-station
 	testChannel    = "C0CHU1G66AW" // #xr-station-test
+	// Where Tickets, Please posts the top reviewers on Sundays and Wednesdays
+	// from the real site (api/reviewleaders.go). Other builds post to
+	// testChannel.
+	reviewChannel = "C0CG1SF4FEH"
 )
 
 // The launch sale: from launch on November 6 until 11:59 PM Eastern on
@@ -185,9 +189,9 @@ func main() {
 	} else {
 		log.Print("UNIFIED_AIRTABLE_TOKEN isn't set, so reviews don't check the Unified YSWS DB for double-dipping")
 	}
-	announceChannel, dmRedirect := testChannel, testChannel
+	announceChannel, dmRedirect, reviewLeadersChannel := testChannel, testChannel, testChannel
 	if strings.TrimSuffix(publicURL, "/") == realSite {
-		announceChannel, dmRedirect = stationChannel, ""
+		announceChannel, dmRedirect, reviewLeadersChannel = stationChannel, "", reviewChannel
 	}
 	// The Slack app's bot token, for posting announcements and DMing people
 	// about their projects. Without it announcements can be drafted but not
@@ -219,6 +223,7 @@ func main() {
 		Slack:           slackClient,
 		AnnounceChannel: announceChannel,
 		DMRedirect:      dmRedirect,
+		ReviewChannel:   reviewLeadersChannel,
 		Cachet:          cachet.New(""),
 	}
 
@@ -227,6 +232,8 @@ func main() {
 
 	// Tickets, Please's DMs about people's projects (api/dms.go).
 	go apiRoutes.RunProjectDMs(ctx, 15*time.Second)
+	// And its posts of the top reviewers (api/reviewleaders.go).
+	go apiRoutes.RunReviewLeaders(ctx, 10*time.Minute)
 
 	// Participants riding the landing page's trains (api/riders.go).
 	go apiRoutes.RunRiders(ctx, 10*time.Minute)
@@ -235,6 +242,9 @@ func main() {
 	go apiRoutes.RunReviewTicketPayouts(ctx, 10*time.Minute)
 	// Reviewer bonus tickets as they're earned (api/reviewbonuses.go).
 	go apiRoutes.RunReviewBonuses(ctx, time.Minute)
+	// Repo languages GitHub couldn't give when a project shipped, for the
+	// review queue's filter (api/languages.go).
+	go apiRoutes.RunRepoLanguages(ctx, 30*time.Minute)
 
 	// Each project's Hackatime time per day, for the admin activity page.
 	poller := &activity.Poller{Pool: pool, Queries: db.New(pool), Hackatime: apiRoutes.Hackatime, Start: hoursStart}

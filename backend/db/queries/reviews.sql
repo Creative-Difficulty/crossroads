@@ -61,6 +61,8 @@ select
     submissions.claimed_by,
     submissions.claim_expires_at,
     projects.name as project_name,
+    projects.category,
+    projects.repo_language,
     users.id as user_id,
     users.name as user_name,
     users.slack_id,
@@ -115,7 +117,10 @@ group by status;
 -- have one, then ships sent back to them to change their review, otherwise
 -- the first one nobody's holding that isn't theirs, wasn't sent back to
 -- someone else, and that they haven't skipped lately, priority review
--- first, then oldest first.
+-- first, then oldest first. If categories or languages are given, only
+-- ships in one of them ('' is none: uncategorized, or no language known),
+-- except their own claim and ships sent back to them, which are theirs to
+-- finish whatever they are.
 -- SKIP LOCKED keeps two reviewers asking at once from getting the same ship.
 update submissions set claimed_by = sqlc.arg(user_id), claim_expires_at = now() + interval '30 minutes'
 where submissions.id = (
@@ -125,6 +130,14 @@ where submissions.id = (
         and p.user_id <> sqlc.arg(user_id)
         and (s.claimed_by is null or s.claimed_by = sqlc.arg(user_id) or s.claim_expires_at <= now())
         and (s.returned_to is null or s.returned_to = sqlc.arg(user_id))
+        and (
+            (s.claimed_by = sqlc.arg(user_id) and s.claim_expires_at > now())
+            or s.returned_to = sqlc.arg(user_id)
+            or (
+                (coalesce(cardinality(sqlc.arg(categories)::text[]), 0) = 0 or coalesce(p.category, '') = any(sqlc.arg(categories)::text[]))
+                and (coalesce(cardinality(sqlc.arg(languages)::text[]), 0) = 0 or coalesce(p.repo_language, '') = any(sqlc.arg(languages)::text[]))
+            )
+        )
         and not exists (
             select 1 from review_skips k
             where k.submission_id = s.id and k.user_id = sqlc.arg(user_id)
@@ -263,7 +276,9 @@ returning *;
 -- A project's whole timeline, oldest first, with who did each thing.
 -- held_from_owner: a hard reject its owner hasn't been told about, because
 -- it's waiting for its check or the check put the ship back in the queue.
+-- by_admin: whoever did it is an admin or superadmin now.
 select sqlc.embed(ship_events), actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id,
+    coalesce(actor.role in ('admin', 'superadmin'), false)::boolean as by_admin,
     exists (
         select 1 from hard_reject_checks c
         where c.ship_event_id = ship_events.id and c.held and (c.verdict is null or c.verdict = 'requeued')

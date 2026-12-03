@@ -13,7 +13,7 @@ const allowResubmit = `-- name: AllowResubmit :one
 update projects
 set resubmit_blocked_at = null, resubmit_blocked_by = null, resubmit_block_reason = null
 where id = $1 and resubmit_blocked_at is not null
-returning id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start
+returning id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start, category, repo_language
 `
 
 func (q *Queries) AllowResubmit(ctx context.Context, id int64) (Project, error) {
@@ -33,6 +33,8 @@ func (q *Queries) AllowResubmit(ctx context.Context, id int64) (Project, error) 
 		&i.ResubmitBlockedBy,
 		&i.ResubmitBlockReason,
 		&i.HoursStart,
+		&i.Category,
+		&i.RepoLanguage,
 	)
 	return i, err
 }
@@ -56,9 +58,9 @@ func (q *Queries) BlockResubmit(ctx context.Context, arg BlockResubmitParams) er
 }
 
 const createProject = `-- name: CreateProject :one
-insert into projects (user_id, name, description, repo_url, demo_url, screenshot_url)
-values ($1, $2, $3, $4, $5, $6)
-returning id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start
+insert into projects (user_id, name, description, repo_url, demo_url, screenshot_url, category)
+values ($1, $2, $3, $4, $5, $6, $7)
+returning id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start, category, repo_language
 `
 
 type CreateProjectParams struct {
@@ -68,6 +70,7 @@ type CreateProjectParams struct {
 	RepoUrl       *string
 	DemoUrl       *string
 	ScreenshotUrl *string
+	Category      *string
 }
 
 func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
@@ -78,6 +81,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		arg.RepoUrl,
 		arg.DemoUrl,
 		arg.ScreenshotUrl,
+		arg.Category,
 	)
 	var i Project
 	err := row.Scan(
@@ -94,6 +98,8 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.ResubmitBlockedBy,
 		&i.ResubmitBlockReason,
 		&i.HoursStart,
+		&i.Category,
+		&i.RepoLanguage,
 	)
 	return i, err
 }
@@ -113,7 +119,7 @@ func (q *Queries) DeleteProject(ctx context.Context, arg DeleteProjectParams) er
 }
 
 const getAnyProject = `-- name: GetAnyProject :one
-select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start from projects where id = $1
+select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start, category, repo_language from projects where id = $1
 `
 
 // A project by ID, whoever owns it, for HQ and admins.
@@ -134,12 +140,14 @@ func (q *Queries) GetAnyProject(ctx context.Context, id int64) (Project, error) 
 		&i.ResubmitBlockedBy,
 		&i.ResubmitBlockReason,
 		&i.HoursStart,
+		&i.Category,
+		&i.RepoLanguage,
 	)
 	return i, err
 }
 
 const getProject = `-- name: GetProject :one
-select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start from projects where id = $1 and user_id = $2
+select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start, category, repo_language from projects where id = $1 and user_id = $2
 `
 
 type GetProjectParams struct {
@@ -164,6 +172,8 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 		&i.ResubmitBlockedBy,
 		&i.ResubmitBlockReason,
 		&i.HoursStart,
+		&i.Category,
+		&i.RepoLanguage,
 	)
 	return i, err
 }
@@ -232,7 +242,7 @@ func (q *Queries) ListProjectHackatimeLinks(ctx context.Context, projectID int64
 }
 
 const listProjects = `-- name: ListProjects :many
-select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start from projects where user_id = $1 order by id desc
+select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start, category, repo_language from projects where user_id = $1 order by id desc
 `
 
 func (q *Queries) ListProjects(ctx context.Context, userID int64) ([]Project, error) {
@@ -258,6 +268,8 @@ func (q *Queries) ListProjects(ctx context.Context, userID int64) ([]Project, er
 			&i.ResubmitBlockedBy,
 			&i.ResubmitBlockReason,
 			&i.HoursStart,
+			&i.Category,
+			&i.RepoLanguage,
 		); err != nil {
 			return nil, err
 		}
@@ -269,8 +281,45 @@ func (q *Queries) ListProjects(ctx context.Context, userID int64) ([]Project, er
 	return items, nil
 }
 
+const listProjectsWithoutRepoLanguage = `-- name: ListProjectsWithoutRepoLanguage :many
+select projects.id, projects.repo_url from projects
+where projects.repo_language is null and projects.repo_url is not null
+    and exists (
+        select 1 from submissions
+        where submissions.project_id = projects.id and submissions.status in ('pending', 'fraud_check', 'awaiting_hq')
+    )
+order by projects.id
+`
+
+type ListProjectsWithoutRepoLanguageRow struct {
+	ID      int64
+	RepoUrl *string
+}
+
+// Projects with a ship in review whose repo's language hasn't been asked
+// for yet (or couldn't be), for the review queue's language filter.
+func (q *Queries) ListProjectsWithoutRepoLanguage(ctx context.Context) ([]ListProjectsWithoutRepoLanguageRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsWithoutRepoLanguage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectsWithoutRepoLanguageRow
+	for rows.Next() {
+		var i ListProjectsWithoutRepoLanguageRow
+		if err := rows.Scan(&i.ID, &i.RepoUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProject = `-- name: LockProject :one
-select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start from projects where id = $1 and user_id = $2 for update
+select id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start, category, repo_language from projects where id = $1 and user_id = $2 for update
 `
 
 type LockProjectParams struct {
@@ -295,8 +344,24 @@ func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (Proje
 		&i.ResubmitBlockedBy,
 		&i.ResubmitBlockReason,
 		&i.HoursStart,
+		&i.Category,
+		&i.RepoLanguage,
 	)
 	return i, err
+}
+
+const setProjectRepoLanguage = `-- name: SetProjectRepoLanguage :exec
+update projects set repo_language = $2 where id = $1
+`
+
+type SetProjectRepoLanguageParams struct {
+	ID           int64
+	RepoLanguage *string
+}
+
+func (q *Queries) SetProjectRepoLanguage(ctx context.Context, arg SetProjectRepoLanguageParams) error {
+	_, err := q.db.Exec(ctx, setProjectRepoLanguage, arg.ID, arg.RepoLanguage)
+	return err
 }
 
 const unlinkHackatimeProject = `-- name: UnlinkHackatimeProject :exec
@@ -314,9 +379,9 @@ func (q *Queries) UnlinkHackatimeProject(ctx context.Context, arg UnlinkHackatim
 }
 
 const updateProject = `-- name: UpdateProject :one
-update projects set name = $3, description = $4, repo_url = $5, demo_url = $6, screenshot_url = $7
+update projects set name = $3, description = $4, repo_url = $5, demo_url = $6, screenshot_url = $7, category = $8
 where id = $1 and user_id = $2
-returning id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start
+returning id, user_id, name, description, repo_url, demo_url, screenshot_url, created_at, updated_at, resubmit_blocked_at, resubmit_blocked_by, resubmit_block_reason, hours_start, category, repo_language
 `
 
 type UpdateProjectParams struct {
@@ -327,6 +392,7 @@ type UpdateProjectParams struct {
 	RepoUrl       *string
 	DemoUrl       *string
 	ScreenshotUrl *string
+	Category      *string
 }
 
 func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error) {
@@ -338,6 +404,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.RepoUrl,
 		arg.DemoUrl,
 		arg.ScreenshotUrl,
+		arg.Category,
 	)
 	var i Project
 	err := row.Scan(
@@ -354,6 +421,8 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.ResubmitBlockedBy,
 		&i.ResubmitBlockReason,
 		&i.HoursStart,
+		&i.Category,
+		&i.RepoLanguage,
 	)
 	return i, err
 }

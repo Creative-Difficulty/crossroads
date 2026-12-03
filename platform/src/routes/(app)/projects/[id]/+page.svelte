@@ -9,7 +9,7 @@
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
 	import { refresh, isReviewer } from '#lib/session.svelte.js';
-	import { hours, date, projectStatus, inReview, EFFECTS, effectShort } from '#lib/format.js';
+	import { hours, date, projectStatus, inReview, EFFECTS, effectShort, PROJECT_CATEGORIES } from '#lib/format.js';
 
 	// A link as it's written on the card: no https:// or trailing slash.
 	const shortUrl = (url) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -229,6 +229,7 @@
 					!project.repo_url && 'a repo link',
 					!project.demo_url && 'a demo link',
 					!project.screenshot_url && 'a screenshot',
+					!project.category && 'a category',
 					!project.hackatime_projects.length && 'a Hackatime project'
 				].filter(Boolean)
 			: []
@@ -312,6 +313,10 @@
 					<div class="line">
 						<span class="label">Repo</span>
 						{#if project.repo_url}<a href={project.repo_url} target="_blank" rel="noreferrer">{shortUrl(project.repo_url)}</a>{:else}<span class="none">Not added yet</span>{/if}
+					</div>
+					<div class="line">
+						<span class="label">Category</span>
+						{#if project.category}<span>{PROJECT_CATEGORIES[project.category]}</span>{:else}<span class="none">Not picked yet</span>{/if}
 					</div>
 				</div>
 				<!-- Special stamps stuck on the project. -->

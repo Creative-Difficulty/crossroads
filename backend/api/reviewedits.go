@@ -1,7 +1,8 @@
 package api
 
-// Reviewers fixing a project's demo link and screenshot, so a ship that only
-// needs a better link doesn't have to be rejected and shipped again.
+// Reviewers fixing a project's demo link, screenshot and category, so a ship
+// that only needs a better link doesn't have to be rejected and shipped
+// again, and the review queue's category filter stays right.
 
 import (
 	"errors"
@@ -16,15 +17,16 @@ import (
 )
 
 // reviewerEditProject is PATCH /review/projects/{id}
-// {"demo_url": "https://...", "screenshot_url": "https://..."}: anyone who
-// can review changes a shipped project's demo link or screenshot, even while
-// it's in review. Fields left out aren't changed; neither can be emptied.
+// {"demo_url": "https://...", "screenshot_url": "https://...", "category": "game"}:
+// anyone who can review changes a shipped project's demo link, screenshot
+// or category, even while it's in review. Fields left out aren't changed;
+// none can be emptied.
 // Each change goes on the timeline of the project's latest ship as a comment
 // the maker sees, saying what it was before. Not a review: it isn't paid.
 func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
 	if p := permissionsOf(reviewer); !p.Review && !p.FraudReview && !p.HQReview {
-		respond.Error(w, http.StatusForbidden, "Only reviewers can change a project's links.")
+		respond.Error(w, http.StatusForbidden, "Only reviewers can change a project's details.")
 		return
 	}
 	id, ok := idParam(w, r, "projectID")
@@ -34,6 +36,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		DemoURL       *string `json:"demo_url"`
 		ScreenshotURL *string `json:"screenshot_url"`
+		Category      *string `json:"category"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -43,6 +46,10 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 			respond.Error(w, http.StatusUnprocessableEntity, "Give a link: a shipped project needs a demo and a screenshot.")
 			return
 		}
+	}
+	if body.Category != nil && strings.TrimSpace(*body.Category) == "" {
+		respond.Error(w, http.StatusUnprocessableEntity, "Pick a category: a shipped project needs one.")
+		return
 	}
 
 	found, err := a.Queries.GetAnyProject(r.Context(), id)
@@ -85,7 +92,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before := project
-	if problem := (projectFields{DemoURL: body.DemoURL, ScreenshotURL: body.ScreenshotURL}).apply(&project); problem != "" {
+	if problem := (projectFields{DemoURL: body.DemoURL, ScreenshotURL: body.ScreenshotURL, Category: body.Category}).apply(&project); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
@@ -98,10 +105,17 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	if deref(before.ScreenshotUrl) != deref(project.ScreenshotUrl) {
 		changes = append(changes, "the screenshot")
 	}
+	if deref(before.Category) != deref(project.Category) {
+		change := "the category to " + categoryLabels[*project.Category]
+		if before.Category != nil {
+			change += " (it was " + categoryLabels[*before.Category] + ")"
+		}
+		changes = append(changes, change)
+	}
 	if len(changes) > 0 {
 		project, err = q.UpdateProject(r.Context(), db.UpdateProjectParams{
 			ID: project.ID, UserID: project.UserID, Name: project.Name, Description: project.Description,
-			RepoUrl: project.RepoUrl, DemoUrl: project.DemoUrl, ScreenshotUrl: project.ScreenshotUrl,
+			RepoUrl: project.RepoUrl, DemoUrl: project.DemoUrl, ScreenshotUrl: project.ScreenshotUrl, Category: project.Category,
 		})
 		if err != nil {
 			respond.ServerError(w, r, err)
@@ -125,6 +139,9 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	}
 	respond.JSON(w, http.StatusOK, toProjectJSON(project, links, submissions))
 }
+
+// categoryLabels are the categories as makers see them.
+var categoryLabels = map[string]string{"website": "Website", "webapp": "Webapp", "game": "Game", "cli": "CLI", "api": "API", "other": "Other"}
 
 func orNone(s *string) string {
 	if s == nil || *s == "" {

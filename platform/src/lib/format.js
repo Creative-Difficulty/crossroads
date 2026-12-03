@@ -37,6 +37,17 @@ export const CATEGORIES = {
 	hardware: 'Hardware supplies'
 };
 
+// What sort of thing a project is (projectCategories in
+// backend/api/projects.go): the API's name for it, and what people see.
+export const PROJECT_CATEGORIES = {
+	website: 'Website',
+	webapp: 'Webapp',
+	game: 'Game',
+	cli: 'CLI',
+	api: 'API',
+	other: 'Other'
+};
+
 // The ticket's first batch; later batches cost more (the ticket's price in
 // GET /shop/items says what it costs now).
 export const GOAL_HOURS = 60;

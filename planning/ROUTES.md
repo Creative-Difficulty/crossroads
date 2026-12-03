@@ -75,6 +75,8 @@ interface Project {
   repo_url: string | null;
   demo_url: string | null;
   screenshot_url: string | null;
+  category: 'website' | 'webapp' | 'game' | 'cli' | 'api' | 'other' | null; // null until its maker picks one; needed to ship
+  repo_language: string | null; // its repo's main language, as GitHub said when it last shipped ("TypeScript"); null if unknown
   hackatime_projects: string[]; // linked Hackatime project names, sorted
   approved_seconds: number;     // total approved across its submissions
   created_at: string;
@@ -394,17 +396,18 @@ Ends the session and clears the cookie. `204`. Safe to call when already signed 
   "repo_url": "https://github.com/heidi/racer",
   "demo_url": "https://heidi.github.io/racer",
   "screenshot_url": "https://cdn.example.com/racer.png",
+  "category": "game",
   "hackatime_projects": ["racer-client", "racer-server"]
 }
 ```
 
-Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
+Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. `category` is one of `website`, `webapp`, `game`, `cli` (a command-line tool), `api` or `other`; the review queue filters by it. `repo_language` can't be set: shipping asks GitHub for it. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
 
 `201` → `Project`.
 
 | Status | When |
 |---|---|
-| 422 | Missing or too-long name (100 characters max), a bad URL, a description over 5,000 characters, or bad Hackatime project names |
+| 422 | Missing or too-long name (100 characters max), a bad URL, a description over 5,000 characters, an unknown category, or bad Hackatime project names |
 | 409 | One of the Hackatime projects already counts toward another of their projects. Nothing is created. |
 
 ### `GET /api/projects/{id}`
@@ -415,7 +418,7 @@ Only `name` is required. Everything else can be filled in later, but submitting 
 
 ### `PATCH /api/projects/{id}`
 
-Any of the fields from `POST`. Left-out fields don't change. A URL set to `""` is cleared. `hackatime_projects` replaces the whole list.
+Any of the fields from `POST`. Left-out fields don't change. A URL or `category` set to `""` is cleared. `hackatime_projects` replaces the whole list.
 
 `200` → `Project`.
 
@@ -442,13 +445,13 @@ Sends the project for review. The body is optional:
 - `notes_for_reviewers` is anything that helps reviewers try it: a test login, what to look at. Only they and reviewers see it, and the pre-review reads it. It's trimmed, and blank is none.
 - `changes` is what changed since the project was last approved, up to 500 characters. Shipping a project that has an approved ship is a **re-ship**, and needs it; on a first ship it's ignored. Reviewers see it at the top of the ship and as a **Re-ship** tag in the queue (Sidekick too), the pre-review reads it, and the Airtable sync adds it to "Override Duplicate Justification". The queue order is the same as any ship's.
 
-The submission claims the project's Hackatime time that nobody has claimed yet. See INTERNALS.md, "Hours accounting".
+The submission claims the project's Hackatime time that nobody has claimed yet. See INTERNALS.md, "Hours accounting". Shipping also asks GitHub for the repo's main language (`repo_language`), alongside Hackatime; if GitHub can't say, the ship goes ahead and the backend asks again every 30 minutes while it waits in review.
 
 `201` → `Submission` (status `pending`).
 
 | Status | When |
 |---|---|
-| 422 | Missing a description, repo link, demo link, screenshot or Hackatime project. The `error` lists them all. |
+| 422 | Missing a description, repo link, demo link, screenshot, category or Hackatime project. The `error` lists them all. |
 | 422 | Notes for reviewers over 2,000 characters |
 | 422 | A re-ship without `changes`, or `changes` over 500 characters |
 | 422 | A Hackatime problem (no Slack, no account, private stats, unreachable) |
@@ -635,6 +638,8 @@ interface Queue {
   items: {
     id: number;            // submission ID
     project_id: number; project_name: string;
+    category: string | null;      // the project's (see Project)
+    repo_language: string | null; // the project's (see Project)
     user_id: number; user_name: string; slack_id: string | null;
     status: ReviewStatus;
     hackatime_projects: string[];
@@ -716,6 +721,8 @@ How reviewers and admins use the platform (`backend/api/usage.go`, `platform/src
 
 `{"stage": "review"}` claims the next ship in that queue for 30 minutes and answers `200 {submission_id, claim}`: their own live claim if they have one, otherwise the first ship (priority first, then oldest) that nobody's holding, isn't theirs, and they haven't skipped in the last 3 hours. `204` when there's nothing left. `403` for a stage they can't decide. Two reviewers asking at once never get the same ship.
 
+`"categories": ["game", "website"]` and `"languages": ["Rust"]` (both optional) keep it to ships whose project is in one of those categories and one of those languages; `""` in either matches none (uncategorized, or no language known). Their own claim and ships sent back to them still come first, whatever they are. `422` for an unknown category. The queue page keeps a reviewer's picks in their browser and sends them from the ship page's Next as well.
+
 ### Claims
 
 - **`POST /api/review/submissions/{id}/claim`** → `200 Claim`. Claims it, or renews their claim, for 30 minutes. `409` if someone else holds it ("Ana is reviewing this right now (until 14:05 UTC).") or it's been decided. `403` for their own project or a stage they can't decide.
@@ -759,6 +766,7 @@ interface ShipEvent {
   seconds: number | null;  // approvals: the hours from then on; time_updated: what the ship claims now
   message: string | null;  // what the participant sees
   internal: string | null; // reviewers only: justification, notes, reasons
+  by_admin: boolean;       // the actor is an admin or superadmin now; the review page shows their internal comments in gold on black
   created_at: string;
   edited_at: string | null;
 }
@@ -819,7 +827,7 @@ interface ReviewResult {
 - **`GET /api/review/prereviews/batch`** (or `GET /api/prereviews` with `Authorization: Bearer $PREREVIEW_TOKEN`) → `200 {instructions, ships: [{id, name, repo_url, demo_url, context}]}`: the same ships, with instructions for one cloned repo, for `scripts/prereview.mjs`.
 - **`POST /api/review/prereviews`** (or `POST /api/prereviews` with the token) `{"text": "<Claude's answer as pasted>"}` or `{"prereviews": [{ship_id, summary, scale, features, ai_usage: {level, evidence}, readme, demo, contributions: [{name, commits, areas}], notes}], "model": "sonnet", "source": "script"}` → `200 {saved: [ids], failed: [{ship_id, error}]}`. Each is saved or refused on its own: no ship_id, a level that isn't none/low/medium/high, a ship that's been decided. `422` if there's no JSON or no pre-reviews in it. The review page's ship detail has it as `prereview` (null without one), with `source`, `model`, `by` and `created_at`. Never a ship event, never paid.
 - **`GET /api/review/projects/{id}`** → `200 {submission_id}`: the project's latest ship, at any stage, so a link to someone else's project (`/projects/{id}`, which only its owner can open) takes a reviewer to its review page. `404` if there's no such project, or it's never been shipped.
-- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://..."}` → `200 Project`: anyone who can review fixes a shipped project's demo link or screenshot, even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and neither can be emptied (`422`). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)"); comments aren't reviews, so it isn't paid. `403` on their own project, `409` if it was never shipped.
+- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://...", "category": "game"}` → `200 Project`: anyone who can review fixes a shipped project's demo link, screenshot or category, even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and none can be emptied (`422`, and for an unknown category). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)", "A reviewer changed the category to Game (it was Webapp)."); comments aren't reviews, so it isn't paid. `403` on their own project, `409` if it was never shipped.
 - **`PUT /api/review/projects/{id}/resubmit-block`** `{"blocked": false}` or `{"blocked": true, "reason": "..."}` → `200 {resubmit_blocked, resubmit_block}`. HQ and admins only; not on their own project. Blocking takes back the project's tickets like a hard reject, and is `409` while it has a ship in review (hard-reject that ship instead). Allowing it with `"restore_stamps": true` gives back what was taken; without it they stay taken.
 - **`GET /api/review/hard-rejects`** → hard rejects waiting for their check, the oldest first: `{submission_id, project_id, project_name, owner_name, reviewer_name, stage, feedback, reason, new_seconds, rejected_at, held, forfeited_stamps, shipped_again}`. HQ and admins only. `held: false` is one from before checks existed (migration 46), which already took effect.
 - **`POST /api/review/submissions/{id}/hard-reject-check`** `{"verdict": "uphold" | "soften" | "requeue", "note": "...", "restore_stamps": false}` → `204`. HQ and admins only; not on their own project. `uphold`: it takes effect (blocked, tickets taken back, the `rejected` DM). `soften`: it goes out as a soft reject. `requeue` (needs `note`): back to the review queue, its owner told nothing. On one that already took effect, `soften` lets the project back in and `requeue` undoes it like `reopen`; letting a project back in or undoing its rejection any other way counts as not upholding. `409` if nothing's waiting. Reviewer pay pays a hard reject in full only once upheld. The review page shows HQ and admins this as **Hard reject check**.

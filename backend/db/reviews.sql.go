@@ -100,6 +100,14 @@ where submissions.id = (
         and p.user_id <> $1
         and (s.claimed_by is null or s.claimed_by = $1 or s.claim_expires_at <= now())
         and (s.returned_to is null or s.returned_to = $1)
+        and (
+            (s.claimed_by = $1 and s.claim_expires_at > now())
+            or s.returned_to = $1
+            or (
+                (coalesce(cardinality($3::text[]), 0) = 0 or coalesce(p.category, '') = any($3::text[]))
+                and (coalesce(cardinality($4::text[]), 0) = 0 or coalesce(p.repo_language, '') = any($4::text[]))
+            )
+        )
         and not exists (
             select 1 from review_skips k
             where k.submission_id = s.id and k.user_id = $1
@@ -121,18 +129,28 @@ returning id, project_id, status, hackatime_projects, hackatime_seconds, new_sec
 `
 
 type ClaimNextSubmissionParams struct {
-	UserID *int64
-	Status SubmissionStatus
+	UserID     *int64
+	Status     SubmissionStatus
+	Categories []string
+	Languages  []string
 }
 
 // Claims the next ship at a stage for a reviewer: their own live claim if they
 // have one, then ships sent back to them to change their review, otherwise
 // the first one nobody's holding that isn't theirs, wasn't sent back to
 // someone else, and that they haven't skipped lately, priority review
-// first, then oldest first.
+// first, then oldest first. If categories or languages are given, only
+// ships in one of them (” is none: uncategorized, or no language known),
+// except their own claim and ships sent back to them, which are theirs to
+// finish whatever they are.
 // SKIP LOCKED keeps two reviewers asking at once from getting the same ship.
 func (q *Queries) ClaimNextSubmission(ctx context.Context, arg ClaimNextSubmissionParams) (Submission, error) {
-	row := q.db.QueryRow(ctx, claimNextSubmission, arg.UserID, arg.Status)
+	row := q.db.QueryRow(ctx, claimNextSubmission,
+		arg.UserID,
+		arg.Status,
+		arg.Categories,
+		arg.Languages,
+	)
 	var i Submission
 	err := row.Scan(
 		&i.ID,
@@ -348,7 +366,7 @@ func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) 
 }
 
 const getSubmissionForReview = `-- name: GetSubmissionForReview :one
-select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page
+select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page
 from submissions
 join projects on projects.id = submissions.project_id
 join users on users.id = projects.user_id
@@ -407,6 +425,8 @@ func (q *Queries) GetSubmissionForReview(ctx context.Context, id int64) (GetSubm
 		&i.Project.ResubmitBlockedBy,
 		&i.Project.ResubmitBlockReason,
 		&i.Project.HoursStart,
+		&i.Project.Category,
+		&i.Project.RepoLanguage,
 		&i.User.ID,
 		&i.User.HcaID,
 		&i.User.SlackID,
@@ -744,6 +764,7 @@ func (q *Queries) ListProjectDays(ctx context.Context, arg ListProjectDaysParams
 
 const listProjectShipEvents = `-- name: ListProjectShipEvents :many
 select ship_events.id, ship_events.submission_id, ship_events.kind, ship_events.actor_id, ship_events.stage, ship_events.seconds, ship_events.message, ship_events.internal, ship_events.created_at, ship_events.edited_at, ship_events.deflation_reason, ship_events.blocks_resubmit, ship_events.redo, actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id,
+    coalesce(actor.role in ('admin', 'superadmin'), false)::boolean as by_admin,
     exists (
         select 1 from hard_reject_checks c
         where c.ship_event_id = ship_events.id and c.held and (c.verdict is null or c.verdict = 'requeued')
@@ -760,12 +781,14 @@ type ListProjectShipEventsRow struct {
 	ActorName     *string
 	ActorSlackID  *string
 	ActorHcaID    *string
+	ByAdmin       bool
 	HeldFromOwner bool
 }
 
 // A project's whole timeline, oldest first, with who did each thing.
 // held_from_owner: a hard reject its owner hasn't been told about, because
 // it's waiting for its check or the check put the ship back in the queue.
+// by_admin: whoever did it is an admin or superadmin now.
 func (q *Queries) ListProjectShipEvents(ctx context.Context, projectID int64) ([]ListProjectShipEventsRow, error) {
 	rows, err := q.db.Query(ctx, listProjectShipEvents, projectID)
 	if err != nil {
@@ -792,6 +815,7 @@ func (q *Queries) ListProjectShipEvents(ctx context.Context, projectID int64) ([
 			&i.ActorName,
 			&i.ActorSlackID,
 			&i.ActorHcaID,
+			&i.ByAdmin,
 			&i.HeldFromOwner,
 		); err != nil {
 			return nil, err
@@ -878,6 +902,8 @@ select
     submissions.claimed_by,
     submissions.claim_expires_at,
     projects.name as project_name,
+    projects.category,
+    projects.repo_language,
     users.id as user_id,
     users.name as user_name,
     users.slack_id,
@@ -943,6 +969,8 @@ type ListReviewQueueRow struct {
 	ClaimedBy         *int64
 	ClaimExpiresAt    *time.Time
 	ProjectName       string
+	Category          *string
+	RepoLanguage      *string
 	UserID            int64
 	UserName          string
 	SlackID           *string
@@ -984,6 +1012,8 @@ func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams
 			&i.ClaimedBy,
 			&i.ClaimExpiresAt,
 			&i.ProjectName,
+			&i.Category,
+			&i.RepoLanguage,
 			&i.UserID,
 			&i.UserName,
 			&i.SlackID,

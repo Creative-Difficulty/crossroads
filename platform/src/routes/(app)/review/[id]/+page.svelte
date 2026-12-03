@@ -13,6 +13,8 @@
 	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
 	import RejectionControls from '#lib/review/RejectionControls.svelte';
 	import FixLinks from '#lib/review/FixLinks.svelte';
+	import CategoryPicker from '#lib/review/CategoryPicker.svelte';
+	import { nextFilters, filtering } from '#lib/review/filters.svelte.js';
 	import UnifiedHistory from '#lib/review/UnifiedHistory.svelte';
 	import PrereviewPanel from '#lib/review/PrereviewPanel.svelte';
 	import GitHubPanel from '#lib/review/GitHubPanel.svelte';
@@ -255,9 +257,9 @@
 		const s = queueStage;
 		try {
 			if (stage && d.can_decide && !result) await api('POST', `/review/submissions/${id}/skip`);
-			const res = await api('POST', '/review/next', { stage: s });
+			const res = await api('POST', '/review/next', { stage: s, ...nextFilters() });
 			if (res) goto(`/review/${res.submission_id}`);
-			else nextMsg = `Nothing left in the ${STAGES[s].label.toLowerCase()} queue for you.`;
+			else nextMsg = `Nothing left in the ${STAGES[s].label.toLowerCase()} queue for you${filtering() ? " in the categories and languages you've picked" : ''}.`;
 		} catch (e) {
 			nextMsg = e.message;
 		} finally {
@@ -497,6 +499,7 @@
 						<span class="badge {statusTone(sub.status)}">{STATUS_LABELS[sub.status] ?? sub.status}</span>
 						{#if reship}<span class="badge">Re-ship</span>{/if}
 					</div>
+					<CategoryPicker project={p} editable={d.user.id !== session.me.id} onsaved={reloadAll} />
 					<button class="description" class:clipped={descClipped} bind:this={descEl} data-track="read-description" onclick={() => descClipped && descDialog.showModal()} tabindex={descClipped ? 0 : -1} aria-label={descClipped ? 'Read the whole description' : undefined}>{p.description}</button>
 					{#if descClipped}<button class="link-btn small read-all" data-track="read-description" onclick={() => descDialog.showModal()}>Read it all</button>{/if}
 					<dialog class="desc-dialog" bind:this={descDialog} aria-labelledby="desc-title">
@@ -647,9 +650,11 @@
 								<ol class="timeline">
 									{#each d.events as ev (ev.id)}
 										{@const hidden = ev.kind === 'internal_comment' || ev.kind === 'flagged' || (!ev.message && ev.internal)}
-										<li class:internal={hidden} class:other={ev.submission_id !== sub.id}>
+										{@const adminNote = ev.kind === 'internal_comment' && ev.by_admin}
+										<li class:internal={hidden && !adminNote} class:admin-note={adminNote} class:other={ev.submission_id !== sub.id}>
 											<div class="row between small">
 												<span>
+													{#if adminNote}<span class="admin-tag">Admin note</span>{/if}
 													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{ev.actor?.name ?? 'Someone'}</strong> {eventLabel(ev)}{/if}
 													{#if ev.seconds != null} · {hours(ev.seconds)}{/if}
 													<span class="muted"> · ship #{ev.submission_id}</span>
@@ -1124,6 +1129,11 @@
 	.timeline li p { margin: 0; }
 	.timeline li.internal { background: transparent; border: 2px dashed var(--deep); }
 	.timeline li.other { opacity: 0.7; }
+	/* A note an admin or superadmin left for reviewers: gold on black in
+	   every theme, and never faded, so nobody reviewing misses it. */
+	.timeline li.admin-note { background: #000; border: 2px solid #ffd23f; box-shadow: 0 0 12px rgb(255 210 63 / 0.25); color: #f1eee8; --muted: #b9b3a8; opacity: 1; }
+	.timeline li.admin-note .badge { background: rgb(255 255 255 / 0.16); color: #f1eee8; }
+	.admin-tag { margin-right: 6px; padding: 0 8px; border-radius: 999px; background: #ffd23f; color: #000; font-weight: 600; }
 	.pre { white-space: pre-wrap; }
 	.tiny { font-size: 14px; padding: 0 8px; }
 

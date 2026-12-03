@@ -23,7 +23,7 @@ on conflict (project_id, day) do update set seconds = excluded.seconds, updated_
 -- participants spent at least min_seconds on their projects, how many of
 -- their projects got any time, and the total; and how many participants
 -- used the platform, how many signed up, how many there were by the end
--- of the day, and the hours they shipped.
+-- of the day, the hours they shipped, and how many projects they shipped.
 with per_user as (
     select project_activity.day, projects.user_id,
         count(*) as projects, sum(project_activity.seconds) as seconds
@@ -49,7 +49,13 @@ select days.day::date as day,
     (select coalesce(sum(submissions.new_seconds), 0) from submissions
         join projects on projects.id = submissions.project_id
         join users on users.id = projects.user_id
-        where (submissions.submitted_at at time zone 'UTC')::date = days.day::date and users.role = 'participant')::bigint as shipped_seconds
+        where (submissions.submitted_at at time zone 'UTC')::date = days.day::date and users.role = 'participant')::bigint as shipped_seconds,
+    -- Projects shipped that day, whatever became of them. A project shipped
+    -- twice in a day (rejected and shipped again) counts once.
+    (select count(distinct submissions.project_id) from submissions
+        join projects on projects.id = submissions.project_id
+        join users on users.id = projects.user_id
+        where (submissions.submitted_at at time zone 'UTC')::date = days.day::date and users.role = 'participant')::integer as projects_shipped
 from generate_series(sqlc.arg(start_day)::date, sqlc.arg(end_day)::date, interval '1 day') as days (day)
 left join per_user on per_user.day = days.day::date
 group by days.day
