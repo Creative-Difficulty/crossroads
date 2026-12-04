@@ -371,7 +371,7 @@ Settled with the organizer while building this (Nov 3 and 4, 2026):
   - participants can't list milestones
   - `/api/me` doesn't include the address on file
   - there are no live updates and no pagination
-- **Cross-site deployment** would need CORS with credentials, `SameSite=None` cookies and CSRF tokens. Today it relies on being same-origin, plus `SameSite=Lax` and JSON bodies.
+- **Cross-site deployment** would need CORS with credentials, `SameSite=None` cookies and CSRF tokens. Today it relies on being same-origin. `SameSite=Lax` isn't enough for that, since every `hackclub.com` subdomain is same-site, so `sameOrigin` (`main.go`) refuses any write a browser sends from another origin (by `Sec-Fetch-Site`, or `Origin` against `Host`), and `decode` refuses a body whose `Content-Type` isn't JSON.
 - **No rate limiting.** Submitting calls Hackatime twice per request.
 - **No graceful shutdown,** and no Dockerfile or deployment config.
 - **Admin editing is incomplete:** milestones can't be edited or deleted, and stamp types and box types can't be deleted. A review can't be undone; fix mistakes with stamp adjustments. Fulfilled orders can't be cancelled.

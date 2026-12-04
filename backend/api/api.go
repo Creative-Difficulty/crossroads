@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -236,9 +237,17 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 }
 
 // decode reads a JSON request body into v and rejects fields v doesn't have.
-// An empty body is the same as {}. If it returns false, it has already
+// An empty body is the same as {}. A body that says it's anything but JSON is
+// refused: an HTML form on another site can post text/plain that reads as
+// JSON, but it can't set the type. If it returns false, it has already
 // responded.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		if media, _, err := mime.ParseMediaType(ct); err != nil || media != "application/json" {
+			respond.Error(w, http.StatusUnsupportedMediaType, "Send the body as application/json.")
+			return false
+		}
+	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(v); err != nil && !errors.Is(err, io.EOF) {

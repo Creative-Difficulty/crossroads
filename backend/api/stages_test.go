@@ -483,6 +483,29 @@ func TestSimultaneousNextsGiveDifferentShips(t *testing.T) {
 	}
 }
 
+func TestSendingBackYourOwnReview(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newReviewer(t)
+	hq := e.newStageReviewer(t, "UHQ", false, false, true)
+	_, id := e.shipFor(t, "U1", 3)
+	e.decide(t, reviewer, id, map[string]any{"action": "approve", "send_to_fraud": true})
+
+	// From the fraud check and from HQ's queue: a send-back is paid, so
+	// their own can't be theirs to send.
+	for _, stage := range []string{"fraud_check", "awaiting_hq"} {
+		status, result := e.decide(t, reviewer, id, map[string]any{"action": "send_back", "internal_notes": "again"})
+		if status != http.StatusForbidden || result.Submission.Status != "" {
+			t.Errorf("sending their own review back from %s: got %d, want 403", stage, status)
+		}
+		if stage == "fraud_check" {
+			e.decide(t, reviewer, id, map[string]any{"action": "approve"})
+		}
+	}
+	if status, result := e.decide(t, hq, id, map[string]any{"action": "send_back", "internal_notes": "hours look high"}); status != http.StatusOK || result.Submission.Status != "pending" {
+		t.Errorf("someone else sending it back: got %d %q", status, result.Submission.Status)
+	}
+}
+
 func TestApprovingMoreThanHackatime(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t) // can sign off too, but an override still waits for HQ
@@ -508,8 +531,17 @@ func TestApprovingMoreThanHackatime(t *testing.T) {
 	if e.stamps(t, user) != 0 {
 		t.Error("paid before HQ signed off")
 	}
+	// Over Hackatime takes a second person: the reviewer can't sign off
+	// their own override, even with HQ powers.
+	if status, _ := e.decide(t, reviewer, id, map[string]any{"action": "approve"}); status != http.StatusForbidden {
+		t.Errorf("signing off their own override: got %d, want 403", status)
+	}
+	if e.stamps(t, user) != 0 {
+		t.Error("paid on the reviewer's own sign-off")
+	}
 	// HQ keeps the override without restating it.
-	status, result = e.decide(t, reviewer, id, map[string]any{"action": "approve"})
+	hq := e.newStageReviewer(t, "UHQ", false, false, true)
+	status, result = e.decide(t, hq, id, map[string]any{"action": "approve"})
 	if status != http.StatusOK || result.StampsPaid != 50 {
 		t.Errorf("sign-off: got %d, paid %d, want 50 for 5 hours", status, result.StampsPaid)
 	}
