@@ -1,5 +1,5 @@
 <script>
-	// Reviewer pay, for superadmins (backend/api/compensation.go). Each review
+	// Reviewer pay, for admins (backend/api/compensation.go). Each review
 	// is worth 4 tickets or 60¢, more in a crunch period; a soft reject 1
 	// ticket or 15¢; a hard reject a full review once it's upheld. A
 	// reviewer's first 10 reviews are a trial, worth 45 tickets, paid when you
@@ -23,7 +23,7 @@
 	async function load() {
 		error = '';
 		try {
-			data = await get('/superadmin/reviewer-pay');
+			data = await get('/admin/reviewer-pay');
 		} catch (e) {
 			error = e.message;
 		}
@@ -61,14 +61,14 @@
 		const who = chosen.length === 1 ? chosen[0].name : plural(chosen.length, 'reviewer');
 		if (!confirm(`Give ${who} ${tickets(total)}? Their reviews are marked paid.`)) return;
 		run(async () => {
-			await api('POST', '/superadmin/reviewer-pay/tickets', { payments: chosen.map((r) => ({ reviewer_id: r.id, tickets: r.owed_tickets })) });
+			await api('POST', '/admin/reviewer-pay/tickets', { payments: chosen.map((r) => ({ reviewer_id: r.id, tickets: r.owed_tickets })) });
 			picked = {};
 		}, `Gave ${who} ${tickets(total)}.`);
 	}
 	function passTrial(r) {
 		const pays = r.trial.applies && !r.trial.paid;
 		if (!confirm(`Pass ${r.name}'s trial?${pays ? ` They get ${tickets(r.trial.tickets)} now, and the rest of their reviews can be paid.` : ''}`)) return;
-		run(() => api('POST', `/superadmin/reviewer-pay/reviewers/${r.id}/trial`), `${r.name} passed their trial.`);
+		run(() => api('POST', `/admin/reviewer-pay/reviewers/${r.id}/trial`), `${r.name} passed their trial.`);
 	}
 	function setContractor(r, on, input) {
 		const ask = on
@@ -78,19 +78,19 @@
 			input.checked = !on; // put the box back
 			return;
 		}
-		run(() => api('PATCH', `/superadmin/reviewer-pay/reviewers/${r.id}`, { usd_enabled: on }),
+		run(() => api('PATCH', `/admin/reviewer-pay/reviewers/${r.id}`, { usd_enabled: on }),
 			on ? `${r.name} can be paid in dollars now. They pick it on their Compensation tab.` : `${r.name} is paid in tickets again.`);
 	}
 	function payInvoice(inv) {
 		if (!confirm(`Mark ${inv.number} paid? Only do this once you've sent ${inv.reviewer_name} ${money(inv.cents)}: nothing is sent from here.`)) return;
-		run(() => api('POST', `/superadmin/review-invoices/${inv.id}/paid`), `${inv.number} is paid.`);
+		run(() => api('POST', `/admin/review-invoices/${inv.id}/paid`), `${inv.number} is paid.`);
 	}
 	function cancelInvoice(inv) {
 		if (!confirm(`Cancel ${inv.number}? Its reviews go back to unpaid, for ${inv.reviewer_name}'s next invoice.`)) return;
 		run(() => api('POST', `/review/compensation/invoices/${inv.id}/cancel`), `${inv.number} is canceled.`);
 	}
 	function setAuto(on) {
-		run(() => api('PATCH', '/superadmin/reviewer-pay/settings', { auto_pay_tickets: on }),
+		run(() => api('PATCH', '/admin/reviewer-pay/settings', { auto_pay_tickets: on }),
 			on ? 'Tickets are paid automatically now, for days that are over.' : 'Tickets are only paid from here now.');
 	}
 
@@ -109,13 +109,13 @@
 		const body = { name: c.name, starts_at: new Date(c.starts).toISOString(), ends_at: new Date(c.ends).toISOString(),
 			tickets_per_review: Math.floor(Number(c.tickets)), cents_per_review: Math.round(Number(c.cents)) };
 		run(async () => {
-			await api(c.id ? 'PATCH' : 'POST', c.id ? `/superadmin/crunch-periods/${c.id}` : '/superadmin/crunch-periods', body);
+			await api(c.id ? 'PATCH' : 'POST', c.id ? `/admin/crunch-periods/${c.id}` : '/admin/crunch-periods', body);
 			crunch = null;
 		}, 'Saved. Unpaid reviews in it are worth the new rate.');
 	}
 	function deleteCrunch(c) {
 		if (!confirm(`Delete "${c.name}"? Its unpaid reviews go back to the normal rate.`)) return;
-		run(() => api('DELETE', `/superadmin/crunch-periods/${c.id}`), `Deleted "${c.name}".`);
+		run(() => api('DELETE', `/admin/crunch-periods/${c.id}`), `Deleted "${c.name}".`);
 	}
 	const when = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 	const methodLabel = (r) => (r.method === 'usd' ? 'Dollars' : r.asked === 'usd' ? 'Tickets (asked for dollars)' : 'Tickets');

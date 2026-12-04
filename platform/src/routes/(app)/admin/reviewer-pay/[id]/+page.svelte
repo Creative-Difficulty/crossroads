@@ -1,6 +1,6 @@
 <script>
 	// Admin → Reviewer pay → a reviewer: their Compensation tab exactly as
-	// they see it, for superadmins (GET /superadmin/reviewer-pay/reviewers/{id}/compensation).
+	// they see it, for admins (GET /admin/reviewer-pay/reviewers/{id}/compensation).
 	// Read only: nothing here changes how they're paid.
 	import { page } from '$app/state';
 	import Compensation from '#lib/review/Compensation.svelte';
