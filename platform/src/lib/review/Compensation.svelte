@@ -2,8 +2,8 @@
 	// The review page's Compensation tab: what the viewer's reviews have
 	// earned, a calendar of them (days turn green once they're paid), how
 	// they're paid, and, for contractors paid in dollars, invoices.
-	// GET /review/compensation, backend/api/compensation.go. With userId, a
-	// superadmin sees that reviewer's tab as they see it, read only.
+	// GET /review/compensation, backend/api/compensation.go. With userId, an
+	// admin sees that reviewer's tab as they see it, read only.
 	// onload gets each answer (the admin view uses it for the name).
 	let { userId = null, onload } = $props();
 	const readOnly = $derived(userId != null);
@@ -25,7 +25,7 @@
 	async function load() {
 		error = '';
 		try {
-			data = await get(readOnly ? `/superadmin/reviewer-pay/reviewers/${userId}/compensation` : '/review/compensation');
+			data = await get(readOnly ? `/admin/reviewer-pay/reviewers/${userId}/compensation` : '/review/compensation');
 			onload?.(data);
 		} catch (e) {
 			error = e.message;

@@ -1,6 +1,6 @@
 <script>
 	// A reviewer's invoice for their reviews, ready to print or save as a PDF
-	// (GET /review/compensation/invoices/{id}). Its owner or a superadmin can
+	// (GET /review/compensation/invoices/{id}). Its owner or an admin can
 	// see it.
 	import { page } from '$app/state';
 	import { get } from '#lib/api.js';
