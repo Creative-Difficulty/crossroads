@@ -328,6 +328,11 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		if s.Status == db.SubmissionStatusPending {
 			return out, problem(http.StatusConflict, "It's already waiting for a reviewer.")
 		}
+		// A send-back is paid as a review, so sending their own back, redoing
+		// it and sending it back again would pay one person without end.
+		if s.ReviewerID != nil && *s.ReviewerID == reviewer.ID {
+			return out, problem(http.StatusForbidden, "It's your own review, so someone else has to send it back.")
+		}
 		// Back to the reviewer who approved it, to change their review,
 		// with what they wrote to start from. The note says what to change.
 		event.Kind = db.ShipEventKindSentBack
@@ -408,6 +413,11 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		}
 		if err := checkOverride(&s, seconds, d.OverrideReason); err != nil {
 			return out, err
+		}
+		// Over Hackatime always takes a second person, here as well as at
+		// the first stage's shortcut.
+		if s.OverrideReason != nil && s.ReviewerID != nil && *s.ReviewerID == reviewer.ID {
+			return out, problem(http.StatusForbidden, "You approved this over Hackatime's hours, so someone else has to sign it off.")
 		}
 		if err := deflate(*s.ApprovedSeconds, seconds); err != nil {
 			return out, err

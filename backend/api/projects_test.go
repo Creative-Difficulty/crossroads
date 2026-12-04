@@ -779,3 +779,29 @@ func TestListHackatimeProjects(t *testing.T) {
 		}
 	}
 }
+
+// A form on another site can post text/plain that reads as JSON, so a body
+// has to say it's JSON, or say nothing (a script).
+func TestBodiesHaveToBeJSON(t *testing.T) {
+	e := newEnv(t)
+	user := e.newUser(t, "U1")
+	for contentType, want := range map[string]int{
+		"text/plain":                        http.StatusUnsupportedMediaType,
+		"application/x-www-form-urlencoded": http.StatusUnsupportedMediaType,
+		"multipart/form-data; boundary=x":   http.StatusUnsupportedMediaType,
+		"application/json":                  http.StatusCreated,
+		"application/json; charset=utf-8":   http.StatusCreated,
+		"":                                  http.StatusCreated,
+	} {
+		// What a form with enctype=text/plain and one input sends.
+		req := httptest.NewRequest("POST", "/api/projects", strings.NewReader(`{"name":"Formed","description":"`+`="}`))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		e.router.ServeHTTP(rec, req.WithContext(auth.WithUser(req.Context(), user)))
+		if rec.Code != want {
+			t.Errorf("Content-Type %q: got %d %s, want %d", contentType, rec.Code, rec.Body.String(), want)
+		}
+	}
+}

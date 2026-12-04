@@ -31,6 +31,7 @@ import (
 	"github.com/scherepi/crossroads-backend/hackatime"
 	"github.com/scherepi/crossroads-backend/hca"
 	"github.com/scherepi/crossroads-backend/linkcheck"
+	"github.com/scherepi/crossroads-backend/respond"
 	"github.com/scherepi/crossroads-backend/slack"
 	"github.com/scherepi/crossroads-backend/slackclicks"
 	"github.com/scherepi/crossroads-backend/unified"
@@ -273,7 +274,7 @@ func main() {
 	r := chi.NewRouter()
 	// Which days each person uses the platform, for the admin activity page.
 	visits := &activity.Visits{Queries: db.New(pool)}
-	r.Use(middleware.Logger, middleware.Recoverer, a.LoadSession, visits.Record)
+	r.Use(middleware.Logger, middleware.Recoverer, sameOrigin, a.LoadSession, visits.Record)
 	// Every write to /auth and /api by someone signed in, or Sidekick, goes in
 	// the audit log (package audit). The Slack bot's clicks have their own
 	// table, and /dev is only local.
@@ -307,6 +308,19 @@ func main() {
 
 	log.Printf("listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, r))
+}
+
+// sameOrigin refuses a write that a browser sent from another origin: a page
+// on another hackclub.com subdomain is same-site, so SameSite=Lax still sends
+// the session cookie with its forms. Requests that aren't from a browser
+// (Sidekick, the Slack bot, scripts) have no Origin or Sec-Fetch-Site and
+// pass; they have no cookie to ride on.
+func sameOrigin(next http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		respond.Error(w, http.StatusForbidden, "That request came from another site.")
+	}))
+	return protection.Handler(next)
 }
 
 // runsLocally reports whether this looks like a developer's machine: sign-in
