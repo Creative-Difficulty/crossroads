@@ -75,7 +75,7 @@ func TestLeadMultiplier(t *testing.T) {
 	// Past their trials (Nov 1, before bonuses), which pay 45 tickets.
 	for prefix, r := range map[string]*db.User{"UTA": ada, "UTB": bo} {
 		e.trialReviews(t, r, prefix)
-		e.mustCall(t, super, http.StatusOK, "POST", "/api/superadmin/reviewer-pay/reviewers/"+itoa(r.ID)+"/trial", nil, nil)
+		e.mustCall(t, super, http.StatusOK, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(r.ID)+"/trial", nil, nil)
 	}
 
 	e.reviewNow(t, ada, "UM1", approve)   // Ada 1, alone: lead
@@ -94,7 +94,7 @@ func TestLeadMultiplier(t *testing.T) {
 	}
 
 	// Paying Ada: what each review was paid adds up to what was paid.
-	e.mustCall(t, super, http.StatusCreated, "POST", "/api/superadmin/reviewer-pay/tickets",
+	e.mustCall(t, super, http.StatusCreated, "POST", "/api/admin/reviewer-pay/tickets",
 		map[string]any{"payments": []map[string]any{{"reviewer_id": ada.ID, "tickets": 9}}}, nil)
 	var sum int64
 	if err := e.pool.QueryRow(context.Background(), `select coalesce(sum(pe.amount), 0) from review_payment_events pe
@@ -107,7 +107,7 @@ func TestLeadMultiplier(t *testing.T) {
 
 	// A crunch period put in now reprices Bo's unpaid reviews, keeping the
 	// multiplier; Ada's paid ones stay as they were.
-	e.mustCall(t, super, http.StatusCreated, "POST", "/api/superadmin/crunch-periods", map[string]any{"name": "Rush",
+	e.mustCall(t, super, http.StatusCreated, "POST", "/api/admin/crunch-periods", map[string]any{"name": "Rush",
 		"starts_at": time.Now().Add(-time.Hour), "ends_at": time.Now().Add(time.Hour), "tickets_per_review": 10, "cents_per_review": 150}, nil)
 	if b := e.compensation(t, bo); b.Owed.Tickets != 11 || b.Owed.Cents != 167 {
 		t.Errorf("Bo after the crunch: %+v", b.Owed) // 10 + 1.1; 150 + 16.5

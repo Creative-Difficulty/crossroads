@@ -187,10 +187,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Patch("/shop-items/{itemID}", a.adminUpdateShopItem)
 		r.Get("/orders", a.adminListOrders)
 		r.Patch("/orders/{orderID}", a.adminUpdateOrder)
-	})
-	r.Route("/superadmin", func(r chi.Router) {
-		r.Use(auth.RequireRole(db.UserRoleSuperadmin))
-		r.Get("/audit-log", a.superadminAuditLog)
+		// Reviewer pay (compensation.go). Nobody can pay themselves.
 		r.Get("/reviewer-pay", a.adminReviewerPay)
 		r.Get("/reviewer-pay/reviewers/{userID}/compensation", a.adminReviewerCompensation)
 		r.Post("/reviewer-pay/tickets", a.adminPayTickets)
@@ -201,6 +198,10 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Post("/crunch-periods", a.adminCreateCrunch)
 		r.Patch("/crunch-periods/{periodID}", a.adminUpdateCrunch)
 		r.Delete("/crunch-periods/{periodID}", a.adminDeleteCrunch)
+	})
+	r.Route("/superadmin", func(r chi.Router) {
+		r.Use(auth.RequireRole(db.UserRoleSuperadmin))
+		r.Get("/audit-log", a.superadminAuditLog)
 		r.Get("/announcements", a.listAnnouncements)
 		r.Post("/announcements", a.createAnnouncement)
 		r.Post("/announcements/test", a.testAnnouncement)

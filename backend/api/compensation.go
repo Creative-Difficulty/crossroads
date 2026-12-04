@@ -2,7 +2,7 @@ package api
 
 // Reviewer compensation: what each review is worth, a reviewer's own view of
 // it (the review page's Compensation tab), dollar invoices, and paying (the
-// admin page's Reviewer pay tab, for superadmins).
+// admin page's Reviewer pay tab, for admins).
 //
 // A review is what GET /review/stats counts, except redos. It's worth:
 //
@@ -19,12 +19,12 @@ package api
 // started passed (migration 47), and anyone some of whose first 10 were
 // already paid the old way has no trial: those reviews are paid one by one.
 //
-// Reviewers are paid in tickets, or in dollars if they asked and a superadmin
+// Reviewers are paid in tickets, or in dollars if they asked and an admin
 // set them up as a contractor. Tickets go to them as a stamp adjustment, when
-// a superadmin pays them, or automatically for days that are over if that's
+// an admin pays them, or automatically for days that are over if that's
 // switched on. Dollars are invoiced: a contractor makes an invoice for
 // everything they're owed, which fixes its reviews and amounts, and a
-// superadmin marks it paid once the money's sent. What each review was paid
+// admin marks it paid once the money's sent. What each review was paid
 // is kept with it (review_payment_events), so nothing is paid twice and a
 // change of rate only changes what's unpaid.
 
@@ -461,8 +461,8 @@ func (a *API) compensation(w http.ResponseWriter, r *http.Request) {
 }
 
 // adminReviewerCompensation is GET
-// /superadmin/reviewer-pay/reviewers/{userID}/compensation: exactly what
-// that reviewer's Compensation tab shows them, for a superadmin to see it
+// /admin/reviewer-pay/reviewers/{userID}/compensation: exactly what
+// that reviewer's Compensation tab shows them, for an admin to see it
 // from their side. Read only.
 func (a *API) adminReviewerCompensation(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "userID")
@@ -570,7 +570,7 @@ func (a *API) writeCompensation(w http.ResponseWriter, r *http.Request, viewer *
 const railyard = "#crossroads-railyard"
 
 // setPayMethod is PUT /review/compensation/method {"method": "tickets" | "usd"}.
-// Dollars only for contractors, which a superadmin sets up.
+// Dollars only for contractors, which an admin sets up.
 func (a *API) setPayMethod(w http.ResponseWriter, r *http.Request) {
 	viewer := auth.User(r.Context())
 	var body struct {
@@ -663,8 +663,8 @@ func (a *API) createInvoice(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusCreated, toInvoiceJSON(invoice, viewer.Name))
 }
 
-// invoiceFor loads an invoice the viewer may see: their own, or any for a
-// superadmin.
+// invoiceFor loads an invoice the viewer may see: their own, or any for an
+// admin.
 func (a *API) invoiceFor(w http.ResponseWriter, r *http.Request) (db.GetReviewInvoiceRow, bool) {
 	viewer := auth.User(r.Context())
 	id, ok := idParam(w, r, "invoiceID")
@@ -732,7 +732,7 @@ func (a *API) getInvoice(w http.ResponseWriter, r *http.Request) {
 }
 
 // cancelInvoice is POST /review/compensation/invoices/{invoiceID}/cancel: an
-// open invoice, by whoever made it or a superadmin. Its reviews can go on
+// open invoice, by whoever made it or an admin. Its reviews can go on
 // another.
 func (a *API) cancelInvoice(w http.ResponseWriter, r *http.Request) {
 	viewer := auth.User(r.Context())
@@ -752,10 +752,10 @@ func (a *API) cancelInvoice(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, toInvoiceJSON(invoice, row.ReviewerName))
 }
 
-// ---- Paying (superadmins) ----
+// ---- Paying (admins) ----
 
 // canPayInUSD is whether someone can see and record dollar payments.
-func canPayInUSD(u *db.User) bool { return u.Role == db.UserRoleSuperadmin }
+func canPayInUSD(u *db.User) bool { return u.Role.IsAdmin() }
 
 type trialReviewJSON struct {
 	SubmissionID int64     `json:"submission_id"`
@@ -810,7 +810,7 @@ func ticketsDue(acc *reviewerAccount, before string) (trial bool, reviews []pric
 	return trial, reviews, total
 }
 
-// adminReviewerPay is GET /superadmin/reviewer-pay: every reviewer and what
+// adminReviewerPay is GET /admin/reviewer-pay: every reviewer and what
 // they're owed, the open and recent invoices, the crunch periods, the latest
 // payments, and whether tickets are paid automatically.
 func (a *API) adminReviewerPay(w http.ResponseWriter, r *http.Request) {
@@ -911,7 +911,7 @@ func decisionName(kind db.ShipEventKind, hard bool) string {
 	return decisionLabel(kind)
 }
 
-// adminUpdateReviewerPay is PATCH /superadmin/reviewer-pay/reviewers/{userID}
+// adminUpdateReviewerPay is PATCH /admin/reviewer-pay/reviewers/{userID}
 // {"usd_enabled": true}: setting someone up as a contractor, who can be paid
 // in dollars, or not. Turning it off moves them back to tickets.
 func (a *API) adminUpdateReviewerPay(w http.ResponseWriter, r *http.Request) {
@@ -931,7 +931,7 @@ func (a *API) adminUpdateReviewerPay(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, "Say whether they can be paid in dollars: usd_enabled.")
 		return
 	case id == viewer.ID:
-		respond.Error(w, http.StatusForbidden, "You can't change how you're paid. Ask another superadmin.")
+		respond.Error(w, http.StatusForbidden, "You can't change how you're paid. Ask another admin.")
 		return
 	}
 	if _, err := a.Queries.GetUser(r.Context(), id); errors.Is(err, pgx.ErrNoRows) {
@@ -958,7 +958,7 @@ func (a *API) adminUpdateReviewerPay(w http.ResponseWriter, r *http.Request) {
 	}{profile.UsdEnabled, profile.Method})
 }
 
-// adminPassTrial is POST /superadmin/reviewer-pay/reviewers/{userID}/trial:
+// adminPassTrial is POST /admin/reviewer-pay/reviewers/{userID}/trial:
 // an admin looked over their first 10 reviews and they're fine. Pays the
 // trial's 45 tickets, and from then on the rest of their reviews can be paid.
 func (a *API) adminPassTrial(w http.ResponseWriter, r *http.Request) {
@@ -968,7 +968,7 @@ func (a *API) adminPassTrial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == viewer.ID {
-		respond.Error(w, http.StatusForbidden, "You can't pass your own trial. Ask another superadmin.")
+		respond.Error(w, http.StatusForbidden, "You can't pass your own trial. Ask another admin.")
 		return
 	}
 	tx, err := a.Pool.Begin(r.Context())
@@ -1022,14 +1022,14 @@ func (a *API) adminPassTrial(w http.ResponseWriter, r *http.Request) {
 	}{paid})
 }
 
-// ticketPayment is one reviewer in POST /superadmin/reviewer-pay/tickets:
+// ticketPayment is one reviewer in POST /admin/reviewer-pay/tickets:
 // tickets is what the admin saw they're owed.
 type ticketPayment struct {
 	ReviewerID int64 `json:"reviewer_id"`
 	Tickets    int64 `json:"tickets"`
 }
 
-// adminPayTickets is POST /superadmin/reviewer-pay/tickets
+// adminPayTickets is POST /admin/reviewer-pay/tickets
 //
 //	{"payments": [{"reviewer_id": 3, "tickets": 52}]}
 //
@@ -1057,7 +1057,7 @@ func (a *API) adminPayTickets(w http.ResponseWriter, r *http.Request) {
 	for _, p := range body.Payments {
 		switch {
 		case p.ReviewerID == admin.ID:
-			respond.Error(w, http.StatusForbidden, "You can't pay yourself. Ask another superadmin.")
+			respond.Error(w, http.StatusForbidden, "You can't pay yourself. Ask another admin.")
 			return
 		case seen[p.ReviewerID]:
 			respond.Error(w, http.StatusUnprocessableEntity, "Each reviewer can only be in a payment once.")
@@ -1192,7 +1192,7 @@ func reviewPayNote(reviews int, first, last string) string {
 	return fmt.Sprintf("Reviewer pay: %d review%s, %s.", reviews, plural(reviews), when)
 }
 
-// adminPayInvoice is POST /superadmin/review-invoices/{invoiceID}/paid: the
+// adminPayInvoice is POST /admin/review-invoices/{invoiceID}/paid: the
 // money's been sent, so its reviews are paid.
 func (a *API) adminPayInvoice(w http.ResponseWriter, r *http.Request) {
 	admin := auth.User(r.Context())
@@ -1218,7 +1218,7 @@ func (a *API) adminPayInvoice(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case invoice.ReviewerID == admin.ID:
-		respond.Error(w, http.StatusForbidden, "You can't pay yourself. Ask another superadmin.")
+		respond.Error(w, http.StatusForbidden, "You can't pay yourself. Ask another admin.")
 		return
 	case invoice.PaymentID != nil:
 		respond.Error(w, http.StatusConflict, "It's already been paid.")
@@ -1256,7 +1256,7 @@ func (a *API) adminPayInvoice(w http.ResponseWriter, r *http.Request) {
 
 func dollarsText(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
 
-// crunchFields is the body of POST and PATCH /superadmin/crunch-periods.
+// crunchFields is the body of POST and PATCH /admin/crunch-periods.
 // Times are RFC 3339.
 type crunchFields struct {
 	Name             string    `json:"name"`
@@ -1281,7 +1281,7 @@ func (c *crunchFields) problem() string {
 	return ""
 }
 
-// adminCreateCrunch is POST /superadmin/crunch-periods: reviews made between
+// adminCreateCrunch is POST /admin/crunch-periods: reviews made between
 // starts_at and ends_at pay tickets_per_review or cents_per_review.
 func (a *API) adminCreateCrunch(w http.ResponseWriter, r *http.Request) {
 	admin := auth.User(r.Context())
@@ -1306,7 +1306,7 @@ func (a *API) adminCreateCrunch(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusCreated, toCrunchJSON(c))
 }
 
-// adminUpdateCrunch is PATCH /superadmin/crunch-periods/{periodID}, with
+// adminUpdateCrunch is PATCH /admin/crunch-periods/{periodID}, with
 // every field. Reviews already paid or invoiced keep what they were.
 func (a *API) adminUpdateCrunch(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "periodID")
@@ -1384,7 +1384,7 @@ func (a *API) withCrunchChange(ctx context.Context, id int64, change func(q *db.
 	return tx.Commit(ctx)
 }
 
-// adminDeleteCrunch is DELETE /superadmin/crunch-periods/{periodID}.
+// adminDeleteCrunch is DELETE /admin/crunch-periods/{periodID}.
 func (a *API) adminDeleteCrunch(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "periodID")
 	if !ok {
@@ -1406,9 +1406,9 @@ func (a *API) adminDeleteCrunch(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// adminReviewPaySettings is PATCH /superadmin/reviewer-pay/settings
+// adminReviewPaySettings is PATCH /admin/reviewer-pay/settings
 // {"auto_pay_tickets": true}: pay tickets automatically, for days that are
-// over (RunReviewTicketPayouts), as the superadmin who switched it on.
+// over (RunReviewTicketPayouts), as the admin who switched it on.
 func (a *API) adminReviewPaySettings(w http.ResponseWriter, r *http.Request) {
 	admin := auth.User(r.Context())
 	var body struct {

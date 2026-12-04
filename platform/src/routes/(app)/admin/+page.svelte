@@ -30,8 +30,9 @@
 		stamps: ['Special stamp types', StampTypes],
 		boxes: ['Box types', BoxTypes],
 		milestones: ['Milestones', Milestones],
+		pay: ['Reviewer pay', ReviewerPay],
 		// Only superadmins can use these; the backend checks too.
-		...(isSuperadmin() ? { pay: ['Reviewer pay', ReviewerPay], announce: ['Announce', Announce], audit: ['Audit log', AuditLog] } : {})
+		...(isSuperadmin() ? { announce: ['Announce', Announce], audit: ['Audit log', AuditLog] } : {})
 	});
 	// ?tab=usage was its own tab before it joined Review stats.
 	const wanted = $derived(page.url.searchParams.get('tab') === 'usage' ? 'reviewers' : page.url.searchParams.get('tab'));

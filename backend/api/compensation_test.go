@@ -121,7 +121,7 @@ type payOverview struct {
 func (e *env) payOverview(t *testing.T, super *db.User) payOverview {
 	t.Helper()
 	var o payOverview
-	e.mustCall(t, super, http.StatusOK, "GET", "/api/superadmin/reviewer-pay", nil, &o)
+	e.mustCall(t, super, http.StatusOK, "GET", "/api/admin/reviewer-pay", nil, &o)
 	return o
 }
 
@@ -149,14 +149,14 @@ func TestTrialReviews(t *testing.T) {
 		t.Fatalf("overview: %+v", o)
 	}
 	// Nothing to pay yet, and nobody passes their own.
-	if status := e.call(t, super, "POST", "/api/superadmin/reviewer-pay/tickets", map[string]any{"payments": []map[string]any{{"reviewer_id": reviewer.ID, "tickets": 4}}}, nil); status != http.StatusConflict {
+	if status := e.call(t, super, "POST", "/api/admin/reviewer-pay/tickets", map[string]any{"payments": []map[string]any{{"reviewer_id": reviewer.ID, "tickets": 4}}}, nil); status != http.StatusConflict {
 		t.Errorf("paying before the trial passed: %d, want 409", status)
 	}
-	if status := e.call(t, super, "POST", "/api/superadmin/reviewer-pay/reviewers/"+itoa(super.ID)+"/trial", nil, nil); status != http.StatusForbidden {
+	if status := e.call(t, super, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(super.ID)+"/trial", nil, nil); status != http.StatusForbidden {
 		t.Errorf("passing your own trial: %d, want 403", status)
 	}
 
-	e.mustCall(t, super, http.StatusOK, "POST", "/api/superadmin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
+	e.mustCall(t, super, http.StatusOK, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
 	if got := e.stamps(t, reviewer); got != 45 {
 		t.Errorf("after passing the trial: %d tickets, want 45", got)
 	}
@@ -164,7 +164,7 @@ func TestTrialReviews(t *testing.T) {
 	if c.State != "open" || !c.Trial.Paid || c.Owed.Tickets != 4 || c.Owed.Cents != 60 || c.PaidTickets != 45 {
 		t.Errorf("after passing: %+v", c)
 	}
-	if status := e.call(t, super, "POST", "/api/superadmin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil); status != http.StatusConflict {
+	if status := e.call(t, super, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil); status != http.StatusConflict {
 		t.Errorf("passing it twice: %d, want 409", status)
 	}
 }
@@ -177,7 +177,7 @@ func TestReviewRates(t *testing.T) {
 	hq := e.newStageReviewer(t, "UHQ", true, true, true)
 	super := e.newSuperadmin(t)
 	e.trialReviews(t, reviewer, "UR")
-	e.mustCall(t, super, http.StatusOK, "POST", "/api/superadmin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
+	e.mustCall(t, super, http.StatusOK, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
 
 	e.reviewAt(t, reviewer, "U1", approve, et(t, "2026-11-17 12:00"))              // launch crunch: 5, 75¢
 	e.reviewAt(t, reviewer, "U2", approve, et(t, "2026-11-20 10:30"))              // after it: 4, 60¢
@@ -206,12 +206,12 @@ func TestReviewRates(t *testing.T) {
 
 	// Paying: what the admin saw, or nothing.
 	pay := func(tickets int64) int {
-		return e.call(t, super, "POST", "/api/superadmin/reviewer-pay/tickets", map[string]any{"payments": []map[string]any{{"reviewer_id": reviewer.ID, "tickets": tickets}}}, nil)
+		return e.call(t, super, "POST", "/api/admin/reviewer-pay/tickets", map[string]any{"payments": []map[string]any{{"reviewer_id": reviewer.ID, "tickets": tickets}}}, nil)
 	}
 	if status := pay(18); status != http.StatusConflict {
 		t.Errorf("paying the wrong amount: %d, want 409", status)
 	}
-	if status := e.call(t, super, "POST", "/api/superadmin/reviewer-pay/tickets", map[string]any{"payments": []map[string]any{{"reviewer_id": super.ID, "tickets": 1}}}, nil); status != http.StatusForbidden {
+	if status := e.call(t, super, "POST", "/api/admin/reviewer-pay/tickets", map[string]any{"payments": []map[string]any{{"reviewer_id": super.ID, "tickets": 1}}}, nil); status != http.StatusForbidden {
 		t.Errorf("paying yourself: %d, want 403", status)
 	}
 	if status := pay(19); status != http.StatusCreated {
@@ -245,7 +245,7 @@ func TestInvoices(t *testing.T) {
 	other := e.newStageReviewer(t, "UOTHER", true, false, false)
 	super := e.newSuperadmin(t)
 	e.trialReviews(t, reviewer, "UI")
-	e.mustCall(t, super, http.StatusOK, "POST", "/api/superadmin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
+	e.mustCall(t, super, http.StatusOK, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
 	e.reviewAt(t, reviewer, "U1", approve, et(t, "2026-11-23 12:00"))
 	e.reviewAt(t, reviewer, "U2", approve, et(t, "2026-11-23 13:00"))
 
@@ -256,7 +256,7 @@ func TestInvoices(t *testing.T) {
 	if status := e.call(t, reviewer, "POST", "/api/review/compensation/invoices", nil, nil); status != http.StatusForbidden {
 		t.Errorf("invoicing in tickets: %d, want 403", status)
 	}
-	e.mustCall(t, super, http.StatusOK, "PATCH", "/api/superadmin/reviewer-pay/reviewers/"+itoa(reviewer.ID), map[string]any{"usd_enabled": true}, nil)
+	e.mustCall(t, super, http.StatusOK, "PATCH", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID), map[string]any{"usd_enabled": true}, nil)
 	e.mustCall(t, reviewer, http.StatusOK, "PUT", "/api/review/compensation/method", map[string]any{"method": "usd"}, nil)
 
 	type invoice struct {
@@ -292,7 +292,7 @@ func TestInvoices(t *testing.T) {
 		t.Errorf("lines: %+v", inv.Lines)
 	}
 
-	paid := "/api/superadmin/review-invoices/" + itoa(inv.ID) + "/paid"
+	paid := "/api/admin/review-invoices/" + itoa(inv.ID) + "/paid"
 	if status := e.call(t, reviewer, "POST", paid, nil, nil); status != http.StatusForbidden {
 		t.Errorf("a reviewer marking it paid: %d, want 403", status)
 	}
@@ -320,7 +320,7 @@ func TestInvoices(t *testing.T) {
 	}
 
 	// No longer a contractor: back to tickets.
-	e.mustCall(t, super, http.StatusOK, "PATCH", "/api/superadmin/reviewer-pay/reviewers/"+itoa(reviewer.ID), map[string]any{"usd_enabled": false}, nil)
+	e.mustCall(t, super, http.StatusOK, "PATCH", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID), map[string]any{"usd_enabled": false}, nil)
 	if c := e.compensation(t, reviewer); c.Method != "tickets" {
 		t.Errorf("method after losing contractor status: %q", c.Method)
 	}
@@ -334,7 +334,7 @@ func TestPayingTicketsAutomatically(t *testing.T) {
 	veteran := e.newStageReviewer(t, "UVET", true, false, false)
 	super := e.newSuperadmin(t)
 	e.trialReviews(t, reviewer, "UA")
-	e.mustCall(t, super, http.StatusOK, "POST", "/api/superadmin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
+	e.mustCall(t, super, http.StatusOK, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil)
 	e.reviewAt(t, reviewer, "U1", approve, et(t, "2026-11-23 12:00"))
 	e.reviewAt(t, reviewer, "U2", approve, et(t, "2026-11-24 12:00"))
 	// Passed by migration 47, never paid for the trial.
@@ -350,7 +350,7 @@ func TestPayingTicketsAutomatically(t *testing.T) {
 	if got := e.stamps(t, reviewer); got != 45 {
 		t.Errorf("paid while it was off: %d", got)
 	}
-	e.mustCall(t, super, http.StatusOK, "PATCH", "/api/superadmin/reviewer-pay/settings", map[string]any{"auto_pay_tickets": true}, nil)
+	e.mustCall(t, super, http.StatusOK, "PATCH", "/api/admin/reviewer-pay/settings", map[string]any{"auto_pay_tickets": true}, nil)
 	if err := e.api.PayReviewTicketsNow(context.Background(), now); err != nil {
 		t.Fatal(err)
 	}
@@ -372,43 +372,53 @@ func TestPayingTicketsAutomatically(t *testing.T) {
 	}
 }
 
-// A superadmin can see a reviewer's Compensation tab as they see it.
+// An admin can see a reviewer's Compensation tab as they see it.
 func TestSeeingAReviewersCompensation(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newStageReviewer(t, "UREV", true, false, false)
 	other := e.newStageReviewer(t, "UOTHER", true, false, false)
 	super := e.newSuperadmin(t)
 	e.trialReviews(t, reviewer, "US")
-	url := "/api/superadmin/reviewer-pay/reviewers/" + itoa(reviewer.ID) + "/compensation"
+	url := "/api/admin/reviewer-pay/reviewers/" + itoa(reviewer.ID) + "/compensation"
 	var theirs, seen compensation
 	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/compensation", nil, &theirs)
 	e.mustCall(t, super, http.StatusOK, "GET", url, nil, &seen)
 	if seen.State != theirs.State || seen.State != "trial_check" || len(seen.Days) != len(theirs.Days) || seen.Trial != theirs.Trial {
 		t.Errorf("theirs %+v, seen %+v", theirs, seen)
 	}
-	for _, who := range []*db.User{reviewer, other, e.newAdmin(t)} {
+	e.mustCall(t, e.newAdmin(t), http.StatusOK, "GET", url, nil, nil)
+	for _, who := range []*db.User{reviewer, other} {
 		if status := e.call(t, who, "GET", url, nil, nil); status != http.StatusForbidden {
 			t.Errorf("%s seeing someone's compensation: %d, want 403", who.Role, status)
 		}
 	}
-	if status := e.call(t, super, "GET", "/api/superadmin/reviewer-pay/reviewers/999999/compensation", nil, nil); status != http.StatusNotFound {
+	if status := e.call(t, super, "GET", "/api/admin/reviewer-pay/reviewers/999999/compensation", nil, nil); status != http.StatusNotFound {
 		t.Errorf("someone who doesn't exist: %d, want 404", status)
 	}
 }
 
-func TestReviewerPayIsForSuperadmins(t *testing.T) {
+func TestReviewerPayIsForAdmins(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t)
-	admin := e.newAdmin(t)
-	for _, who := range []*db.User{reviewer, admin} {
-		if status := e.call(t, who, "GET", "/api/superadmin/reviewer-pay", nil, nil); status != http.StatusForbidden {
-			t.Errorf("%s reading reviewer pay: %d, want 403", who.Role, status)
-		}
-		if status := e.call(t, who, "POST", "/api/superadmin/crunch-periods", map[string]any{}, nil); status != http.StatusForbidden {
-			t.Errorf("%s adding a crunch period: %d, want 403", who.Role, status)
-		}
+	if status := e.call(t, reviewer, "GET", "/api/admin/reviewer-pay", nil, nil); status != http.StatusForbidden {
+		t.Errorf("a reviewer reading reviewer pay: %d, want 403", status)
+	}
+	if status := e.call(t, reviewer, "POST", "/api/admin/crunch-periods", map[string]any{}, nil); status != http.StatusForbidden {
+		t.Errorf("a reviewer adding a crunch period: %d, want 403", status)
 	}
 	if status := e.call(t, e.newUser(t, "UPART"), "GET", "/api/review/compensation", nil, nil); status != http.StatusForbidden {
 		t.Errorf("a participant's compensation: %d, want 403", status)
+	}
+
+	// Admins, not only superadmins, can pay reviewers, but not themselves.
+	admin := e.newAdmin(t)
+	if status := e.call(t, admin, "GET", "/api/admin/reviewer-pay", nil, nil); status != http.StatusOK {
+		t.Errorf("an admin reading reviewer pay: %d, want 200", status)
+	}
+	if status := e.call(t, admin, "POST", "/api/admin/reviewer-pay/reviewers/"+itoa(reviewer.ID)+"/trial", nil, nil); status == http.StatusForbidden {
+		t.Errorf("an admin passing a trial: %d, want anything but 403", status)
+	}
+	if status := e.call(t, admin, "POST", "/api/admin/reviewer-pay/tickets", map[string]any{"payments": []map[string]any{{"reviewer_id": admin.ID, "tickets": 0}}}, nil); status != http.StatusForbidden {
+		t.Errorf("an admin paying themselves: %d, want 403", status)
 	}
 }
