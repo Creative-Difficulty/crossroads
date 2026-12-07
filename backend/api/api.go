@@ -22,6 +22,7 @@ import (
 	"github.com/scherepi/crossroads-backend/hca"
 	"github.com/scherepi/crossroads-backend/linkcheck"
 	"github.com/scherepi/crossroads-backend/respond"
+	"github.com/scherepi/crossroads-backend/robert"
 	"github.com/scherepi/crossroads-backend/slack"
 	"github.com/scherepi/crossroads-backend/unified"
 	"github.com/scherepi/crossroads-backend/uploads"
@@ -60,6 +61,11 @@ type API struct {
 	// Where Tickets, Please posts the top reviewers on Sundays and Wednesdays
 	// (reviewleaders.go). Empty turns the post off.
 	ReviewChannel string
+	// Robert, Hack Club's Fraud Squad (robert.go). Nil keeps the fraud check
+	// to Crossroads' own fraud reviewers. RobertWebhookSecret checks Robert's
+	// webhooks; empty turns the endpoint off.
+	Robert              *robert.Client
+	RobertWebhookSecret string
 	// The landing page's riders (riders.go). Nil Cachet leaves the trains to
 	// the team.
 	Cachet *cachet.Client
@@ -73,6 +79,10 @@ func (a *API) Routes() chi.Router {
 	// Sidekick signs its requests with a shared secret instead of a session.
 	if a.SidekickSecret != "" {
 		r.Post("/sidekick", a.sidekick)
+	}
+	// Robert signs its webhooks with the event's secret (robert.go).
+	if a.RobertWebhookSecret != "" {
+		r.Post("/robert/webhook", a.robertWebhook)
 	}
 	if a.PrereviewToken != "" {
 		r.With(a.prereviewToken).Get("/prereviews", a.prereviewBatch)
@@ -105,6 +115,11 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Post("/submissions/{submissionID}/recount", a.recount)
 		})
 	})
+	// Profiles: anyone's projects, as other people see them (people.go). A
+	// profile is open to anyone signed in with its link; the list of everyone
+	// is only for admins until it's opened up.
+	r.With(auth.RequireRole(db.UserRoleAdmin)).Get("/people", a.listPeople)
+	r.Get("/people/{userID}", a.getPerson)
 	r.Get("/boxes", a.listBoxes)
 	r.Post("/boxes/{boxID}/open", a.openBox)
 	r.Get("/box-types", a.listBoxTypes)

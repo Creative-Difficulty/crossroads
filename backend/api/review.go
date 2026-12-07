@@ -415,7 +415,10 @@ type shipEventJSON struct {
 	BlocksResubmit bool `json:"blocks_resubmit"`
 	// Whoever did it is an admin or superadmin, so the review page makes
 	// their notes stand out.
-	ByAdmin   bool       `json:"by_admin"`
+	ByAdmin bool `json:"by_admin"`
+	// Robert, Hack Club's Fraud Squad, did it (robert.go). Its actor is
+	// named, with no ID.
+	Robert    bool       `json:"robert"`
 	CreatedAt time.Time  `json:"created_at"`
 	EditedAt  *time.Time `json:"edited_at"`
 }
@@ -427,8 +430,11 @@ func toShipEventJSON(row db.ListProjectShipEventsRow) shipEventJSON {
 		Seconds: e.Seconds, Message: e.Message, Internal: e.Internal, DeflationReason: e.DeflationReason,
 		BlocksResubmit: e.BlocksResubmit, ByAdmin: row.ByAdmin, CreatedAt: e.CreatedAt, EditedAt: e.EditedAt,
 	}
-	if e.ActorID != nil {
+	switch {
+	case e.ActorID != nil:
 		out.Actor = &personJSON{ID: *e.ActorID, Name: *row.ActorName}
+	case e.Robert:
+		out.Actor, out.Robert = &personJSON{Name: robertName}, true
 	}
 	return out
 }
@@ -581,6 +587,11 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	robertState, err := a.shipRobert(r.Context(), s.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
 	// Whether the viewer can decide it right now, and if not, why.
 	var cantDecide string
 	switch {
@@ -638,10 +649,13 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		TelescreenHackatimeURL string         `json:"telescreen_hackatime_url,omitempty"`
 		// What the Airtable sync will send to the Unified YSWS DB; null until
 		// a reviewer approves it.
-		UnifiedPreview   *unifiedPreviewJSON `json:"unified_preview"`
-		Claim            *claimJSON          `json:"claim"`
-		CanDecide        bool                `json:"can_decide"`
-		CantDecideReason string              `json:"cant_decide_reason,omitempty"`
+		UnifiedPreview *unifiedPreviewJSON `json:"unified_preview"`
+		// Where it stands with Robert, Hack Club's Fraud Squad (robert.go);
+		// null if it's never been sent.
+		Robert           *robertJSON `json:"robert"`
+		Claim            *claimJSON  `json:"claim"`
+		CanDecide        bool        `json:"can_decide"`
+		CantDecideReason string      `json:"cant_decide_reason,omitempty"`
 	}{
 		Submission:    toReviewerSubmissionJSON(s),
 		Stage:         stageName(s.Status),
@@ -672,6 +686,7 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		PrereviewsVisible:      seePrereviews,
 		TelescreenHackatimeURL: telescreenHackatimeURL(report.HackatimeUserID, s.HackatimeProjects),
 		UnifiedPreview:         preview,
+		Robert:                 robertState,
 		Claim:                  claim,
 		CanDecide:              cantDecide == "",
 		CantDecideReason:       cantDecide,

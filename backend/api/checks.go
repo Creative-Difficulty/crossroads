@@ -91,6 +91,8 @@ func fraudReasonText(reasons []string, checks []check) string {
 			lines = append(lines, "The reviewer asked for a fraud check.")
 		case "everything":
 			lines = append(lines, "Every ship goes through the fraud check right now (admin setting).")
+		case "robert":
+			lines = append(lines, "Every ship goes to Hack Club's Fraud Squad on Robert.")
 		default:
 			for _, c := range checks {
 				if c.ID == reason {

@@ -20,7 +20,7 @@ set -a; . ./.env; set +a; go run .
 cd platform && npm install && npm run dev
 ```
 
-In dev mode the backend never starts the Airtable sync or the Sidekick endpoint, even if `AIRTABLE_TOKEN` or `SIDEKICK_SECRET` is set, so nothing can reach Airtable or the Unified YSWS DB.
+In dev mode the backend never starts the Airtable sync, the Sidekick endpoint or Robert, even if `AIRTABLE_TOKEN`, `SIDEKICK_SECRET` or `ROBERT_API_KEY` is set, so nothing can reach Airtable, the Unified YSWS DB or Hack Club's Fraud Squad. (Robert is real-site only anyway.)
 
 Open **http://localhost:5173** (use `localhost`, not `127.0.0.1`; the session cookie is tied to the hostname).
 

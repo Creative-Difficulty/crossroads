@@ -60,6 +60,9 @@ func (a *API) unifiedPreview(ctx context.Context, row db.GetSubmissionForReviewR
 	}
 	for _, e := range mine {
 		name := deref(e.ActorName)
+		if e.ShipEvent.Robert {
+			name = robertName
+		}
 		switch e.ShipEvent.Kind {
 		case db.ShipEventKindApproval:
 			r.ReviewerName, r.ReviewerDeflation = name, deref(e.ShipEvent.DeflationReason)

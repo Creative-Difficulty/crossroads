@@ -45,6 +45,7 @@ var reasonLabels = map[string]string{
 	"unified_double_dip": "already in the Unified YSWS DB from another program",
 	"manual":             "the reviewer asked",
 	"everything":         "every ship gets one right now",
+	"robert":             "every ship goes to Hack Club's Fraud Squad",
 }
 
 func hours(seconds int32) string { return fmt.Sprintf("%.2fh", float64(seconds)/3600) }

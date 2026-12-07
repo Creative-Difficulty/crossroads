@@ -772,7 +772,7 @@ func (q *Queries) ListTrialReviews(ctx context.Context, actorID *int64) ([]ListT
 }
 
 const listUnpricedReviews = `-- name: ListUnpricedReviews :many
-select e.id, e.submission_id, e.kind, e.actor_id, e.stage, e.seconds, e.message, e.internal, e.created_at, e.edited_at, e.deflation_reason, e.blocks_resubmit, e.redo from ship_events e
+select e.id, e.submission_id, e.kind, e.actor_id, e.stage, e.seconds, e.message, e.internal, e.created_at, e.edited_at, e.deflation_reason, e.blocks_resubmit, e.redo, e.robert from ship_events e
 where e.kind in ('approval', 'rejection', 'fraud_pass', 'final_approval', 'sent_back')
     and not e.redo and e.actor_id is not null
     and not exists (select 1 from review_pay p where p.ship_event_id = e.id)
@@ -805,6 +805,7 @@ func (q *Queries) ListUnpricedReviews(ctx context.Context) ([]ShipEvent, error) 
 			&i.DeflationReason,
 			&i.BlocksResubmit,
 			&i.Redo,
+			&i.Robert,
 		); err != nil {
 			return nil, err
 		}

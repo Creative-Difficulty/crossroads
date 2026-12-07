@@ -14,8 +14,9 @@ package api
 // puts the ship back in the queue (hardrejects.go).
 //
 // A reviewer's approval goes to the fraud check when the automatic checks
-// flag it, when the reviewer asks, or when an admin has switched on "every
-// ship goes through the fraud check". Otherwise it waits for HQ, unless the
+// flag it, when the reviewer asks, when an admin has switched on "every ship
+// goes through the fraud check", or when Robert, Hack Club's Fraud Squad, is
+// on (robert.go), which checks every ship. Otherwise it waits for HQ, unless the
 // reviewer has HQ powers themselves, in which case their approval is the
 // sign-off. Stamps, boxes and the Unified YSWS submission all wait for the
 // sign-off (finalize).
@@ -371,6 +372,10 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		if settings.FraudCheckEverything {
 			s.FraudReasons = append(s.FraudReasons, "everything")
 		}
+		// With Robert on, the Fraud Squad checks every ship (robert.go).
+		if a.Robert != nil {
+			s.FraudReasons = append(s.FraudReasons, "robert")
+		}
 		switch {
 		case len(s.FraudReasons) > 0:
 			s.Status = db.SubmissionStatusFraudCheck
@@ -489,6 +494,11 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		if err := q.AddHardRejectCheck(ctx, check); err != nil {
 			return out, err
 		}
+	}
+	// Robert hears soon: it's withdrawn if it left the fraud check before
+	// the Fraud Squad looked, and given its outcome once it's decided.
+	if err := q.CheckRobertShipSoon(ctx, s.ID); err != nil {
+		return out, err
 	}
 	// Tickets, Please DMs them when it's signed off or rejected.
 	switch {

@@ -821,6 +821,18 @@
 										{#if sub.fraud_reasons?.length}
 											<p>Sent to the fraud check for: {#each sub.fraud_reasons as r, i}{i ? ', ' : ''}<span class="badge warn">{reasonLabel(r)}</span>{/each}</p>
 										{/if}
+										<!-- Robert, Hack Club's Fraud Squad (backend/api/robert.go) -->
+										{#if stage === 'fraud' && d.robert}
+											{#if d.robert.skipped}
+												<p class="callout warn small">Not going to Robert: {d.robert.skipped}. It's up to a fraud reviewer here.</p>
+											{:else if d.robert.state === 'awaiting_review'}
+												<p class="callout info small">Waiting on Robert, Hack Club's Fraud Squad. You can still decide it yourself: the first decision wins.</p>
+											{:else if d.robert.error}
+												<p class="callout warn small">Couldn't reach Robert about it yet ({d.robert.error}). Crossroads keeps trying.</p>
+											{:else if !d.robert.state}
+												<p class="callout info small">Going to Robert, Hack Club's Fraud Squad, within a minute.</p>
+											{/if}
+										{/if}
 										{#if fraudPass}
 											<p>{fraudPass.actor?.name} {fraudPass.seconds < approval?.seconds ? `cut it to ${hours(fraudPass.seconds)}` : 'passed it'} in the fraud check{fraudPass.deflation_reason ? `: ${fraudPass.deflation_reason}` : ''}</p>
 											{#if fraudPass.internal}<p class="pre"><span class="muted">Fraud check addition:</span> {fraudPass.internal}</p>{/if}

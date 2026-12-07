@@ -10,7 +10,7 @@ select c.ship_event_id, c.submission_id, c.held, c.created_at,
     submissions.status, submissions.new_seconds,
     projects.id as project_id, projects.name as project_name,
     owner.id as owner_id, owner.name as owner_name,
-    coalesce(reviewer.name, '')::text as reviewer_name,
+    coalesce(reviewer.name, case when e.robert then 'Robert (Hack Club Fraud Squad)' end, '')::text as reviewer_name,
     (select coalesce(-sum(stamp_ledger.amount), 0)
         from stamp_ledger
         join submissions shipped on shipped.id = stamp_ledger.submission_id

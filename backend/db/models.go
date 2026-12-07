@@ -893,6 +893,24 @@ type ReviewerPayProfile struct {
 	UpdatedAt     time.Time
 }
 
+type RobertProject struct {
+	SubmissionID   int64
+	ProjectID      *string
+	State          *string
+	TrustScore     *int32
+	Note           *string
+	DeflateSeconds *int32
+	ReviewedAt     *time.Time
+	ActedOn        *time.Time
+	Skipped        *string
+	Error          *string
+	Attempts       int32
+	CheckAt        time.Time
+	OutcomeSentAt  *time.Time
+	ClosedAt       *time.Time
+	CreatedAt      time.Time
+}
+
 type RoleInvite struct {
 	ID        int64
 	Email     string
@@ -922,6 +940,7 @@ type ShipEvent struct {
 	DeflationReason *string
 	BlocksResubmit  bool
 	Redo            bool
+	Robert          bool
 }
 
 type ShipPrereview struct {

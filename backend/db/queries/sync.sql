@@ -6,7 +6,10 @@ select sqlc.embed(submissions), sqlc.embed(projects), sqlc.embed(users),
             and earlier.status = 'approved'
             and earlier.id < submissions.id) as earlier_approvals,
     coalesce(reviewer.name, '')::text as reviewer_name,
-    coalesce(fraud_reviewer.name, '')::text as fraud_reviewer_name,
+    -- Robert, when the Fraud Squad passed it (api/robert.go).
+    coalesce(fraud_reviewer.name, (select case when ship_events.robert then 'Robert (Hack Club Fraud Squad)' end from ship_events
+        where ship_events.submission_id = submissions.id and ship_events.kind = 'fraud_pass'
+        order by ship_events.id desc limit 1), '')::text as fraud_reviewer_name,
     coalesce(hq_reviewer.name, '')::text as hq_reviewer_name,
     -- What each stage approved and why it cut, from its latest event, for
     -- the justification (unified.Justification).
@@ -52,7 +55,10 @@ select sqlc.embed(submissions), sqlc.embed(projects), sqlc.embed(users),
             and earlier.status = 'approved'
             and earlier.id < submissions.id) as earlier_approvals,
     coalesce(reviewer.name, '')::text as reviewer_name,
-    coalesce(fraud_reviewer.name, '')::text as fraud_reviewer_name,
+    -- Robert, when the Fraud Squad passed it (api/robert.go).
+    coalesce(fraud_reviewer.name, (select case when ship_events.robert then 'Robert (Hack Club Fraud Squad)' end from ship_events
+        where ship_events.submission_id = submissions.id and ship_events.kind = 'fraud_pass'
+        order by ship_events.id desc limit 1), '')::text as fraud_reviewer_name,
     coalesce(hq_reviewer.name, '')::text as hq_reviewer_name,
     -- What each stage approved and why it cut, from its latest event, for
     -- the justification (unified.Justification).

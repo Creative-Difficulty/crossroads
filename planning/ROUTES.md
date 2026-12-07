@@ -260,6 +260,8 @@ Reviewer and admin shapes are listed with their routes below.
 | POST | `/api/projects/{id}/submissions/{sid}/recount` | owner | Add the time tracked since shipping to a ship waiting for review |
 | POST | `/api/uploads` | signed in | Upload a screenshot image |
 | GET | `/uploads/{file}` | anyone | An uploaded image |
+| GET | `/api/people?q=` | admin | People with projects to show, or those named q (admins only for now) |
+| GET | `/api/people/{id}` | signed in | Someone's profile: their projects as other people see them |
 | GET | `/api/boxes` | signed in | Their boxes |
 | POST | `/api/boxes/{id}/open` | owner | Open a box |
 | GET | `/api/box-types` | signed in | Box types and their current odds |
@@ -298,6 +300,7 @@ Reviewer and admin shapes are listed with their routes below.
 | PATCH | `/api/review/templates/{id}` | reviewer | Change one |
 | DELETE | `/api/review/templates/{id}` | reviewer | Delete one |
 | POST | `/api/sidekick` | Sidekick (shared secret) | Sidekick's protocol; see "Sidekick" below |
+| POST | `/api/robert/webhook` | Robert (signed) | Robert, Hack Club's Fraud Squad, saying it decided something; see "Robert" below |
 | GET | `/api/admin/activity?days=&min_minutes=` | admin | Participants on the platform and working on projects, per day |
 | GET | `/api/admin/users?q=` | admin | Find people |
 | PATCH | `/api/admin/users/{id}` | admin | Change someone's role, review stages and Emporium access |
@@ -496,6 +499,18 @@ A `multipart/form-data` body with one image in a field called `file`: PNG, JPEG,
 ### `GET /uploads/{file}`
 
 Serves an uploaded image, cached for a year (names are content hashes). Mounted outside `/api`, so the frontend's proxy has to route `/uploads` to the backend too. Files live in `UPLOADS_DIR` (default `data/uploads`), and URLs are built from `PUBLIC_URL` (default: the origin of `HCA_REDIRECT_URL`).
+
+## Profiles
+
+Anyone signed in can see anyone's profile if they have its link (`backend/api/people.go`). The list of everyone is only for admins for now, so there's no way to browse profiles yet. It shows only what's meant for other people: the name they go by (the one they chose, or else just their first name), their Slack ID for their picture, and each project's postcard with the special stamps on it. No ships, feedback, reviewers' notes or Hackatime. Hard-rejected projects aren't shown, and a project's status is `approved` once any ship of it was, `in_review` while one is, and `building` otherwise: never whether a ship was rejected.
+
+### `GET /api/people?q=`
+
+Admins only for now. → `200 [{id, name, slack_id, projects, approved_seconds}]`: up to 60 people with a project to show, the most approved hours first. `q` searches the name profiles show, so nobody's found by a last name nobody sees.
+
+### `GET /api/people/{id}`
+
+→ `200 {id, name, slack_id, joined_at, approved_seconds, mine, projects: [{id, name, description, repo_url, demo_url, screenshot_url, category, hardware, status, approved_seconds, stamps: PlacedStamp[], created_at}]}`, newest project first. `mine` is the viewer's own. `404` for nobody.
 
 ## Boxes and special stamps
 
@@ -836,6 +851,10 @@ interface ReviewResult {
 - **`POST /api/review/submissions/{id}/reopen`** `{"reason": "...", "restore_stamps": false}` → `204`: undoes a rejection. HQ and admins only. `409` if it isn't rejected, the project has been shipped again since, its Hackatime projects have changed, or another of their ships has claimed its time since (see INTERNALS.md, "Hours accounting"). Not a review: it doesn't count toward pay. `restore_stamps: true` gives back the tickets a hard reject took.
 - **`PUT /api/review/users/{id}/note`** `{"note": "Hackatime was broken until Nov 5"}` → `200 {note}`. A note about the person that reviewers see on all their ships. `""` clears it.
 - **`GET /api/review/templates`** → `200 FeedbackTemplate[]` (`{id, title, body, created_by, updated_at}`), by title. **`POST`** `{title, body}` → `201`, **`PATCH /{id}`** `{title, body}` → `200`, **`DELETE /{id}`** → `204`. Shared by everyone who reviews. `422` for an empty title or body.
+
+## Robert (`POST /api/robert/webhook`)
+
+Robert's outcome webhook (`backend/api/robert.go`), there only when `ROBERT_WEBHOOK_SECRET` is set. `X-Robert-Signature` has to be `sha256=` and the hex HMAC-SHA256 of `<X-Robert-Timestamp>.<raw body>` with the secret, and the timestamp within 5 minutes, or it's `401`. For `outcome.set` and `outcome.cleared` it marks the project to be read from Robert on the next pass (within a minute); what the payload says isn't used beyond its `projectId`. `204`, for those, `ping` and anything else.
 
 ## Sidekick (`POST /api/sidekick`)
 

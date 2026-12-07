@@ -11,9 +11,9 @@ import (
 )
 
 const addShipEvent = `-- name: AddShipEvent :one
-insert into ship_events (submission_id, kind, actor_id, stage, seconds, message, internal, deflation_reason, blocks_resubmit, redo)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-returning id, submission_id, kind, actor_id, stage, seconds, message, internal, created_at, edited_at, deflation_reason, blocks_resubmit, redo
+insert into ship_events (submission_id, kind, actor_id, stage, seconds, message, internal, deflation_reason, blocks_resubmit, redo, robert)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+returning id, submission_id, kind, actor_id, stage, seconds, message, internal, created_at, edited_at, deflation_reason, blocks_resubmit, redo, robert
 `
 
 type AddShipEventParams struct {
@@ -27,6 +27,7 @@ type AddShipEventParams struct {
 	DeflationReason *string
 	BlocksResubmit  bool
 	Redo            bool
+	Robert          bool
 }
 
 func (q *Queries) AddShipEvent(ctx context.Context, arg AddShipEventParams) (ShipEvent, error) {
@@ -41,6 +42,7 @@ func (q *Queries) AddShipEvent(ctx context.Context, arg AddShipEventParams) (Shi
 		arg.DeflationReason,
 		arg.BlocksResubmit,
 		arg.Redo,
+		arg.Robert,
 	)
 	var i ShipEvent
 	err := row.Scan(
@@ -57,6 +59,7 @@ func (q *Queries) AddShipEvent(ctx context.Context, arg AddShipEventParams) (Shi
 		&i.DeflationReason,
 		&i.BlocksResubmit,
 		&i.Redo,
+		&i.Robert,
 	)
 	return i, err
 }
@@ -314,7 +317,7 @@ func (q *Queries) DeleteFeedbackTemplate(ctx context.Context, id int64) (int64, 
 const editShipEvent = `-- name: EditShipEvent :one
 update ship_events set seconds = $2, message = $3, internal = $4, edited_at = now()
 where id = $1
-returning id, submission_id, kind, actor_id, stage, seconds, message, internal, created_at, edited_at, deflation_reason, blocks_resubmit, redo
+returning id, submission_id, kind, actor_id, stage, seconds, message, internal, created_at, edited_at, deflation_reason, blocks_resubmit, redo, robert
 `
 
 type EditShipEventParams struct {
@@ -346,6 +349,7 @@ func (q *Queries) EditShipEvent(ctx context.Context, arg EditShipEventParams) (S
 		&i.DeflationReason,
 		&i.BlocksResubmit,
 		&i.Redo,
+		&i.Robert,
 	)
 	return i, err
 }
@@ -770,7 +774,7 @@ func (q *Queries) ListProjectDays(ctx context.Context, arg ListProjectDaysParams
 }
 
 const listProjectShipEvents = `-- name: ListProjectShipEvents :many
-select ship_events.id, ship_events.submission_id, ship_events.kind, ship_events.actor_id, ship_events.stage, ship_events.seconds, ship_events.message, ship_events.internal, ship_events.created_at, ship_events.edited_at, ship_events.deflation_reason, ship_events.blocks_resubmit, ship_events.redo, actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id,
+select ship_events.id, ship_events.submission_id, ship_events.kind, ship_events.actor_id, ship_events.stage, ship_events.seconds, ship_events.message, ship_events.internal, ship_events.created_at, ship_events.edited_at, ship_events.deflation_reason, ship_events.blocks_resubmit, ship_events.redo, ship_events.robert, actor.name as actor_name, actor.slack_id as actor_slack_id, actor.hca_id as actor_hca_id,
     coalesce(actor.role in ('admin', 'superadmin'), false)::boolean as by_admin,
     exists (
         select 1 from hard_reject_checks c
@@ -819,6 +823,7 @@ func (q *Queries) ListProjectShipEvents(ctx context.Context, projectID int64) ([
 			&i.ShipEvent.DeflationReason,
 			&i.ShipEvent.BlocksResubmit,
 			&i.ShipEvent.Redo,
+			&i.ShipEvent.Robert,
 			&i.ActorName,
 			&i.ActorSlackID,
 			&i.ActorHcaID,
@@ -1051,7 +1056,7 @@ func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams
 }
 
 const lockLatestShipEvent = `-- name: LockLatestShipEvent :one
-select id, submission_id, kind, actor_id, stage, seconds, message, internal, created_at, edited_at, deflation_reason, blocks_resubmit, redo from ship_events
+select id, submission_id, kind, actor_id, stage, seconds, message, internal, created_at, edited_at, deflation_reason, blocks_resubmit, redo, robert from ship_events
 where submission_id = $1 and kind = $2 and actor_id = $3
 order by id desc
 limit 1
@@ -1082,6 +1087,7 @@ func (q *Queries) LockLatestShipEvent(ctx context.Context, arg LockLatestShipEve
 		&i.DeflationReason,
 		&i.BlocksResubmit,
 		&i.Redo,
+		&i.Robert,
 	)
 	return i, err
 }
