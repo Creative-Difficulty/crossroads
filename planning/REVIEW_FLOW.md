@@ -61,6 +61,7 @@ When the first reviewer approves, any of these sends it to `fraud_check`:
 | `long_day` | The project had a UTC day over the long-day limit (default 14h) since its last approved ship |
 | `manual` | The reviewer ticked "send to the fraud check" |
 | `everything` | An admin turned on "send every ship through the fraud check" (Admin → Review settings; off by default) |
+| `robert` | Robert, Hack Club's Fraud Squad, is on (`ROBERT_API_KEY`, real site only): every ship goes to the fraud check and on to Robert. See "Robert" below |
 
 | `unified_double_dip` | The repo or demo is already in the Unified YSWS DB from another program (needs `UNIFIED_AIRTABLE_TOKEN`; Sidekick's AT1) |
 
@@ -128,7 +129,7 @@ Nothing is paid until a ship is signed off. Then, in the same transaction, the b
 
 The Airtable sync copies signed-off ships into **YSWS Project Submission** with a justification that names everyone who checked the hours: Hackatime's numbers, the reviewer's hours and notes, the fraud check (and what flagged it), and HQ's sign-off. It **ticks "Automation - Submit to Unified YSWS"** on rows HQ signed off, as soon as the person is YSWS-eligible; rows for people who aren't eligible yet are ticked on a later pass, once they are. Ships approved before the stages existed have no HQ sign-off, so the sync leaves them for a person to tick, as before.
 
-**Dev mode never syncs.** With `DEV_MODE=1` the backend won't start the Airtable sync or the Sidekick endpoint, even if `AIRTABLE_TOKEN` or `SIDEKICK_SECRET` is set. Test ships can't reach Airtable or the Unified YSWS DB.
+**Dev mode never syncs.** With `DEV_MODE=1` the backend won't start the Airtable sync, the Sidekick endpoint or Robert, even if `AIRTABLE_TOKEN`, `SIDEKICK_SECRET` or `ROBERT_API_KEY` is set. Test ships can't reach Airtable or the Unified YSWS DB.
 
 ## What a signed-off ship looks like in Airtable
 
@@ -175,6 +176,36 @@ How the stages look in Sidekick:
 Sidekick vouches for its own reviewers' permissions: an `isHq` approval counts as a sign-off (if nothing flags it), and `authorize` and `deauthorize` are trusted to come from HQ. The fraud check is the one stage only Crossroads' review pages can decide.
 
 Not supported: rewarded hours overrides (refused with 400), and the shop and fulfilment actions (`INVALID_ACTION`; orders are fulfilled through Airtable).
+
+## Robert (Hack Club's Fraud Squad)
+
+[Robert](https://telescreen.hackclub.com/robert/docs) (Primary Reviews on Telescreen) is Hack Club's fraud review desk. With `ROBERT_API_KEY` set **on the real site** (`backend/api/robert.go`), every ship a first reviewer approves goes to the fraud check, and each ship there is sent to Crossroads' event on Robert within a minute: its Hackatime projects, the maker's Slack ID, the code and demo links, and the ship's own window (from the last approved ship, or when the project's time starts, to when it was shipped), so a re-ship isn't credited the first ship's hours. Its ID on Robert is the ship's ID.
+
+The Fraud Squad scores it from 1 to 10:
+
+| Score | What happens on Crossroads |
+|---|---|
+| 5 to 10 | Robert's pass: on to HQ sign-off, with the Fraud Squad's "hours to cut" (the `deflateHours` review field) taken off. The pass and the Fraud Squad's justification go on the timeline as Robert's, and the justification goes in the Unified YSWS justification. |
+| 1 to 4 | A hard reject, held at `reject_check` for HQ or an admin to uphold, soften or put back in the queue, like any hard reject from someone without HQ powers. Its owner is told only "Rejected after a Hack Club Fraud Squad review."; the justification stays with reviewers. |
+
+**Crossroads' fraud reviewers are the backup.** They can still decide a ship at the fraud check (the review page says when it's waiting on Robert), and the first decision wins. A ship that leaves the fraud check before anyone at Robert has looked at it is withdrawn from Robert; one Robert reviews afterwards gets a note on the timeline instead of moving. Ships Robert can't take (no Slack ID, no Hackatime projects, no code link) stay with them, with a note saying why, and so does a ship that comes back to the fraud check after Crossroads already acted on Robert's review of it (HQ sent it back, or put a Robert hard reject back in the queue).
+
+**Robert hears how it ended.** Once a ship Robert passed is signed off or rejected on Crossroads, Crossroads records the outcome on Robert.
+
+**If the Fraud Squad takes a decision back**, a ship it had passed to HQ, or held as a hard reject, goes back to the fraud check to wait for them; otherwise it's a note.
+
+**Robert's decisions aren't reviews.** They have no actor, so they're never paid, and don't count in the review stats, the leaderboard or bonuses.
+
+How Crossroads hears from Robert: every minute it reads the projects the Fraud Squad passed (Robert sends no webhook for those), and Robert's signed webhook (`POST /api/robert/webhook`, needs `ROBERT_WEBHOOK_SECRET`) says when it rejects one or takes a decision back. Each ship Robert has is read again every 15 minutes while it waits on the Fraud Squad, in case a webhook goes missing.
+
+To set it up, in Crossroads' event on Robert:
+
+1. Create an API key (Settings → API keys), and set it as `ROBERT_API_KEY` on the real site's backend.
+2. Add a review field with the key **`deflateHours`**, type hours, not required ("Hours to cut").
+3. Turn on **Shared justification**. Crossroads' reviewers and the Unified YSWS DB see the Fraud Squad's justification, and they may not have Telescreen access.
+4. Set the outcome webhook to `https://<backend>/api/robert/webhook`, and its signing secret as `ROBERT_WEBHOOK_SECRET`. "Send test" should get a 204.
+
+Only the real site talks to Robert: `dev-db` is a copy of the real database, and test ships must never reach the Fraud Squad. Every other build ignores the key.
 
 ## Decisions worth revisiting
 

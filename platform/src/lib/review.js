@@ -54,7 +54,8 @@ const REASONS = {
 	long_day: 'Very long day',
 	unified_double_dip: 'Paid by another program',
 	manual: 'Reviewer asked',
-	everything: 'All ships'
+	everything: 'All ships',
+	robert: 'Fraud Squad (Robert)'
 };
 export const reasonLabel = (id) => REASONS[id] ?? id;
 

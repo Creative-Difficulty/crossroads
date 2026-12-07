@@ -657,7 +657,11 @@ func (a *API) skFetchTimeline(w http.ResponseWriter, r *http.Request, input json
 		if e.Kind == db.ShipEventKindApproval {
 			lastApproval[e.SubmissionID] = len(events)
 		}
-		events = append(events, skEventFrom(e, actor, *cmpOr(row.ActorName, new(""))))
+		name := *cmpOr(row.ActorName, new(""))
+		if e.Robert {
+			name = robertName
+		}
+		events = append(events, skEventFrom(e, actor, name))
 	}
 	slices.SortStableFunc(events, func(x, y skEvent) int { return x.Timestamp.Compare(y.Timestamp) })
 	if events == nil {

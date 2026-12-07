@@ -6,6 +6,7 @@
 	import BoxTakeover from '#lib/BoxTakeover.svelte';
 	import { hours, projectStatus } from '#lib/format.js';
 	import { eventPoll, retractVote } from '#lib/eventpoll.svelte.js';
+	import { session, isAdmin } from '#lib/session.svelte.js';
 
 	// Everything starts from what the last visit showed (null the first time),
 	// and onMount asks again.
@@ -92,7 +93,12 @@
 	<section class="stack" data-press>
 		<div class="row between">
 			<h2>Your Projects</h2>
-			<a class="btn primary" href="/projects/new">New Project</a>
+			<div class="row">
+				<!-- Their projects as other people see them. Admins only until
+				     profiles are finished: the page works for anyone with the link. -->
+				{#if session.me && isAdmin()}<a class="btn car" href="/people/{session.me.id}">Your profile</a>{/if}
+				<a class="btn primary" href="/projects/new">New Project</a>
+			</div>
 		</div>
 		{#if projects === null}
 			<!-- Two rows' worth of space while the list loads, so what's under it
@@ -116,10 +122,14 @@
 				</a>
 			{/each}
 		{/if}
+		<!-- The list of everyone is only for admins until it's opened up. -->
+		{#if isAdmin()}<p class="small"><a href="/people">See what everyone else is building</a> (admins only for now)</p>{/if}
 	</section>
 </div>
 
 <style>
+	/* The same size as New Project, in the train car's colours. */
+	.btn.car { background: var(--car-bg); color: #fff; border-radius: 12px; }
 	/* A project row's size with nothing in it yet. Still, not shimmering. */
 	.ghost { min-height: 110px; opacity: 0.45; }
 	.poll-error { color: var(--warn); }

@@ -159,6 +159,10 @@ func (a *API) applyHardRejectCheck(r *http.Request, viewer *db.User, id int64, v
 	if err != nil {
 		return err
 	}
+	// Robert hears how it ended (robert.go).
+	if err := q.CheckRobertShipSoon(ctx, id); err != nil {
+		return err
+	}
 	verdictNote := nonEmpty(note)
 	record := func(v, line string) error {
 		if err := q.SetHardRejectVerdict(ctx, db.SetHardRejectVerdictParams{ShipEventID: check.ShipEventID, Verdict: &v,
