@@ -32,6 +32,7 @@ import (
 	"github.com/scherepi/crossroads-backend/hca"
 	"github.com/scherepi/crossroads-backend/linkcheck"
 	"github.com/scherepi/crossroads-backend/respond"
+	"github.com/scherepi/crossroads-backend/robert"
 	"github.com/scherepi/crossroads-backend/slack"
 	"github.com/scherepi/crossroads-backend/slackclicks"
 	"github.com/scherepi/crossroads-backend/unified"
@@ -203,6 +204,26 @@ func main() {
 	} else {
 		log.Print("SLACK_BOT_TOKEN isn't set, so announcements can't be posted to Slack and nobody is DMed about their projects")
 	}
+	// Robert (Primary Reviews), Hack Club's Fraud Squad on Telescreen
+	// (api/robert.go): with a key, every approved ship goes to the fraud check
+	// and on to Robert. Only the real site sends it ships: dev-db is a copy of
+	// the real database (sending its ships would send them twice), and
+	// nothing from a test build may reach the Fraud Squad.
+	var robertClient *robert.Client
+	robertKey, robertSecret := os.Getenv("ROBERT_API_KEY"), os.Getenv("ROBERT_WEBHOOK_SECRET")
+	switch {
+	case robertKey == "":
+		log.Print("ROBERT_API_KEY isn't set, so Crossroads' own fraud reviewers do every fraud check")
+		robertSecret = ""
+	case devMode || strings.TrimSuffix(publicURL, "/") != realSite:
+		log.Print("ROBERT_API_KEY is set, but only the real site sends ships to Robert")
+		robertSecret = ""
+	default:
+		robertClient = robert.New(robert.Config{Token: robertKey})
+		if robertSecret == "" {
+			log.Print("ROBERT_WEBHOOK_SECRET isn't set, so Robert's rejections only arrive when Crossroads reads each ship again (every 15 minutes)")
+		}
+	}
 	apiRoutes := &api.API{
 		Pool:          pool,
 		Queries:       db.New(pool),
@@ -226,6 +247,9 @@ func main() {
 		DMRedirect:      dmRedirect,
 		ReviewChannel:   reviewLeadersChannel,
 		Cachet:          cachet.New(""),
+
+		Robert:              robertClient,
+		RobertWebhookSecret: robertSecret,
 	}
 
 	// Price locks are refunded if the tickets sell out before they're used.
@@ -235,6 +259,9 @@ func main() {
 	go apiRoutes.RunProjectDMs(ctx, 15*time.Second)
 	// And its posts of the top reviewers (api/reviewleaders.go).
 	go apiRoutes.RunReviewLeaders(ctx, 10*time.Minute)
+
+	// Ships to and from Robert, when it's on (api/robert.go).
+	go apiRoutes.RunRobert(ctx, time.Minute)
 
 	// Participants riding the landing page's trains (api/riders.go).
 	go apiRoutes.RunRiders(ctx, 10*time.Minute)

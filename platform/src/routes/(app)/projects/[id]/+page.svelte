@@ -1,6 +1,7 @@
 <script>
 	
 	import StampBox from '#lib/StampBox.svelte';
+	import ProjectPostcard from '#lib/ProjectPostcard.svelte';
 	import olive from '#lib/assets/stamps/olive.webp';
 	import vanitas from '#lib/assets/stamps/vanitas.webp';
 	import monet from '#lib/assets/stamps/monet.webp';
@@ -9,10 +10,7 @@
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
 	import { refresh, isReviewer } from '#lib/session.svelte.js';
-	import { hours, date, projectStatus, inReview, EFFECTS, effectShort, PROJECT_CATEGORIES } from '#lib/format.js';
-
-	// A link as it's written on the card: no https:// or trailing slash.
-	const shortUrl = (url) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+	import { hours, date, projectStatus, inReview, EFFECTS } from '#lib/format.js';
 
 	// "NOV 4" for the postmark.
 	const shortDate = (iso) => new Date(iso).toLocaleDateString('en', { month: 'short', day: 'numeric' }).toUpperCase();
@@ -28,7 +26,6 @@
 	let busy = $state(false);
 	let notes = $state(''); // for the reviewer, sent with the next ship
 	let changes = $state(''); // a re-ship's: what changed since it was last approved
-	let shotFailed = $state(false);
 
 	async function load() {
 		error = '';
@@ -85,9 +82,9 @@
 	const messageFrom = { comment: 'Comment', approval: 'Reviewer', final_check: 'Final check', rejection: 'Reviewer' };
 	// ---- Stamps on the project ----
 	// Stamps stuck on this project are part of it, so they're drawn for anyone
-	// viewing it. Only the owner can stick new ones on or move them; this page
-	// is owner-only today, so canEdit is always true here. A public project
-	// page would render the same board with canEdit false.
+	// viewing it: profiles (/people/{id}) draw the same postcard without
+	// letting them move. Only the owner can stick new ones on or move them, and
+	// this page is the owner's, so canEdit is always true here.
 	const canEdit = true;
 	// Discount stamps go on things in the shop, so they aren't in a project's box.
 	const inBox = $derived(stamps.filter((st) => !st.project_id && !st.submission_id && !st.shop_item_id && st.type.effect !== 'shop_discount'));
@@ -291,53 +288,21 @@
 	{@const s = projectStatus(project)}
 	<div class="stack-lg">
 		<div class="stack">
-			<!-- The project as a postcard: the screenshot on the left, the name,
-			     description and links written on the right. Special stamps stick
-			     anywhere on it. -->
-			<article class="project-card" bind:this={board} class:receiving={drag?.moved} class:over={drag?.over} aria-labelledby="project-name">
-				<div class="picture">
-					{#if project.screenshot_url && !shotFailed}
-						<img class="photo" src={project.screenshot_url} alt="Screenshot of {project.name}" onerror={() => (shotFailed = true)} />
-					{:else}
-						<div class="photo empty"><span>{project.screenshot_url ? "The screenshot didn't load." : 'No screenshot yet.'}</span></div>
-					{/if}
-				</div>
-				<div class="writing">
-					<span class="status-mark {s.tone}">Crossroads<br />{s.label}</span>
-					<h1 id="project-name" class="name">{project.name}</h1>
-					<p class="message">{project.description || 'No description yet.'}</p>
-					<div class="line">
-						<span class="label">Demo</span>
-						{#if project.demo_url}<a href={project.demo_url} target="_blank" rel="noreferrer">{shortUrl(project.demo_url)}</a>{:else}<span class="none">Not added yet</span>{/if}
-					</div>
-					<div class="line">
-						<span class="label">Repo</span>
-						{#if project.repo_url}<a href={project.repo_url} target="_blank" rel="noreferrer">{shortUrl(project.repo_url)}</a>{:else}<span class="none">Not added yet</span>{/if}
-					</div>
-					<div class="line">
-						<span class="label">Category</span>
-						{#if project.hardware}<span>Hardware</span>{:else if project.category}<span>{PROJECT_CATEGORIES[project.category]}</span>{:else}<span class="none">Not picked yet</span>{/if}
-					</div>
-				</div>
-				<!-- Special stamps stuck on the project. -->
-				{#each placed as st (st.id)}
-					{#if canEdit}
-						<button
-							type="button"
-							class="placed"
-							style="left: {st.x * 100}%; top: {st.y * 100}%; rotate: {st.rotation}deg"
-							onpointerdown={(e) => startMove(st, e)}
-							onkeydown={(e) => nudge(st, e)}
-							aria-label="{st.type.name} stamp ({effectShort(st.type.effect)}). Use the arrow keys to move it."
-							title="{st.type.name}: {effectShort(st.type.effect)}"
-						>{#if st.type.image_url}<img src={st.type.image_url} alt="" draggable="false" />{:else}<span class="blank">{st.type.name}</span>{/if}</button>
-					{:else}
-						<span class="placed" style="left: {st.x * 100}%; top: {st.y * 100}%; rotate: {st.rotation}deg" title="{st.type.name}: {effectShort(st.type.effect)}">
-							{#if st.type.image_url}<img src={st.type.image_url} alt="{st.type.name} stamp" />{:else}<span class="blank">{st.type.name}</span>{/if}
-						</span>
-					{/if}
-				{/each}
-			</article>
+			<!-- The project as a postcard (lib/ProjectPostcard.svelte). Special
+			     stamps stick anywhere on it, and are moved by dragging them. -->
+			<ProjectPostcard
+				{project}
+				status={s}
+				stamps={placed}
+				heading="h1"
+				headingId="project-name"
+				editable={canEdit}
+				onstampdown={startMove}
+				onstampkey={nudge}
+				receiving={drag?.moved}
+				over={drag?.over}
+				bind:board
+			/>
 			<div class="row card-actions">
 				<a class="btn ghost" href="/projects/{project.id}/edit">Edit project</a>
 				{#if !project.submissions.length}<button class="btn danger" onclick={remove}>Delete</button>{/if}
@@ -502,95 +467,6 @@
 <style>
 	.ghost-card { display: grid; place-items: center; aspect-ratio: var(--postcard-ratio); border-radius: 4px; background: rgb(240 232 215 / 0.14); color: var(--muted); }
 
-	/* ---- The project postcard (same card stock as the ships below) ---- */
-	.project-card {
-		--paper: #efe9dc;
-		--ink: #2b2522;
-		--ink-soft: #5c524c;
-		--rule: rgb(43 37 34 / 0.32);
-		--mark: #2f4566;
-		position: relative;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		grid-template-rows: minmax(0, 1fr);
-		/* The same shape as the edit postcard, whatever the screenshot's shape:
-		   min-height 0 stops a tall screenshot from stretching it. */
-		aspect-ratio: var(--postcard-ratio);
-		min-height: 0;
-		gap: 28px 32px;
-		padding: 28px 32px 32px;
-		color: var(--ink);
-		text-shadow: none;
-		background: linear-gradient(rgb(239 233 220 / 0.94), rgb(239 233 220 / 0.94)), var(--leak);
-		border-radius: 6px;
-		box-shadow: 0 2px 4px rgb(0 0 0 / 0.3), 0 18px 40px rgb(0 0 0 / 0.5);
-	}
-	.project-card.receiving { outline: 3px dashed var(--ink-soft); outline-offset: 6px; }
-	.project-card.over { outline: 3px solid var(--text); outline-offset: 6px; }
-	.picture { display: flex; align-items: center; justify-content: center; min-height: 0; }
-	/* The screenshot, printed on the card with a white border. The border
-	   hugs the picture, so its holder takes the screenshot's shape and the
-	   card keeps its own. */
-	.photo {
-		display: block;
-		width: auto;
-		height: auto;
-		max-width: 100%;
-		max-height: 100%;
-		border: 10px solid #fbf8f1;
-		box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
-	}
-	.photo.empty { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; background: var(--navy-deep); color: rgb(255 255 255 / 0.8); font-size: 22px; }
-	.writing {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-		min-width: 0;
-		min-height: 0;
-		padding: 8px 0 0 32px;
-		border-left: 1px solid var(--rule);
-	}
-	.name { padding-right: 130px; font-size: clamp(40px, 4vw, 60px); line-height: 1.05; overflow-wrap: anywhere; }
-	/* The description, written across ruled lines 40px apart. */
-	/* It scrolls on the card if it's longer than the card has room for. */
-	.message {
-		flex: 1;
-		min-height: 80px;
-		overflow-y: auto;
-		font-size: 24px;
-		line-height: 40px;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-		background: repeating-linear-gradient(transparent 0 39px, var(--rule) 39px 40px);
-		background-attachment: local; /* the lines scroll with the writing */
-	}
-	.line { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; column-gap: 12px; padding: 6px 0 4px; border-bottom: 1px solid var(--rule); }
-	.line .label { font-size: 22px; color: var(--ink-soft); }
-	.line a { font-size: 24px; color: var(--ink); overflow-wrap: anywhere; text-underline-offset: 4px; }
-	.line .none { font-size: 22px; font-style: italic; color: var(--ink-soft); }
-	/* The status as a postmark in the corner. */
-	.status-mark {
-		position: absolute;
-		top: 0;
-		right: 4px;
-		display: grid;
-		place-content: center;
-		width: 112px;
-		height: 112px;
-		font-size: 16px;
-		line-height: 1.2;
-		letter-spacing: 0.08em;
-		text-align: center;
-		text-transform: uppercase;
-		color: var(--mark);
-		border: 3px solid var(--mark);
-		border-radius: 50%;
-		rotate: -14deg;
-		opacity: 0.85;
-	}
-	.status-mark.good { --mark: #3d6b2c; }
-	.status-mark.warn { --mark: #9a3b26; }
 	.card-actions { justify-content: flex-end; }
 	.card-actions .btn.ghost { box-shadow: inset 0 0 0 2px var(--head); }
 
@@ -617,7 +493,21 @@
 	}
 	.postcard.approved { --mark: #3d6b2c; }
 	.postcard.rejected { --mark: #9a3b26; }
-	.message { display: flex; flex-direction: column; gap: 12px; }
+	/* The message side, written across ruled lines like the project postcard. */
+	.message {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		flex: 1;
+		min-height: 80px;
+		overflow-y: auto;
+		font-size: 24px;
+		line-height: 40px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		background: repeating-linear-gradient(transparent 0 39px, rgb(43 37 34 / 0.32) 39px 40px);
+		background-attachment: local;
+	}
 	.message h3 { font-size: 36px; }
 	.note { font-size: 30px; font-style: italic; line-height: 1.35; }
 	.sign { margin-top: auto; font-size: 21px; color: var(--ink-soft); }
@@ -687,14 +577,7 @@
 	.sticky p { margin: 4px 0 0; font-size: 21px; line-height: 1.3; white-space: pre-line; overflow-wrap: anywhere; }
 	.sticky p + .sticky-for { display: block; margin-top: 10px; }
 	@media (max-width: 640px) {
-		.placed img { height: 64px; max-width: 86px; }
-		.placed .blank { width: 54px; height: 64px; }
-		.project-card { grid-template-columns: 1fr; grid-template-rows: auto; aspect-ratio: auto; padding: 20px 18px 24px; }
-		.photo { max-height: 70vh; }
 		.message { overflow: visible; }
-		.writing { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--rule); }
-		.name { padding-right: 100px; }
-		.status-mark { top: 14px; width: 92px; height: 92px; font-size: 14px; }
 		.postcard { grid-template-columns: 1fr; padding: 22px 20px; }
 		.back { padding: 20px 0 0; border-left: 0; border-top: 1px solid rgb(43 37 34 / 0.3); }
 		.postcard.has-notes .back { grid-row: auto; }
@@ -702,20 +585,7 @@
 		.postmark { top: 20px; }
 	}
 
-	/* ---- Special stamps stuck on the postcard ---- */
-	.placed {
-		position: absolute;
-		z-index: 2;
-		translate: -50% -50%;
-		padding: 0;
-		border: 0;
-		background: none;
-		touch-action: none;
-	}
-	button.placed { cursor: grab; }
-	button.placed:active { cursor: grabbing; }
-	.placed img { display: block; height: 96px; width: auto; max-width: 128px; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.6)); }
-	.placed .blank { display: grid; place-items: center; width: 80px; height: 96px; font-size: 16px; border: 2px dashed rgb(255 255 255 / 0.6); }
+	/* ---- A stamp dragged out of the box ---- */
 	.drag-ghost {
 		position: fixed;
 		z-index: 40;

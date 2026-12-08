@@ -25,7 +25,7 @@ func (a *API) onSale(item db.ShopItem, now time.Time) bool {
 		item.Kind != db.ShopItemKindGrant
 }
 
-// discountJSON is an item's own discount (migration 59): a percent off that
+// discountJSON is an item's own discount (migration 60): a percent off that
 // admins put on it, which leaves its price what it costs without it. It goes
 // on anything but the rail pass, its price lock and grants, in the shop or
 // the Emporium. It doesn't stack with the launch sale: whichever takes more

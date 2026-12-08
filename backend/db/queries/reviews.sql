@@ -273,8 +273,8 @@ where project_id = $1 and day >= sqlc.arg(since)::date
 order by day;
 
 -- name: AddShipEvent :one
-insert into ship_events (submission_id, kind, actor_id, stage, seconds, message, internal, deflation_reason, blocks_resubmit, redo)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+insert into ship_events (submission_id, kind, actor_id, stage, seconds, message, internal, deflation_reason, blocks_resubmit, redo, robert)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 returning *;
 
 -- name: ListProjectShipEvents :many
