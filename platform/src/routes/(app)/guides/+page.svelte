@@ -12,8 +12,8 @@
 	];
 </script>
 
-<div class="narrow stack">
-	<h1 class="page-title">Docs</h1>
+<div class="stack">
+	<h1>FAQ</h1>
 	<div class="card">
 		{#each faq as [q, a]}
 			<details><summary><strong>{q}</strong></summary><p class="small" style="padding: 4px 0 12px">{@html a}</p></details>
