@@ -1,0 +1,96 @@
+---
+title: "Shipping Your Hardware Project"
+---
+
+Once you're done designing your project, you have to organize it all and ship it. Here's how to do that, step by step.
+
+## 1. Make sure you have all of your project files
+
+First, check that all of your project's files are actually in the repository. That means a full CAD assembly in .STEP format, your PCB source files and your firmware, whichever of these your project has. With all of them there, other people can actually build your project.
+
+It should look something like this:
+
+![A repository with CAD, PCB and firmware files all mixed together at the top level](https://cdn.hackclub.com/019faa27-0dd7-78d7-ab11-79af1ad1b14e/paste-1785266113485.png)
+
+_It's really hard to tell all the different files apart!_
+
+## 2. Organize the files
+
+Next, organize all those files. We recommend making three folders: `cad`, `pcb` and `firmware`.
+
+Drag and drop each file into its folder. Here's an example of what that should look like:
+
+![The same repository with the files sorted into CAD, PCB and firmware folders](https://cdn.hackclub.com/019faa2b-5bd4-7d82-a47d-3a43fd08760c/paste-1785266395604.png)
+
+_The same files, organized this time._
+
+## 3. Make a bill of materials
+
+The next step is a bill of materials (BOM): a list of every part and material needed to build your project. Include all the components, modules and any other parts you need.
+
+
+Each item in your BOM must include:
+- the name/model of the item
+- price in **USD**
+- a link to the product page, where you plan to buy it
+- For components whose purpose isn't immediately obvious: a short explanation of why it's needed
+
+Save it as a **CSV** (comma-separated values) file. It's plain text and opens on almost every platform.
+
+**Your bill of materials must be located in the root of your repository, named `BOM.csv`**, so it's easy to find for others who want to recreate your project.
+
+![An example bill of materials listing parts, quantities, prices and links](https://cdn.hackclub.com/019faa3a-e3a5-7762-83fe-26dee71aaaea/paste-1785267413776.png)
+
+
+You can make your own, or start from [this template](https://docs.google.com/spreadsheets/d/1maI6o3gMH7iFf2YkcOIJNg3B32JRLoNRscTOKz6hCpg/edit?usp=sharing).
+
+It's tempting to skip this step, but it makes ordering your parts much easier later.
+
+## 4. Write a README.md
+
+The README.md is what ties your project together. It should have a short description of your project (what it does, how it works and why you made it) and screenshots of it.
+
+Here's an example:
+
+![An example project README with a description and photos of the finished board](https://cdn.hackclub.com/019faa3b-b681-71a1-845d-163630397f07/paste-1785267467646.png)
+
+If your project has a PCB, include screenshots of:
+- Your schematic
+- Your PCB layout in the PCB editor
+
+Every project also needs a screenshot of the full assembly, depending on what your project has:
+- PCB only: your board in the 3D viewer, with the component 3D models showing
+- CAD only: your complete model in your CAD software
+- CAD + PCB: import your PCB's 3D model into your CAD software and screenshot the whole assembly, with the board sitting in its case or enclosure
+
+You can put assets (for example the screenshots in your README) into the `assets` folder.
+
+If your project requires assembly, make sure to include a section on it! Ideally, people who have never heard of your project should be able to recreate it just by reading your README and BOM.
+
+
+Need more inspiration? These projects have great READMEs:
+- https://github.com/Jacube1234/GD-Hackpad
+- https://github.com/Gabouin/perdican
+- https://github.com/Gusus169/INERTIA-102-The-Mechanical-Keyboard
+- https://github.com/cheezospheal/midi
+
+
+You can also add this snippet to your README. It adds a button that opens your repository's PCB in KiCanvas, a website for quickly viewing your schematic and PCB in the browser. Replace `<OWNER>` and `<REPOSITORY>` with your GitHub username and repository name:
+
+```
+[![View PCB on KiCanvas](https://hack.club/pcb-badge)](https://kicanvas.org/?repo=https://github.com/<OWNER>/<REPOSITORY>/tree/main/pcb)
+```
+
+It shows up like this:
+
+[![View PCB on KiCanvas](https://hack.club/pcb-badge)](https://kicanvas.org/?repo=https://github.com/hackclub/orpheus-pico)
+
+
+## 5. Ship it!
+
+Open your project on Crossroads and fill in every required field. For the demo link, use your public Onshape link if you have a CAD design there. If not, use the link to your Git repository.
+And click Ship!
+
+---
+
+This page was taken from Hack Club's [hardware codex](https://codex.hackclub.com). Adapted for #crossroads by @alex (L variant), reach out on Slack if you have suggestions/concerns/remarks :)
