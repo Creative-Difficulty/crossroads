@@ -75,6 +75,12 @@
 		pieces[g.id] = Math.max(1, Math.min(200, g.stock ?? 200, Math.round(Number(n) || 1)));
 	}
 
+	// What an item costs before its discount (backend/api/sale.go) and a
+	// discount stamp take their part off, and what they took.
+	const fullPrice = (item) => item.discount?.full_price ?? item.coupon?.full_price ?? item.price;
+	const discounts = (item) =>
+		[item.discount && `${item.discount.percent}% off`, item.coupon && `${item.coupon.percent}% off with your ${item.coupon.type.name} stamp`].filter(Boolean).join(', ');
+
 	function soldOutReason(item) {
 		if (item.max_per_user != null && item.bought >= item.max_per_user) return 'You have the most you can get';
 		if (item.stock === 0) return 'All gone';
@@ -82,8 +88,8 @@
 	}
 
 	function ask(item, n = 1) {
-		// full is the price before a discount stamp: a grant's takes 10% off the whole order.
-		const full = item.kind === 'grant' ? grantPrice(item, n) : (item.coupon?.full_price ?? item.price);
+		// full is the price before the item's discount and a discount stamp: a grant's stamp takes 10% off the whole order.
+		const full = item.kind === 'grant' ? grantPrice(item, n) : fullPrice(item);
 		pending = { item, pieces: n, full, price: item.kind === 'grant' ? couponPrice(item, full) : item.price };
 		other = item.kind === 'physical' && !session.me.address ? blank() : null;
 		dialogError = '';
@@ -231,9 +237,9 @@
 								{#if item.description}<p class="desc">{item.description}</p>{/if}
 							</div>
 							<p class="cost-col">
-								{#if item.coupon}<s aria-hidden="true">{item.coupon.full_price.toLocaleString()}</s>{/if}
+								{#if fullPrice(item) !== item.price}<s aria-hidden="true">{fullPrice(item).toLocaleString()}</s>{/if}
 								<b>{item.price.toLocaleString()}</b> <span>tickets</span>
-								{#if item.coupon}<span class="visually-hidden">({item.coupon.percent}% off with your {item.coupon.type.name} stamp, was {item.coupon.full_price})</span>{/if}
+								{#if fullPrice(item) !== item.price}<span class="visually-hidden">({discounts(item)}, was {fullPrice(item)})</span>{/if}
 							</p>
 							<div class="act">
 								{#if reason}
@@ -262,7 +268,7 @@
 		<form class="stack" method="dialog" onsubmit={buy}>
 			<h2 id="buy-title">{item.kind === 'grant' ? `Take a ${dollars(pending.pieces * item.grant_cents)} grant?` : `Buy ${item.name}?`}</h2>
 			<dl class="sums">
-				<dt>Price</dt><dd>{#if item.coupon}<s aria-hidden="true">{pending.full}</s>{' '}{/if}{pending.price} tickets</dd>
+				<dt>Price</dt><dd>{#if pending.full !== pending.price}<s aria-hidden="true">{pending.full}</s>{' '}{/if}{pending.price} tickets</dd>
 				<dt>You have</dt><dd>{stamps} tickets</dd>
 				<dt>Left after</dt><dd><b>{stamps - pending.price} tickets</b></dd>
 			</dl>

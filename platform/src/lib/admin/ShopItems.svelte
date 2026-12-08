@@ -10,7 +10,19 @@
 
 	let items = $state([]);
 	let msg = $state(null);
-	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true });
+	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, discount_percent: '', discount_ends: '' });
+	// An item's own discount (backend/api/sale.go): not for rail passes,
+	// price locks or grants.
+	const discountable = (kind) => kind === 'physical' || kind === 'stipend';
+	// What price costs with percent off, as the backend does it (percentOff).
+	const discounted = (price, percent) => Math.max(Math.floor((price * (100 - percent)) / 100), 1);
+	const discountOver = (i) => !!i.discount_ends_at && new Date(i.discount_ends_at) <= Date.now();
+	// datetime-local works in the viewer's own time.
+	const local = (iso) => {
+		const d = new Date(iso);
+		return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+	};
+	const when = (iso) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 	// Tickets and price locks are one per person; the backend insists.
 	const onePerPerson = (kind) => kind === 'ticket' || kind === 'price_lock';
 	let form = $state(blank());
@@ -78,7 +90,9 @@
 			// They have their own place at the top of the shop.
 			category: onePerPerson(f.kind) ? null : f.category || null,
 			// Discount stamps never go on them, whatever this says.
-			takes_coupons: !onePerPerson(f.kind) && f.takes_coupons
+			takes_coupons: !onePerPerson(f.kind) && f.takes_coupons,
+			discount_percent: discountable(f.kind) ? num(f.discount_percent) : null,
+			discount_ends_at: discountable(f.kind) && num(f.discount_percent) != null && f.discount_ends ? new Date(f.discount_ends).toISOString() : null
 		};
 	}
 
@@ -116,7 +130,9 @@
 			grant_rate: i.grant_cents_per_hour == null ? 6.5 : i.grant_cents_per_hour / 100,
 			region_rule: i.regions?.rule ?? 'everywhere',
 			region_countries: (i.regions?.countries ?? []).join(', '),
-			category: i.category ?? ''
+			category: i.category ?? '',
+			discount_percent: i.discount_percent ?? '',
+			discount_ends: i.discount_ends_at ? local(i.discount_ends_at) : ''
 		};
 	}
 
@@ -142,7 +158,7 @@
 						<td>{i.position}</td>
 						<td>{i.name}{#if i.emporium} <span class="badge warn">Emporium</span>{/if}{#if !i.takes_coupons && !onePerPerson(i.kind)} <span class="badge">No discount stamps</span>{/if}{#if regionNote(i.regions)}<div class="small muted" title={i.regions.countries.map((c) => countryName(c) ?? c).join(', ')}>{regionNote(i.regions)}</div>{/if}</td>
 						<td>{i.kind === 'ticket' ? 'rail pass' : i.kind}{i.stipend_cents ? ` (${money(i.stipend_cents)})` : ''}{i.grant_cents ? ` (${money(i.grant_cents)} pieces at ${money(i.grant_cents_per_hour)}/h)` : ''}{#if i.category}<div class="small muted">{CATEGORIES[i.category] ?? i.category}</div>{/if}</td>
-						<td>{i.price}{i.batch_step ? ` (+${i.batch_step} a batch)` : ''}{#if i.batches}<br /><span class="small muted">{batchNote(i)}</span>{/if}</td>
+						<td>{i.price}{i.batch_step ? ` (+${i.batch_step} a batch)` : ''}{#if i.batches}<br /><span class="small muted">{batchNote(i)}</span>{/if}{#if i.discount_percent}<div class="small muted">{#if discountOver(i)}{i.discount_percent}% off ended {when(i.discount_ends_at)}{:else}<span class="badge good">{i.discount_percent}% off</span> {discounted(i.price, i.discount_percent)}{i.discount_ends_at ? ` until ${when(i.discount_ends_at)}` : ''}{/if}</div>{/if}</td>
 						<td>{i.stock ?? '∞'}</td>
 						<td>{i.max_per_user ?? '∞'}</td>
 						<td>{i.active ? 'Yes' : 'No'}</td>
@@ -177,7 +193,13 @@
 				<label class="field"><span>Each piece ($)</span><input type="number" min="0.01" step="0.01" required bind:value={form.grant_dollars} /></label>
 				<label class="field"><span>Per approved hour ($) <em>sets the price</em></span><input type="number" min="0.01" step="0.01" required bind:value={form.grant_rate} /></label>
 			{:else}
-				<label class="field"><span>Price (tickets) {#if form.kind === 'ticket'}<em>the first batch</em>{/if}</span><input type="number" min="0" required bind:value={form.price} /></label>
+				<label class="field"><span>Price (tickets) {#if form.kind === 'ticket'}<em>the first batch</em>{:else if discountable(form.kind)}<em>before any discount</em>{/if}</span><input type="number" min="0" required bind:value={form.price} /></label>
+			{/if}
+			{#if discountable(form.kind)}
+				<label class="field"><span>Discount (%) <em>empty = none{num(form.discount_percent) ? `; ${discounted(Number(form.price), Number(form.discount_percent))} tickets with it` : ''}</em></span><input type="number" min="1" max="99" step="1" bind:value={form.discount_percent} /></label>
+				{#if num(form.discount_percent) != null}
+					<label class="field"><span>Discount ends <em>empty = until you take it off</em></span><input type="datetime-local" bind:value={form.discount_ends} /></label>
+				{/if}
 			{/if}
 			{#if form.kind === 'stipend'}
 				<label class="field"><span>Stipend ($)</span><input type="number" min="0" step="0.01" required bind:value={form.stipend_dollars} /></label>

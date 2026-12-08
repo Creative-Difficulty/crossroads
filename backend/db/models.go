@@ -975,6 +975,8 @@ type ShopItem struct {
 	RegionCountries   []string
 	Category          *string
 	TakesCoupons      bool
+	DiscountPercent   *int32
+	DiscountEndsAt    *time.Time
 }
 
 type SlackClick struct {

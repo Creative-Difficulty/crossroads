@@ -25,9 +25,32 @@ func (a *API) onSale(item db.ShopItem, now time.Time) bool {
 		item.Kind != db.ShopItemKindGrant
 }
 
-// salePrice is price with the sale's discount.
-func salePrice(price int32) int32 {
-	return percentOff(price, salePercent)
+// discountJSON is an item's own discount (migration 60): a percent off that
+// admins put on it, which leaves its price what it costs without it. It goes
+// on anything but the rail pass, its price lock and grants, in the shop or
+// the Emporium. It doesn't stack with the launch sale: whichever takes more
+// off is the one that counts. A coupon comes off what's left, as it does in
+// the sale.
+type discountJSON struct {
+	FullPrice int32      `json:"full_price"` // what it costs without the discount
+	Percent   int32      `json:"percent"`
+	EndsAt    *time.Time `json:"ends_at"` // null until an admin takes it off
+}
+
+// discountPercent is what item's own discount takes off at now: 0 if it has
+// none, or it's over.
+func discountPercent(item db.ShopItem, now time.Time) int32 {
+	if item.DiscountPercent == nil || item.DiscountEndsAt != nil && !now.Before(*item.DiscountEndsAt) {
+		return 0
+	}
+	return *item.DiscountPercent
+}
+
+// takesDiscounts says whether item can have a discount of its own: not the
+// rail pass or its price lock, like the sale, and not a grant, whose price is
+// its rate per approved hour.
+func takesDiscounts(item db.ShopItem) bool {
+	return item.Kind != db.ShopItemKindTicket && item.Kind != db.ShopItemKindPriceLock && item.Kind != db.ShopItemKindGrant
 }
 
 // percentOff is price less percent, rounded down so it's never less than
