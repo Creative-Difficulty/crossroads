@@ -62,7 +62,12 @@
 	const tone = (status) => (status < 300 ? 'good' : status < 500 ? 'warn' : 'info');
 
 	// A shop item's changed field as a word: regions read "except IN, BR".
-	const shopValue = (v) => (v && typeof v === 'object' ? (v.rule === 'everywhere' ? 'everywhere' : `${v.rule} ${(v.countries ?? []).join(', ')}`) : String(v));
+	// A discount reads "25% off until" its end, or "none".
+	const shopValue = (v) => {
+		if (!v || typeof v !== 'object') return String(v);
+		if ('percent' in v) return v.percent == null ? 'none' : `${v.percent}% off${v.ends_at ? ` until ${new Date(v.ends_at).toLocaleString()}` : ''}`;
+		return v.rule === 'everywhere' ? 'everywhere' : `${v.rule} ${(v.countries ?? []).join(', ')}`;
+	};
 
 	// One line saying what happened; the raw details are a click away.
 	function summary(e) {

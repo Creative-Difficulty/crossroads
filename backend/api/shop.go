@@ -48,6 +48,13 @@ type shopItemJSON struct {
 	// While it's on sale: price is the sale price, and this has the full
 	// one. Not filled in for admins, who see and set the full price.
 	Sale *saleJSON `json:"sale"`
+	// The discount admins put on it, and when it ends by itself, if it does:
+	// price is still the full one. Null for none.
+	DiscountPercent *int32     `json:"discount_percent"`
+	DiscountEndsAt  *time.Time `json:"discount_ends_at"`
+	// While that discount is on: price has it taken off, and this has the
+	// full one. Not filled in for admins, who see and set the full price.
+	Discount *discountJSON `json:"discount"`
 	// In the Smugglers' Emporium rather than the shop.
 	Emporium bool `json:"emporium"`
 	// Grants: what one piece is worth, and the rate per approved hour it's
@@ -83,6 +90,8 @@ func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 		Stock:             item.Stock,
 		MaxPerUser:        item.MaxPerUser,
 		Active:            item.Active,
+		DiscountPercent:   item.DiscountPercent,
+		DiscountEndsAt:    item.DiscountEndsAt,
 		TakesCoupons:      takesCoupons(item),
 		Position:          item.Position,
 		BatchSize:         item.BatchSize,
@@ -179,8 +188,8 @@ func toOrderJSON(order db.Order, item db.ShopItem) orderJSON {
 
 // listShopItems lists what's in the shop. Prices are what the signed-in
 // person would pay now: for a ticket, the batch on sale, or the price they
-// locked in if that's lower; for anything on sale, the sale price; and 10%
-// off that for anything they stuck a coupon on.
+// locked in if that's lower; for anything on sale or discounted, the price
+// with that off; and 10% off that for anything they stuck a coupon on.
 func (a *API) listShopItems(w http.ResponseWriter, r *http.Request) {
 	items, err := a.Queries.ListShopItems(r.Context())
 	if err != nil {
@@ -247,9 +256,13 @@ func (a *API) respondItems(w http.ResponseWriter, r *http.Request, items []db.Sh
 			continue
 		}
 		j := toShopItemJSON(item, bought[item.ID])
-		if a.onSale(item, now) {
+		// The sale or the item's own discount, whichever takes more off.
+		if percent := discountPercent(item, now); a.onSale(item, now) && salePercent >= percent {
 			j.Sale = &saleJSON{FullPrice: item.Price, Percent: salePercent, EndsAt: a.SaleEnd}
-			j.Price = salePrice(item.Price)
+			j.Price = percentOff(item.Price, salePercent)
+		} else if percent > 0 {
+			j.Discount = &discountJSON{FullPrice: item.Price, Percent: percent, EndsAt: item.DiscountEndsAt}
+			j.Price = percentOff(item.Price, percent)
 		}
 		if item.Kind == db.ShopItemKindGrant {
 			j.Price = grantPrice(item, 1, a.StampsPerHour)
@@ -292,7 +305,8 @@ func (a *API) listOrders(w http.ResponseWriter, r *http.Request) {
 // buy orders a shop item. Physical items ship to {"shipping_address": {...}},
 // or to the address they gave Hack Club Auth if that's left out. Tickets
 // cost the batch on sale, or the buyer's locked price if that's lower, and
-// anything on sale costs the sale price. A coupon the buyer stuck on the
+// anything on sale or discounted costs its price with whichever of the two
+// takes more off. A coupon the buyer stuck on the
 // item takes 10% off that, and the order uses it up. A price lock is done as
 // soon as it's bought, so its order starts fulfilled.
 func (a *API) buy(w http.ResponseWriter, r *http.Request) {
@@ -410,8 +424,11 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	price, status, lockedPrice, grantCents := item.Price, db.OrderStatusPending, (*int32)(nil), (*int32)(nil)
-	if a.onSale(item, time.Now()) {
-		price = salePrice(item.Price)
+	now := time.Now()
+	if percent := discountPercent(item, now); a.onSale(item, now) && salePercent >= percent {
+		price = percentOff(item.Price, salePercent)
+	} else if percent > 0 {
+		price = percentOff(item.Price, percent)
 	}
 	switch item.Kind {
 	case db.ShopItemKindGrant:
@@ -583,6 +600,11 @@ type shopItemFields struct {
 	Category optional[string] `json:"category"`
 	// Whether discount stamps go on it; true unless set.
 	TakesCoupons *bool `json:"takes_coupons"`
+	// Its own discount (sale.go): a percent from 1 to 99, or null for none,
+	// and when it ends by itself, or null for until it's taken off. Taking
+	// the percent off takes the end with it.
+	DiscountPercent optional[int32]     `json:"discount_percent"`
+	DiscountEndsAt  optional[time.Time] `json:"discount_ends_at"`
 }
 
 func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
@@ -640,6 +662,15 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 	if f.Category.Set {
 		item.Category = f.Category.Value
 	}
+	if f.DiscountPercent.Set {
+		item.DiscountPercent = f.DiscountPercent.Value
+		if item.DiscountPercent == nil && !f.DiscountEndsAt.Set {
+			item.DiscountEndsAt = nil
+		}
+	}
+	if f.DiscountEndsAt.Set {
+		item.DiscountEndsAt = f.DiscountEndsAt.Value
+	}
 	if item.RegionRule == "" {
 		item.RegionRule = regionsEverywhere
 	}
@@ -665,6 +696,12 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		return fmt.Sprintf("category has to be one of %v, or null.", itemCategories)
 	case item.Category != nil && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
 		return "Rail passes and price locks have their own place in the shop, so they can't have a category."
+	case item.DiscountPercent != nil && !takesDiscounts(*item):
+		return "Rail passes, price locks and grants can't be discounted."
+	case item.DiscountPercent != nil && (*item.DiscountPercent < 1 || *item.DiscountPercent > 99):
+		return "discount_percent has to be between 1 and 99, or null for no discount."
+	case item.DiscountEndsAt != nil && item.DiscountPercent == nil:
+		return "discount_ends_at needs a discount_percent to end."
 	case !item.Kind.Valid():
 		return fmt.Sprintf("kind has to be one of %v.", db.AllShopItemKindValues())
 	case item.Name == "" || len(item.Name) > 100:
@@ -747,7 +784,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		Position: item.Position, BatchSize: item.BatchSize, BatchStep: item.BatchStep,
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
-		TakesCoupons: item.TakesCoupons,
+		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -756,8 +793,8 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusCreated, toShopItemJSON(item, 0))
 }
 
-// adminUpdateShopItem edits an item. Price changes don't affect existing
-// orders, which keep what was paid. Coupons on an item go back in their
+// adminUpdateShopItem edits an item. Price and discount changes don't affect
+// existing orders, which keep what was paid. Coupons on an item go back in their
 // owners' boxes if it's taken out of the shop, made something coupons don't
 // go on, or moved in or out of the Emporium or given different regions,
 // which can take it out of someone's shop with their coupon on it.
@@ -798,7 +835,7 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		Position: item.Position, BatchSize: item.BatchSize, BatchStep: item.BatchStep,
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
-		TakesCoupons: item.TakesCoupons,
+		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

@@ -110,16 +110,22 @@
 	// off until November 18. Prices go back up when it ends, so the page
 	// reloads them then rather than showing prices it wouldn't charge.
 	const sale = $derived(others.find((i) => i.sale)?.sale);
+	// An item can have a discount of its own instead (backend/api/sale.go),
+	// which gets the same sticker. Some end by themselves, like the sale.
+	const off = (item) => item.sale ?? item.discount;
+	const nextEnd = $derived(Math.min(...others.map((i) => off(i)?.ends_at).filter(Boolean).map((t) => +new Date(t))));
 	$effect(() => {
-		if (!sale) return;
-		const timer = setTimeout(load, Math.min(Math.max(new Date(sale.ends_at) - Date.now(), 0) + 5000, 2 ** 31 - 1));
+		if (!Number.isFinite(nextEnd)) return;
+		const timer = setTimeout(load, Math.min(Math.max(nextEnd - Date.now(), 0) + 5000, 2 ** 31 - 1));
 		return () => clearTimeout(timer);
 	});
-	// What an item costs before the sale and a discount stamp take their part
-	// off, if either does, and what they took.
-	const fullPrice = (item) => item.sale?.full_price ?? item.coupon?.full_price;
+	// What an item costs before the sale or its discount, and a discount
+	// stamp, take their part off, if any does, and what they took.
+	const fullPrice = (item) => off(item)?.full_price ?? item.coupon?.full_price;
 	const discounts = (item) =>
-		[item.sale && `${item.sale.percent}% off in the sale`, item.coupon && `${item.coupon.percent}% off with your ${item.coupon.type.name} stamp`].filter(Boolean).join(', ');
+		[item.sale && `${item.sale.percent}% off in the sale`, item.discount && `${item.discount.percent}% off`, item.coupon && `${item.coupon.percent}% off with your ${item.coupon.type.name} stamp`]
+			.filter(Boolean)
+			.join(', ');
 	const until = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 	// The sale sticker's starburst, as a clip-path: 18 points.
 	const burst = `polygon(${Array.from({ length: 36 }, (_, i) => {
@@ -250,7 +256,7 @@
 				</div>
 			</div>
 		{/if}
-		<div class="items" class:on-sale={sale}>
+		<div class="items" class:on-sale={others.some(off)}>
 			{#each shown as item}
 				{@const reason = soldOutReason(item)}
 				{@const short = item.price - stamps}
@@ -303,8 +309,8 @@
 				{@const was = fullPrice(item)}
 				<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
 				<article class="card item" data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
-					{#if item.sale}
-						<span class="sticker" style:--burst={burst} aria-hidden="true"><span><b>{item.sale.percent}%</b>off</span></span>
+					{#if off(item)}
+						<span class="sticker" style:--burst={burst} aria-hidden="true"><span><b>{off(item).percent}%</b>off</span></span>
 					{/if}
 					<div class="thumb-spot">
 						<div class="thumb">
@@ -478,8 +484,8 @@
 	.cost { grid-column: 1; grid-row: 2; font-size: 17px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.grant-buy > .btn:not(:only-child) { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; }
 
-	/* The launch sale: a die-cut sticker slapped over the top right corner of
-	   everything on sale. A white vinyl edge round a glossy red starburst, in
+	/* The launch sale, and discounts: a die-cut sticker slapped over the top
+	   right corner of everything on sale. A white vinyl edge round a glossy red starburst, in
 	   heavy type. The name and price keep clear of it. */
 	.sale-note { font-size: 24px; }
 	.items.on-sale { padding-top: 16px; }
