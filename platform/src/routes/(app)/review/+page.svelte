@@ -10,6 +10,7 @@
 	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time } from '#lib/review.js';
 	import ReviewDashboard from '#lib/review/ReviewDashboard.svelte';
 	import ReviewBonuses from '#lib/review/ReviewBonuses.svelte';
+	import DerbyTagline from '#lib/review/DerbyTagline.svelte';
 	import PastReviews from '#lib/review/PastReviews.svelte';
 	import Prereviews from '#lib/review/Prereviews.svelte';
 	import ReviewStats from '#lib/review/ReviewStats.svelte';
@@ -175,6 +176,7 @@
 
 <ReviewDashboard />
 <ReviewBonuses />
+<DerbyTagline />
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="tabs" role="tablist" aria-label="Review" onkeydown={tabKey}>

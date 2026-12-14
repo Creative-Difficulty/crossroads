@@ -4,6 +4,9 @@
 	import Station from '#lib/Station.svelte';
 	import HomeCar from '#lib/cars/HomeCar.svelte';
 	import BoxTakeover from '#lib/BoxTakeover.svelte';
+	import DerbyPick from '#lib/DerbyPick.svelte';
+	import DerbyStatus from '#lib/DerbyStatus.svelte';
+	import DerbyHorseshoe from '#lib/DerbyHorseshoe.svelte';
 	import FeaturedTrain from '#lib/FeaturedTrain.svelte';
 	import { hours, projectStatus } from '#lib/format.js';
 	import { eventPoll, retractVote } from '#lib/eventpoll.svelte.js';
@@ -18,6 +21,10 @@
 	let boxes = $state(peek('/boxes') ?? null);
 	let specialStamps = $state(peek('/special-stamps') ?? []);
 	let ticket = $state(ticketIn(peek('/shop/items')));
+	// The review derby (GET /derby): a board to pick a reviewer from comes
+	// down until they have, and then their pick's rank sits under the train.
+	// A horseshoe in the corner brings back whichever they've put away.
+	let derby = $state(peek('/derby') ?? null);
 	let hackatimeError = $state('');
 	let error = $state('');
 
@@ -32,6 +39,9 @@
 		get('/shop/items')
 			.then((items) => (ticket = ticketIn(items)))
 			.catch(() => {});
+		get('/derby')
+			.then((d) => (derby = d))
+			.catch(() => {}); // Home works without it
 		// Check Hackatime early: nothing else works until it can be read.
 		get('/hackatime/projects').catch((e) => (hackatimeError = e.message));
 		// Unshipped time needs each project's live Hackatime numbers.
@@ -66,6 +76,9 @@
 </script>
 
 {#if projects && boxes}<BoxTakeover {boxes} stamps={specialStamps} {projects} onopened={reloadGifts} />{/if}
+<!-- The review derby's board comes down for anyone who still has a pick to make this week. -->
+<DerbyPick bind:derby />
+<DerbyHorseshoe {derby} />
 
 <div class="stack-lg">
 	{#if error}<p class="callout warn">{error}</p>{/if}
@@ -74,6 +87,8 @@
 	<Station name="home">
 		<HomeCar live {projects} {details} {boxes} {ticket} />
 	</Station>
+
+	<DerbyStatus {derby} />
 
 	{#if eventPoll.voted}
 		<p class="row small muted">

@@ -522,7 +522,7 @@ select $1, milestones.box_type_id, milestones.id
 from milestones
 where not milestones.per_project and milestones.approved_seconds <= $2::integer
 on conflict (user_id, milestone_id) where project_id is null do nothing
-returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id
+returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id, derby_week
 `
 
 type GrantMilestoneBoxesParams struct {
@@ -550,6 +550,7 @@ func (q *Queries) GrantMilestoneBoxes(ctx context.Context, arg GrantMilestoneBox
 			&i.GrantedAt,
 			&i.OpenedAt,
 			&i.ProjectID,
+			&i.DerbyWeek,
 		); err != nil {
 			return nil, err
 		}
@@ -567,7 +568,7 @@ select $1, milestones.box_type_id, milestones.id, $2::bigint
 from milestones
 where milestones.per_project and milestones.approved_seconds <= $3::integer
 on conflict (project_id, milestone_id) where project_id is not null do nothing
-returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id
+returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id, derby_week
 `
 
 type GrantProjectMilestoneBoxesParams struct {
@@ -596,6 +597,7 @@ func (q *Queries) GrantProjectMilestoneBoxes(ctx context.Context, arg GrantProje
 			&i.GrantedAt,
 			&i.OpenedAt,
 			&i.ProjectID,
+			&i.DerbyWeek,
 		); err != nil {
 			return nil, err
 		}

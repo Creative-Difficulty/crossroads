@@ -270,6 +270,8 @@ func main() {
 	go apiRoutes.RunProjectDMs(ctx, 15*time.Second)
 	// And its posts of the top reviewers (api/reviewleaders.go).
 	go apiRoutes.RunReviewLeaders(ctx, 10*time.Minute)
+	// The review derby's results and boxes (api/derby.go).
+	go apiRoutes.RunDerby(ctx, time.Minute)
 
 	// Ships to and from Robert, when it's on (api/robert.go).
 	go apiRoutes.RunRobert(ctx, time.Minute)

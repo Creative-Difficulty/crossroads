@@ -264,6 +264,9 @@ Reviewer and admin shapes are listed with their routes below.
 | GET | `/api/people/{id}` | signed in | Someone's profile: their projects as other people see them |
 | GET | `/api/boxes` | signed in | Their boxes |
 | POST | `/api/boxes/{id}/open` | owner | Open a box |
+| GET | `/api/derby` | signed in | This week's review derby, their pick and the last results |
+| POST | `/api/derby/pick` | participant who's shipped | Pick a reviewer for the week |
+| PUT | `/api/derby/tagline` | reviewer in the derby | Write their own tagline |
 | GET | `/api/box-types` | signed in | Box types and their current odds |
 | GET | `/api/special-stamps` | signed in | Their special stamps |
 | POST | `/api/special-stamps/{id}/placement` | owner | Stick a special stamp on a project, or move it there |
@@ -308,6 +311,8 @@ Reviewer and admin shapes are listed with their routes below.
 | PATCH | `/api/admin/review-settings` | admin | Change them |
 | POST | `/api/admin/users/{id}/stamp-adjustments` | admin | Add or take away stamps |
 | POST | `/api/admin/users/{id}/boxes` | admin | Give someone a box |
+| GET | `/api/admin/derby` | admin | The review derby's settings and who's opted in |
+| PUT | `/api/admin/derby` | admin | Set them |
 | POST | `/api/admin/users/{id}/special-stamps` | admin | Give someone a special stamp |
 | GET | `/api/admin/role-invites` | admin | Roles waiting for people who haven't signed in yet |
 | PUT | `/api/admin/roles-by-email` | admin | Set someone's role by email, now or when they first sign in |
@@ -518,7 +523,62 @@ Admins only for now. → `200 [{id, name, slack_id, projects, approved_seconds}]
 
 `200` → `Box[]`, newest first. Unopened boxes have `opened_at: null`.
 
-People get boxes when their approved hours pass a milestone (granted during review), or from an admin.
+People get boxes when their approved hours pass a milestone (granted during review), from an admin, or by picking the week's top reviewer in the review derby; those have `derby_week`, the Monday of the week (`"2026-12-14"`), where the others have `null`.
+
+### `GET /api/derby`
+
+The review derby: each week (Monday to Sunday, Eastern), every participant who's shipped a project picks one of the reviewers who've opted in, and whoever picked the reviewer with the most reviews gets a box.
+
+`200` →
+
+```ts
+{
+  running: boolean;           // false when it's off or hasn't started: everything below but first_week is empty
+  first_week: string | null;  // when the first week starts
+  week_start: string | null;
+  week_end: string | null;
+  reveal_at: string | null;   // when this week's results come out: 9 AM Eastern the Monday after
+  can_pick: boolean;          // they're a participant who's shipped a project and hasn't picked this week
+  reviewers: Reviewer[];      // who can be picked, never themselves
+  pick: {                     // null until they've picked
+    reviewer: Reviewer;
+    picked_at: string;
+    reviews: number; points: number; first_reviews: number; seconds_first_reviewed: number; // this week so far
+    rank: number;             // 1 is the most points, ties share a rank; 0 if they've since opted out
+    of: number;               // how many reviewers are ranked
+    next_points: number | null; // the points of the nearest reviewer ahead of them; null when nobody is
+  } | null;
+  last: {                     // the latest week whose results are out; null before the first
+    week_start: string; week_end: string;
+    winners: { id: number; name: string; slack_id: string | null; points: number; underdog: boolean }[]; // everyone tied for the most; empty if nobody reviewed
+    pick: Reviewer | null;    // who they picked that week
+    won: boolean;
+    box_id: number | null;    // the box it won them
+  } | null;
+  my_tagline: string | null;  // for a reviewer who's in the derby: the tagline they wrote, "" if none; null for everyone else
+}
+
+type Reviewer = {
+  id: number;
+  name: string;
+  slack_id: string | null;    // for their picture
+  tagline: string;            // the line under their name
+  tagline_set: boolean;       // false while it's a stock one, because they haven't written theirs
+  underdog: boolean | null;
+};
+```
+
+Picks are blind: `reviewers` has no counts, and `pick` only says how their own pick is doing. `points` is what the reviewers' dashboard counts (a soft reject is 0.25, redos don't count), less first reviews that were sent back. `underdog` is whether the reviewer won none of the three weeks before, which makes the box for picking them the underdog box; it's `null` from Monday midnight until last week's results come out at 9 AM, since it would give them away.
+
+A reviewer who hasn't written a tagline gets one of four stock ones ("in it to win it", "big fan of bugs and mice", "reviewer extraordinaire", "born to review"), always the same one for the same reviewer.
+
+### `POST /api/derby/pick`
+
+`{"reviewer_id": 12}` → `200`, the same as `GET /api/derby`. One pick a week, and it can't be changed. `403` if they haven't shipped a project or they're a reviewer or admin (who see the week's leaderboard, so don't pick), `409` if they've already picked this week or the derby isn't running, `422` for themselves or someone who isn't in it.
+
+### `PUT /api/derby/tagline`
+
+`{"tagline": "i like bugs and mice"}` → `200`, the same as `GET /api/derby`. A reviewer's own tagline, one line of up to 60 characters; `""` goes back to a stock one. `403` for anyone who isn't a reviewer in the derby, `422` if it's too long.
 
 ### `POST /api/boxes/{id}/open`
 
@@ -1035,6 +1095,10 @@ interface Milestone { id: number; name: string; approved_seconds: number; box_ty
 ```
 
 **`GET /api/admin/milestones`** → `200 Milestone[]`, lowest first.
+
+**`GET /api/admin/derby`** → `200 {"first_week": "2026-12-14" | null, "box_type_id": number | null, "underdog_box_type_id": number | null, "reviewers": {id, name, opted_in_at}[]}`.
+
+**`PUT /api/admin/derby`** with `{"first_week": "2026-12-14", "box_type_id": 1, "underdog_box_type_id": 2, "reviewer_ids": [3, 4]}`: all of the settings at once, and everyone who's opted in. → `200`, the same as the `GET`. A `null` `first_week` turns the derby off. `422` if `first_week` isn't a Monday or comes without both box types, for no such box type, or if a reviewer doesn't exist or is a superadmin (they're never in it); `409` for moving `first_week` once a week has been settled.
 
 **`POST /api/admin/milestones`** with `{"name": "First 10 hours", "approved_seconds": 36000, "box_type_id": 1}` → `201 {"milestone": Milestone, "boxes_granted": number}`. Everyone already past it gets the box straight away; `boxes_granted` says how many did. `409` if there's already a milestone at that many seconds, `422` for a bad name, non-positive seconds or no such box type.
 
