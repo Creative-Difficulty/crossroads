@@ -83,7 +83,7 @@ Leave `AIRTABLE_TOKEN` empty in development unless the base ID points at a test 
 Grant orders go out as HCB card grants from the Crossroads org (`api/hcbgrants.go`, `hcb/`). Only the real site talks to HCB: it has no sandbox, so every grant is real money and a real email, and dev-db is a copy of the real database with everyone's real pending orders in it.
 
 - `HCB_CLIENT_ID`, `HCB_CLIENT_SECRET`: the OAuth app HCB's team made for Crossroads. Its redirect URI is `https://crossroads.hackclub.com/api/admin/hcb/callback` (`HCB_REDIRECT_URL` overrides it). The secret also encrypts HCB's tokens in the database; changing it means connecting HCB again.
-- `HCB_ORG`: the org's slug, `ysws-crossroads` unless set. `HCB_SCOPES`: the scopes to ask for, space-separated; empty asks for the app's defaults.
+- `HCB_ORG`: the org's slug, `ysws-crossroads` unless set. `HCB_SCOPES`: the scopes to ask for, space-separated, `read write` unless set. HCB has no default scopes, so an empty list fails with "Missing required parameter: scope".
 
 Grants have their own section on the admin page, **Orders → Grants**. A superadmin connects HCB there, signed in to HCB as a manager of the org; grants show on HCB as sent by them. Admins then send grants from its queue: one person's pending orders of one grant item go as one card grant, with that item's settings from **Shop items** (purpose, locks, expiry, invite message). A superadmin can switch on automatic sending, which sends grant orders once they're a day old, under a cap per grant and a cap per day.
 
