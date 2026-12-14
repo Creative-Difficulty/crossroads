@@ -209,10 +209,10 @@
 				{#if !data.available}
 					<p class="small muted">Not set up on this server.</p>
 				{:else if data.connected}
-					<p class="small">Connected as <strong>{data.hcb_user_name}</strong>{data.connected_by_name ? `, by ${data.connected_by_name}` : ''}{data.connected_at ? ` on ${date(data.connected_at)}` : ''}. Grants show on HCB as sent by them.</p>
+					<p class="small">Connected{#if data.hcb_user_name} as <strong>{data.hcb_user_name}</strong>{/if}{data.connected_by_name ? `, by ${data.connected_by_name}` : ''}{data.connected_at ? ` on ${date(data.connected_at)}` : ''}. Grants show on HCB as sent by them.</p>
 					{#if isSuperadmin()}
 						<div class="row">
-							<a class="btn small ghost" href="/api/admin/hcb/connect" data-sveltekit-reload onclick={(e) => { if (!confirm(`Reconnect HCB? Its access is replaced by the HCB account you approve with, and ${data.hcb_user_name}'s is revoked.`)) e.preventDefault(); }}>Reconnect</a>
+							<a class="btn small ghost" href="/api/admin/hcb/connect" data-sveltekit-reload onclick={(e) => { if (!confirm(`Reconnect HCB? Its access is replaced by the HCB account you approve with, and the current one is revoked.`)) e.preventDefault(); }}>Reconnect</a>
 							<button class="btn small ghost" disabled={busy} onclick={disconnect}>Disconnect</button>
 						</div>
 					{/if}
