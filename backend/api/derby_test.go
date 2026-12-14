@@ -30,6 +30,7 @@ type derby struct {
 		Points   float64       `json:"points"`
 		Rank     int           `json:"rank"`
 		Of       int           `json:"of"`
+		Next     *float64      `json:"next_points"`
 	} `json:"pick"`
 	Last *struct {
 		Winners []struct {
@@ -224,7 +225,7 @@ func TestDerby(t *testing.T) {
 	pick(bea, ann, http.StatusForbidden)
 	pick(picker, hq, http.StatusUnprocessableEntity) // hasn't opted in
 	c = pick(picker, dee, http.StatusOK)
-	if c.CanPick || c.Pick == nil || c.Pick.Reviewer.ID != dee.ID || c.Pick.Points != 2 || c.Pick.Rank != 1 || c.Pick.Of != 4 {
+	if c.CanPick || c.Pick == nil || c.Pick.Reviewer.ID != dee.ID || c.Pick.Points != 2 || c.Pick.Rank != 1 || c.Pick.Of != 4 || c.Pick.Next != nil {
 		t.Fatalf("after picking Dee: %+v", c.Pick)
 	}
 	pick(picker, ann, http.StatusConflict) // picks can't be changed
@@ -234,7 +235,7 @@ func TestDerby(t *testing.T) {
 	pick(annFan, ann, http.StatusOK)
 	pick(beaFan, bea, http.StatusOK)
 	// Cy's sent-back reviews don't count: 1 point, tied with Bea for third.
-	if c := pick(cyFan, cy, http.StatusOK); c.Pick.Points != 1 || c.Pick.Rank != 3 {
+	if c := pick(cyFan, cy, http.StatusOK); c.Pick.Points != 1 || c.Pick.Rank != 3 || c.Pick.Next == nil || *c.Pick.Next != 2 {
 		t.Errorf("Cy, with two reviews sent back: %+v", c.Pick)
 	}
 

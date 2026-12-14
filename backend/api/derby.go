@@ -226,6 +226,9 @@ type derbyPickJSON struct {
 	SecondsFirstReviewed int64   `json:"seconds_first_reviewed"`
 	Rank                 int     `json:"rank"` // 1 is the most points; ties share a rank
 	Of                   int     `json:"of"`   // how many reviewers are ranked
+	// The points of the nearest reviewer ahead of them: what it takes to
+	// move up. Null when nobody's ahead.
+	NextPoints *float64 `json:"next_points"`
 }
 
 type derbyWinnerJSON struct {
@@ -356,6 +359,13 @@ func (a *API) derbyFor(ctx context.Context, user *db.User, now time.Time) (derby
 			if s.ID == pick.ReviewerID {
 				p.Reviews, p.Points, p.FirstReviews, p.SecondsFirstReviewed = s.Reviews, float64(s.Quarters)/4, s.FirstReviews, s.SecondsFirstReviewed
 				p.Rank = derbyRank(standings, s.Quarters)
+				// Standings are the most points first, so the last one ahead is the nearest.
+				for _, ahead := range standings {
+					if ahead.Quarters > s.Quarters {
+						next := float64(ahead.Quarters) / 4
+						p.NextPoints = &next
+					}
+				}
 			}
 		}
 		out.Pick = &p

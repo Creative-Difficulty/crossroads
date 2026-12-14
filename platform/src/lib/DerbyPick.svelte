@@ -7,38 +7,26 @@
 	// over the page fades. A pick can't be changed, so it doesn't come down
 	// again that week.
 	//
-	// Escape, or a click on the page behind, puts it off: it's back the next
-	// time they open Home in a new tab, like the boxes that take Home over.
+	// Escape, or a click on the page behind, puts it off: a horseshoe in the
+	// corner of Home brings it back (DerbyHorseshoe.svelte), and it's back by
+	// itself the next time they open Home in a new tab, like the boxes that
+	// take Home over.
 	//
 	// A red U flag on a reviewer's picture marks an underdog, whose pickers
 	// win the underdog box; last week's winners say so under their arrow.
-	import { onMount } from 'svelte';
-	import { api, get, peek } from './api.js';
+	import { api } from './api.js';
+	import { away, putOffPick } from './derby.svelte.js';
 	import board from './assets/derby/board.webp';
 	import chalk from './assets/derby/chalk.png';
 	import frame from './assets/derby/frame.webp';
 	import grass from './assets/derby/grass.webp';
 
-	// onpicked runs with the derby as it is once they've picked.
-	let { onpicked } = $props();
+	// derby: GET /api/derby, or null until it's known. Once they've picked
+	// and the board has gone, it's the derby with their pick in it.
+	let { derby = $bindable(null) } = $props();
 
-	const LATER = 'crossroads.derby.later'; // the week it was put off in
-	let derby = $state(peek('/derby') ?? null);
-	let later = $state(readLater());
-	function readLater() {
-		try {
-			return sessionStorage.getItem(LATER);
-		} catch {
-			return null;
-		}
-	}
-	onMount(() => {
-		get('/derby')
-			.then((d) => (derby = d))
-			.catch(() => {}); // Home works without it
-	});
 
-	const due = $derived(!!derby?.running && derby.can_pick && !derby.pick && derby.reviewers.length > 0 && later !== derby.week_start);
+	const due = $derived(!!derby?.running && derby.can_pick && !derby.pick && derby.reviewers.length > 0 && away.pick !== derby.week_start);
 	const winners = $derived(new Set((derby?.last?.winners ?? []).map((w) => w.id)));
 	// "The First", "The Second"… by how many weeks it's been running.
 	const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth', 'Eleventh', 'Twelfth'];
@@ -95,11 +83,11 @@
 		setTimeout(
 			() => {
 				dialog.close();
+				// Put off, if they didn't pick: only now, so the horseshoe
+				// that brings it back appears once it's gone.
+				if (after) derby = after;
+				else putOffPick(derby.week_start);
 				up = leaving = false;
-				if (after) {
-					derby = after;
-					onpicked?.(after);
-				}
 			},
 			still() ? 250 : 1100
 		);
@@ -107,12 +95,6 @@
 
 	function putOff() {
 		if (picked || leaving) return;
-		later = derby.week_start;
-		try {
-			sessionStorage.setItem(LATER, later);
-		} catch {
-			// it'll come down again on the next visit, which is fine
-		}
 		leave();
 	}
 

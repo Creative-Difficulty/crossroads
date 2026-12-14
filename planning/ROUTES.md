@@ -546,6 +546,7 @@ The review derby: each week (Monday to Sunday, Eastern), every participant who's
     reviews: number; points: number; first_reviews: number; seconds_first_reviewed: number; // this week so far
     rank: number;             // 1 is the most points, ties share a rank; 0 if they've since opted out
     of: number;               // how many reviewers are ranked
+    next_points: number | null; // the points of the nearest reviewer ahead of them; null when nobody is
   } | null;
   last: {                     // the latest week whose results are out; null before the first
     week_start: string; week_end: string;
