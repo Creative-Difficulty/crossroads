@@ -274,7 +274,7 @@ func main() {
 		hcbClient = hcb.New(hcb.Config{
 			ClientID: hcbID, ClientSecret: hcbSecret,
 			RedirectURL: cmp.Or(os.Getenv("HCB_REDIRECT_URL"), realSite+"/api/admin/hcb/callback"),
-			Scopes:      os.Getenv("HCB_SCOPES"),
+			Scopes:      cmp.Or(os.Getenv("HCB_SCOPES"), "read write"),
 		})
 		hcbKey = api.HCBTokenKey(cmp.Or(os.Getenv("HCB_TOKEN_KEY"), hcbSecret))
 	}
