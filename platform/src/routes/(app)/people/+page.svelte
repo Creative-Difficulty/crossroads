@@ -12,6 +12,7 @@
 		{ id: 'hours', label: 'Approved hours' },
 		{ id: 'stamps', label: 'Stamps' },
 		{ id: 'tickets', label: 'Tickets' },
+		{ id: 'stars', label: 'Stars' },
 		{ id: 'joined', label: 'Date joined' }
 	];
 	const joined = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -76,6 +77,7 @@
 				<span>Projects</span>
 				<span>Stamps</span>
 				<span>Tickets</span>
+				<span>Stars</span>
 				<span>Joined</span>
 			</div>
 			<ul role="list">
@@ -96,6 +98,7 @@
 								<span class="projects"><b>{p.projects}</b>{' '}<span class="unit">project{p.projects === 1 ? '' : 's'}</span></span>
 								<span class="stamps"><b>{p.stamps}</b>{' '}<span class="unit">stamp{p.stamps === 1 ? '' : 's'}</span></span>
 								<span class="tickets"><b>{p.tickets}</b>{' '}<span class="unit">ticket{p.tickets === 1 ? '' : 's'}</span></span>
+								<span class="stars"><b>{p.stars}</b>{' '}<span class="unit">star{p.stars === 1 ? '' : 's'}</span></span>
 								<span class="joined"><span class="unit">joined</span>{' '}<b>{joined(p.joined_at)}</b></span>
 							</span>
 						</a>
@@ -113,7 +116,7 @@
 	.people li + li { border-top: 1px solid rgb(255 255 255 / 0.1); }
 	.row-grid {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) repeat(4, 112px) 150px;
+		grid-template-columns: minmax(0, 1fr) repeat(5, 92px) 140px;
 		align-items: center;
 		column-gap: 20px;
 		padding: 0 32px;
@@ -132,15 +135,17 @@
 	.numbers b { font-size: 26px; font-variant-numeric: tabular-nums; color: var(--faint); }
 	.unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	/* The column it's sorted by stands out. */
-	[data-sort='hours'] .hours b, [data-sort='stamps'] .stamps b, [data-sort='tickets'] .tickets b, [data-sort='joined'] .joined b { color: var(--text); }
+	[data-sort='hours'] .hours b, [data-sort='stamps'] .stamps b, [data-sort='tickets'] .tickets b,
+	[data-sort='stars'] .stars b, [data-sort='joined'] .joined b { color: var(--text); }
 	[data-sort='hours'] .labels > :nth-child(2), [data-sort='stamps'] .labels > :nth-child(4),
-	[data-sort='tickets'] .labels > :nth-child(5), [data-sort='joined'] .labels > :nth-child(6) { color: var(--text); }
+	[data-sort='tickets'] .labels > :nth-child(5), [data-sort='stars'] .labels > :nth-child(6),
+	[data-sort='joined'] .labels > :nth-child(7) { color: var(--text); }
 
 	.loading { min-height: 420px; opacity: 0.45; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 	/* Narrow: the numbers go under the name, written out in a line. */
-	@media (max-width: 900px) {
+	@media (max-width: 1100px) {
 		.labels { display: none; }
 		.person { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 14px 20px 16px; }
 		.numbers { display: flex; flex-wrap: wrap; gap: 2px 18px; padding-left: 70px; font-size: 22px; line-height: 1.4; color: var(--faint); }

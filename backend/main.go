@@ -27,9 +27,11 @@ import (
 	"github.com/scherepi/crossroads-backend/db"
 	"github.com/scherepi/crossroads-backend/devgithub"
 	"github.com/scherepi/crossroads-backend/devhackatime"
+	"github.com/scherepi/crossroads-backend/devhcb"
 	"github.com/scherepi/crossroads-backend/github"
 	"github.com/scherepi/crossroads-backend/hackatime"
 	"github.com/scherepi/crossroads-backend/hca"
+	"github.com/scherepi/crossroads-backend/hcb"
 	"github.com/scherepi/crossroads-backend/linkcheck"
 	"github.com/scherepi/crossroads-backend/respond"
 	"github.com/scherepi/crossroads-backend/robert"
@@ -84,7 +86,7 @@ func superadminsFor(publicURL string) []string {
 // database.
 const (
 	realSite       = "https://crossroads.hackclub.com"
-	stationChannel = "C0CGSJP0L05" // #crossroads-station
+	stationChannel = api.StationChannel
 	testChannel    = "C0CHU1G66AW" // #xr-station-test
 	// Where Tickets, Please posts the top reviewers on Sundays and Wednesdays
 	// from the real site (api/reviewleaders.go). Other builds post to
@@ -195,8 +197,20 @@ func main() {
 		log.Print("UNIFIED_AIRTABLE_TOKEN isn't set, so reviews don't check the Unified YSWS DB for double-dipping")
 	}
 	announceChannel, dmRedirect, reviewLeadersChannel, reportsChannel := testChannel, testChannel, testChannel, testChannel
+	// Only the real site adds people to Slack channels (api/welcome.go), and
+	// only with SLACK_WELCOME=1: the welcomes are still being worked on, so
+	// they're off unless switched on, the welcome DM included.
+	slackWelcome := os.Getenv("SLACK_WELCOME") == "1"
+	var joinChannel string
+	var memberChannels []string
 	if strings.TrimSuffix(publicURL, "/") == realSite {
 		announceChannel, dmRedirect, reviewLeadersChannel, reportsChannel = stationChannel, "", reviewChannel, maintenanceChannel
+		if slackWelcome {
+			joinChannel, memberChannels = api.CrossroadsChannel, []string{api.StationChannel, api.HelpChannel}
+		}
+	}
+	if !slackWelcome {
+		log.Print("SLACK_WELCOME isn't 1, so nobody is welcomed on Slack or added to its channels")
 	}
 	// The Slack app's bot token, for posting announcements and DMing people
 	// about their projects. Without it announcements can be drafted but not
@@ -234,6 +248,36 @@ func main() {
 			log.Print("ROBERT_WEBHOOK_SECRET isn't set, so Robert's rejections only arrive when Crossroads reads each ship again (every 15 minutes)")
 		}
 	}
+	// HCB (api/hcbgrants.go): grants go out as card grants from the
+	// Crossroads org. HCB has no sandbox, so every call moves real money and
+	// emails a real person: only the real site talks to it. dev-db is a copy
+	// of the real database, with everyone's real pending grant orders in it.
+	var hcbClient api.HCBClient
+	var hcbKey []byte
+	hcbID, hcbSecret := os.Getenv("HCB_CLIENT_ID"), os.Getenv("HCB_CLIENT_SECRET")
+	hcbOrg := cmp.Or(os.Getenv("HCB_ORG"), "ysws-crossroads")
+	switch {
+	case devMode:
+		// The fake HCB at /dev/hcb, whatever HCB_CLIENT_ID says: a dev
+		// build never gets near the real one.
+		hcbClient = hcb.New(hcb.Config{
+			ClientID: "dev", ClientSecret: "dev-secret", BaseURL: "http://localhost" + addr + "/dev/hcb",
+			RedirectURL: strings.TrimSuffix(publicURL, "/") + "/api/admin/hcb/callback",
+		})
+		hcbKey = api.HCBTokenKey("dev-secret")
+		log.Print("DEV_MODE is on, so grants go to the fake HCB at /dev/hcb")
+	case hcbID == "" || hcbSecret == "":
+		log.Print("HCB_CLIENT_ID and HCB_CLIENT_SECRET aren't set, so grants are only sent by hand")
+	case strings.TrimSuffix(publicURL, "/") != realSite:
+		log.Print("HCB_CLIENT_ID is set, but only the real site sends grants through HCB")
+	default:
+		hcbClient = hcb.New(hcb.Config{
+			ClientID: hcbID, ClientSecret: hcbSecret,
+			RedirectURL: cmp.Or(os.Getenv("HCB_REDIRECT_URL"), realSite+"/api/admin/hcb/callback"),
+			Scopes:      os.Getenv("HCB_SCOPES"),
+		})
+		hcbKey = api.HCBTokenKey(cmp.Or(os.Getenv("HCB_TOKEN_KEY"), hcbSecret))
+	}
 	apiRoutes := &api.API{
 		Pool:          pool,
 		Queries:       db.New(pool),
@@ -257,10 +301,21 @@ func main() {
 		DMRedirect:      dmRedirect,
 		ReviewChannel:   reviewLeadersChannel,
 		ReportsChannel:  reportsChannel,
+		JoinChannel:     joinChannel,
+		MemberChannels:  memberChannels,
 		Cachet:          cachet.New(""),
 
 		Robert:              robertClient,
 		RobertWebhookSecret: robertSecret,
+
+		HCB:         hcbClient,
+		HCBOrg:      hcbOrg,
+		HCBTokenKey: hcbKey,
+	}
+
+	// New people are welcomed on Slack (api/welcome.go), once it's on.
+	if slackWelcome {
+		a.SignedUp = apiRoutes.Welcome
 	}
 
 	// Price locks are refunded if the tickets sell out before they're used.
@@ -268,6 +323,11 @@ func main() {
 
 	// Tickets, Please's DMs about people's projects (api/dms.go).
 	go apiRoutes.RunProjectDMs(ctx, 15*time.Second)
+	// Its welcomes: new people into #crossroads, and everyone there into
+	// #crossroads-station and #crossroads-help (api/welcome.go), once it's on.
+	if slackWelcome {
+		go apiRoutes.RunSlackChannels(ctx, 2*time.Minute)
+	}
 	// And its posts of the top reviewers (api/reviewleaders.go).
 	go apiRoutes.RunReviewLeaders(ctx, 10*time.Minute)
 
@@ -279,6 +339,9 @@ func main() {
 	// Reviewer pay in tickets, when a superadmin has switched it to
 	// automatic (api/compensation.go).
 	go apiRoutes.RunReviewTicketPayouts(ctx, 10*time.Minute)
+	// Grants as HCB card grants a day after they're bought, when a
+	// superadmin has switched it to automatic (api/hcbgrants.go).
+	go apiRoutes.RunHCBGrants(ctx, 10*time.Minute)
 	// Reviewer bonus tickets as they're earned (api/reviewbonuses.go).
 	go apiRoutes.RunReviewBonuses(ctx, time.Minute)
 	// Repo languages GitHub couldn't give when a project shipped, for the
@@ -331,6 +394,7 @@ func main() {
 	if devMode {
 		r.Get("/dev/login", a.DevLogin)
 		r.Mount("/dev/github", (&devgithub.Fake{Created: hoursStart.AddDate(0, 0, -30), HoursStart: hoursStart}).Routes())
+		r.Mount("/dev/hcb", devhcb.New().Routes())
 		r.Mount("/dev/hackatime", devhackatime.New(cmp.Or(os.Getenv("DEV_HACKATIME_FILE"), "data/devhackatime.json")).Routes())
 		r.With(auth.RequireUser).Post("/dev/box", apiRoutes.DevGrantBox)
 		r.With(auth.RequireUser).Post("/dev/stamp", apiRoutes.DevGiveStamp)

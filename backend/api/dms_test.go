@@ -172,7 +172,7 @@ func TestDMsSlackDoesntTake(t *testing.T) {
 	}
 	reload := func(dm db.ProjectDm) db.ProjectDm {
 		t.Helper()
-		for _, fresh := range e.projectDMs(t, dm.ProjectID) {
+		for _, fresh := range e.projectDMs(t, *dm.ProjectID) {
 			if fresh.ID == dm.ID {
 				return fresh
 			}

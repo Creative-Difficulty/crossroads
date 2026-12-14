@@ -73,6 +73,9 @@ type shopItemJSON struct {
 	// it taken off. For a grant, both prices are one piece's. Not filled in
 	// for admins.
 	Coupon *couponJSON `json:"coupon"`
+	// Grants: how its HCB card grants are set up (hcbgrants.go). Admins
+	// only.
+	HCB *hcbGrantSettingsJSON `json:"hcb,omitempty"`
 }
 
 // itemCategories are what an item's category can be (migration 48).
@@ -605,6 +608,8 @@ type shopItemFields struct {
 	// the percent off takes the end with it.
 	DiscountPercent optional[int32]     `json:"discount_percent"`
 	DiscountEndsAt  optional[time.Time] `json:"discount_ends_at"`
+	// Grants: how its HCB card grants are set up, all of it at once.
+	HCB *hcbGrantSettingsJSON `json:"hcb"`
 }
 
 func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
@@ -688,6 +693,8 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		return "Grants need grant_cents and grant_cents_per_hour, and nothing else can have them."
 	case isGrant && (*item.GrantCents <= 0 || *item.GrantCentsPerHour <= 0):
 		return "grant_cents and grant_cents_per_hour have to be above 0."
+	case !isGrant && f.HCB != nil:
+		return "Only grants have HCB settings."
 	case isGrant && item.MaxPerUser != nil:
 		return "Grants are sold in pieces, so they can't have max_per_user. Use stock, in pieces, to cap the budget."
 	case item.Emporium && (item.Kind == db.ShopItemKindTicket || item.Kind == db.ShopItemKindPriceLock):
@@ -745,11 +752,23 @@ func (a *API) adminListShopItems(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	hcbSettings, err := a.Queries.ListHCBGrantSettings(r.Context())
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	hcbByItem := map[int64]db.HcbGrantSetting{}
+	for _, gs := range hcbSettings {
+		hcbByItem[gs.ShopItemID] = gs
+	}
 	out := []shopItemJSON{}
 	for _, item := range items {
 		j := toShopItemJSON(item, 0)
 		if item.Kind == db.ShopItemKindTicket {
 			j.Batches = toBatchesJSON(item, sold[item.ID])
+		}
+		if item.Kind == db.ShopItemKindGrant {
+			j.HCB = toHCBGrantSettingsJSON(hcbByItem[item.ID])
 		}
 		out = append(out, j)
 	}
@@ -778,7 +797,22 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
-	item, err := a.Queries.CreateShopItem(r.Context(), db.CreateShopItemParams{
+	var hcbSettings hcbGrantSettingsJSON
+	if fields.HCB != nil {
+		hcbSettings = *fields.HCB
+	}
+	if _, problem := hcbSettings.params(0); problem != "" {
+		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return
+	}
+	tx, err := a.Pool.Begin(r.Context())
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := a.Queries.WithTx(tx)
+	item, err = q.CreateShopItem(r.Context(), db.CreateShopItemParams{
 		Kind: item.Kind, Name: item.Name, Description: item.Description, ImageUrl: item.ImageUrl, Price: item.Price,
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
 		Position: item.Position, BatchSize: item.BatchSize, BatchStep: item.BatchStep,
@@ -790,7 +824,21 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	respond.JSON(w, http.StatusCreated, toShopItemJSON(item, 0))
+	j := toShopItemJSON(item, 0)
+	if item.Kind == db.ShopItemKindGrant {
+		params, _ := hcbSettings.params(item.ID)
+		gs, err := q.UpsertHCBGrantSettings(r.Context(), params)
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		j.HCB = toHCBGrantSettingsJSON(gs)
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	respond.JSON(w, http.StatusCreated, j)
 }
 
 // adminUpdateShopItem edits an item. Price and discount changes don't affect
@@ -841,6 +889,27 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	var hcbSettings *db.HcbGrantSetting
+	if fields.HCB != nil {
+		params, problem := fields.HCB.params(item.ID)
+		if problem != "" {
+			respond.Error(w, http.StatusUnprocessableEntity, problem)
+			return
+		}
+		gs, err := q.UpsertHCBGrantSettings(r.Context(), params)
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		hcbSettings = &gs
+	} else if item.Kind == db.ShopItemKindGrant {
+		gs, err := q.GetHCBGrantSettings(r.Context(), item.ID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			respond.ServerError(w, r, err)
+			return
+		}
+		hcbSettings = &gs
+	}
 	if !item.Active || !takesCoupons(item) || item.Emporium != before.Emporium ||
 		item.RegionRule != before.RegionRule || !slices.Equal(item.RegionCountries, before.RegionCountries) {
 		if err := q.ReturnItemCoupons(r.Context(), &item.ID); err != nil {
@@ -852,13 +921,19 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	respond.JSON(w, http.StatusOK, toShopItemJSON(item, 0))
+	j := toShopItemJSON(item, 0)
+	if hcbSettings != nil {
+		j.HCB = toHCBGrantSettingsJSON(*hcbSettings)
+	}
+	respond.JSON(w, http.StatusOK, j)
 }
 
 type adminOrderJSON struct {
 	orderJSON
 	User  adminUserJSON `json:"user"`
 	Notes *string       `json:"notes"`
+	// The HCB card grant it went out on, or is going out on (hcbgrants.go).
+	HCBGrant *hcbGrantJSON `json:"hcb_grant"`
 }
 
 // adminListOrders lists every order, oldest first: ?status=pending for the
@@ -877,13 +952,27 @@ func (a *API) adminListOrders(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	grants, err := a.Queries.ListOrderHCBGrants(r.Context())
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	now := time.Now()
+	grantOf := map[int64]hcbGrantJSON{}
+	for _, g := range grants {
+		grantOf[g.OrderID] = toHCBGrantJSON(g.HcbGrant, now)
+	}
 	out := []adminOrderJSON{}
 	for _, row := range rows {
-		out = append(out, adminOrderJSON{
+		j := adminOrderJSON{
 			orderJSON: toOrderJSON(row.Order, row.ShopItem),
 			User:      toAdminUserJSON(row.User),
 			Notes:     row.Order.Notes,
-		})
+		}
+		if g, ok := grantOf[row.Order.ID]; ok {
+			j.HCBGrant = &g
+		}
+		out = append(out, j)
 	}
 	respond.JSON(w, http.StatusOK, out)
 }
@@ -900,6 +989,9 @@ func (a *API) adminUpdateOrder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Status db.OrderStatus `json:"status"`
 		Notes  *string        `json:"notes"`
+		// Refunding an order that went out on an HCB grant: a superadmin
+		// saying the money is back (the card grant was cancelled on HCB).
+		HCBRecovered bool `json:"hcb_recovered"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -930,6 +1022,32 @@ func (a *API) adminUpdateOrder(w http.ResponseWriter, r *http.Request) {
 	if order.Status != db.OrderStatusPending && !refund {
 		respond.Error(w, http.StatusConflict, fmt.Sprintf("This order is already %s.", order.Status))
 		return
+	}
+	// An order going out on an HCB grant waits until it's known whether HCB
+	// made it: it's fulfilled if so, and back in the queue if not. One that
+	// went out is only refunded once a superadmin says the money is back,
+	// or the person would have the grant and their tickets.
+	if order.HcbGrantID != nil {
+		grant, err := q.GetHCBGrant(r.Context(), *order.HcbGrantID)
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		switch {
+		case grant.Status == db.HcbGrantStatusSending || grant.Status == db.HcbGrantStatusUnknown:
+			respond.Error(w, http.StatusConflict, fmt.Sprintf("This order is on HCB grant #%d, which is %s. Settle it under To check, in Orders → Grants, first.", grant.ID, grant.Status))
+			return
+		case grant.Status == db.HcbGrantStatusSent && refund && (!body.HCBRecovered || auth.User(r.Context()).Role != db.UserRoleSuperadmin):
+			respond.Error(w, http.StatusConflict, fmt.Sprintf("This order went out as HCB card grant %s (%s, for all its orders). Cancel or withdraw it on HCB first; then a superadmin can refund the order, saying the money is back.", deref(grant.HcbID), money(int64(grant.AmountCents))))
+			return
+		case grant.Status == db.HcbGrantStatusSent && refund:
+			note := fmt.Sprintf("Refunded after HCB card grant %s was recovered.", deref(grant.HcbID))
+			if body.Notes == nil || strings.TrimSpace(*body.Notes) == "" {
+				body.Notes = &note
+			} else {
+				body.Notes = ptr(strings.TrimSpace(*body.Notes) + " " + note)
+			}
+		}
 	}
 	notes := order.Notes
 	if body.Notes != nil {

@@ -290,6 +290,28 @@
 		}
 	}
 
+	// Stars: anyone can give someone else's profile one, and take it back.
+	// It's shown at once, and put back if the server says no.
+	let starring = $state(false);
+	async function toggleStar() {
+		if (starring || !person || person.mine) return;
+		const p = person;
+		const want = !p.starred;
+		starring = true;
+		p.starred = want;
+		p.stars += want ? 1 : -1;
+		try {
+			const out = await api('PUT', `/people/${p.id}/star`, { starred: want });
+			p.stars = out.stars;
+			p.starred = out.starred;
+		} catch {
+			p.starred = !want;
+			p.stars += want ? -1 : 1;
+		} finally {
+			starring = false;
+		}
+	}
+
 	let reporter = $state(); // the reporting <dialog>
 	let reason = $state('');
 	let reported = $state(false);
@@ -483,6 +505,17 @@
 	<p class="facts">Tickets: {p.tickets_earned} | {hours(p.approved_seconds)} approved | {plural(p.projects.length, 'project')}</p>
 {/snippet}
 
+<!-- How many stars they have, and the viewer's to give: on their own
+     profile, only the count. -->
+{#snippet star(p, cls, onclick)}
+	{@const label = `${p.stars} ${p.stars === 1 ? 'star' : 'stars'}`}
+	{#if p.mine}
+		<span class="{cls} mine" title="Stars other people gave your profile"><span aria-hidden="true">★</span> {p.stars}<span class="visually-hidden">{p.stars === 1 ? ' star' : ' stars'}</span></span>
+	{:else}
+		<button type="button" class={cls} class:on={p.starred} aria-pressed={p.starred} aria-label="Star {p.name}'s profile ({label})" title={p.starred ? 'Take your star back' : 'Give them a star'} {onclick}><span aria-hidden="true">{p.starred ? '★' : '☆'}</span> {p.stars}</button>
+	{/if}
+{/snippet}
+
 {#snippet box(p = person)}
 	<div class="box" style="background-image: url({paper})">
 		{#if p.profile_html}
@@ -505,6 +538,7 @@
 	<h1 class="name" class:long={p.name.length > 8} class:longer={p.name.length > 14}>{p.name}</h1>
 	<div class="on-car-facts">{@render facts(p)}</div>
 	<div class="on-car-box">{@render box(p)}</div>
+	{@render star(p, 'star', live ? toggleStar : undefined)}
 	{#if !p.mine}<button type="button" class="report" onclick={live ? openReport : undefined}>Report</button>{/if}
 	<div class="cork" {@attach (el) => { if (live) cork = el; }} style="background-image: url({corkboard}); --stamp: {live ? stampSize : sizeFor(pins.length)}px">
 		<!-- The stamps, clipped to the inner panel: past its edge they're behind the frame. -->
@@ -667,7 +701,10 @@
 			</header>
 			<div class="row narrow-box">
 				{@render box()}
-				{#if !person.mine}<button type="button" class="btn ghost small" onclick={openReport}>Report</button>{/if}
+				<div class="narrow-actions">
+					{@render star(person, 'btn ghost small star-narrow', toggleStar)}
+					{#if !person.mine}<button type="button" class="btn ghost small" onclick={openReport}>Report</button>{/if}
+				</div>
 			</div>
 			{#if person.collection.length}
 				<div class="stamp-row" aria-label="Stamps they've collected">
@@ -865,7 +902,7 @@
 	}
 	.name.long { font-size: 40px; }
 	.name.longer { font-size: 28px; }
-	.on-car-facts { position: absolute; left: 44px; top: 101px; width: 290px; }
+	.on-car-facts { position: absolute; left: 44px; top: 101px; width: 240px; }
 	.on-car-facts .facts { font-size: 15px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.on-car-box { position: absolute; left: 44px; top: 128px; }
 	/* Beside their numbers, as in the frame (Group 55). */
@@ -885,6 +922,33 @@
 		cursor: pointer;
 	}
 	.report:hover { background: #c04f4f; }
+	/* Their stars, the same size beside it, in gold: filled once you've given one. */
+	.star {
+		position: absolute;
+		left: 291px;
+		top: 104px;
+		min-width: 46px;
+		height: 17px;
+		padding: 0 5px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		font-size: 13px;
+		line-height: 17px;
+		color: #000;
+		text-shadow: none;
+		background: #b8995a;
+		border: 0;
+		white-space: nowrap;
+	}
+	button.star { cursor: pointer; }
+	button.star:hover { background: #cbab68; }
+	.star.on { background: #e9c25a; }
+	button.star.on:hover { background: #f2cf6c; }
+	.star:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+	/* Theirs alone, where Report would be. */
+	.star.mine { left: 339px; }
 	.report:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 	.cork { position: absolute; left: 641px; top: 36px; width: 333px; height: 244px; background-size: 100% 100%; }
 	/* The inner panel of the board (its top-left at 10, 11; 313 x 222): a stamp's
@@ -997,6 +1061,9 @@
 	.pager { justify-content: space-between; align-items: center; }
 	.pager .btn.ghost { box-shadow: inset 0 0 0 2px var(--head); }
 	.narrow-box { align-items: flex-end; gap: 12px; }
+	.narrow-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+	.star-narrow.on { color: #f2cf6c; }
+	.star-narrow.mine { cursor: default; text-align: center; }
 
 	.ghost-head { height: 112px; border-radius: var(--radius); background: rgb(240 232 215 / 0.14); }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

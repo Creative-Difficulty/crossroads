@@ -64,12 +64,13 @@ type personCardJSON struct {
 	ApprovedSeconds int64     `json:"approved_seconds"`
 	Stamps          int64     `json:"stamps"`  // special stamps they have
 	Tickets         int64     `json:"tickets"` // earned by their ships
+	Stars           int64     `json:"stars"`   // other people's, on their profile
 	JoinedAt        time.Time `json:"joined_at"`
 }
 
 // The orders GET /people can list people in; the first is the one it's in
 // without asking.
-var peopleSorts = []string{"hours", "stamps", "tickets", "joined"}
+var peopleSorts = []string{"hours", "stamps", "tickets", "stars", "joined"}
 
 // listPeople is GET /people?q=&sort=: people with a project to show, or
 // those whose name has q in it, the most approved hours first, or sorted by
@@ -97,7 +98,7 @@ func (a *API) listPeople(w http.ResponseWriter, r *http.Request) {
 	out := []personCardJSON{}
 	for _, row := range rows {
 		out = append(out, personCardJSON{ID: row.ID, Name: publicName(row.Name, row.NameCustomized), SlackID: row.SlackID,
-			Projects: row.Projects, ApprovedSeconds: row.ApprovedSeconds, Stamps: row.Stamps, Tickets: row.Tickets, JoinedAt: row.CreatedAt})
+			Projects: row.Projects, ApprovedSeconds: row.ApprovedSeconds, Stamps: row.Stamps, Tickets: row.Tickets, Stars: row.Stars, JoinedAt: row.CreatedAt})
 	}
 	respond.JSON(w, http.StatusOK, out)
 }
@@ -241,6 +242,8 @@ type profileJSON struct {
 	ApprovedSeconds int64               `json:"approved_seconds"`
 	TicketsEarned   int64               `json:"tickets_earned"`
 	Mine            bool                `json:"mine"`     // it's the viewer's own
+	Stars           int64               `json:"stars"`    // other people's (stars.go)
+	Starred         bool                `json:"starred"`  // one of them is the viewer's
 	Projects        []publicProjectJSON `json:"projects"` // newest first
 	// The special stamps in their box: each one its own item (duplicates
 	// too), newest first. Ones stuck on a project are on its postcard
@@ -308,6 +311,12 @@ func (a *API) getPerson(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	stars, err := a.Queries.ProfileStars(r.Context(), db.ProfileStarsParams{UserID: person.ID, ViewerID: viewer.ID})
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	out.Stars, out.Starred = stars.Stars, stars.Starred
 	owned, err := a.Queries.ListSpecialStamps(r.Context(), person.ID)
 	if err != nil {
 		respond.ServerError(w, r, err)

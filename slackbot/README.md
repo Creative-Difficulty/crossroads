@@ -17,6 +17,8 @@ There are three parts:
 
 The backends also use the bot token to DM people about their projects, as **Tickets, Please**: when a ship is approved and paid or rejected, when a rejection is undone, and when a project can be shipped again. Only the real site DMs anyone; dev and local builds send every DM to #xr-station-test, saying who it was for. See `planning/INTERNALS.md`.
 
+Tickets, Please also welcomes people (`backend/api/welcome.go`): someone signing in to Crossroads for the first time gets a welcome DM and is added to #crossroads, and everyone in #crossroads is added to #crossroads-station and #crossroads-help, each person to each channel once, so anyone who leaves stays out. It's off until `SLACK_WELCOME=1` is set on the backend, and even then only the real site adds anyone. The bot has to be in all three channels (`/invite @Crossroads Announcements`) and have the `channels:write.invites` scope.
+
 ## Setting up the Slack app (once)
 
 1. https://api.slack.com/apps → Create New App → From a manifest → the Hack Club workspace → paste `manifest.json`.

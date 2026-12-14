@@ -119,5 +119,7 @@ limit 100;
 update orders set airtable_record_id = $2, airtable_synced_at = $3 where id = $1;
 
 -- name: FulfillOrderFromAirtable :execrows
+-- Not an order on an HCB grant: that's fulfilled once HCB has made it, and
+-- held until then (api/hcbgrants.go).
 update orders set status = 'fulfilled'
-where airtable_record_id = $1 and status = 'pending';
+where airtable_record_id = $1 and status = 'pending' and hcb_grant_id is null;

@@ -18,7 +18,8 @@ with people as (
         (select count(*) from special_stamps ss
          where ss.user_id = u.id and ss.order_id is null and ss.submission_id is null)::bigint as stamps,
         (select coalesce(sum(l.amount), 0) from stamp_ledger l
-         where l.user_id = u.id and l.submission_id is not null)::bigint as tickets
+         where l.user_id = u.id and l.submission_id is not null)::bigint as tickets,
+        (select count(*) from profile_stars ps where ps.user_id = u.id)::bigint as stars
     from users u
     join projects p on p.user_id = u.id and p.resubmit_blocked_at is null
     left join submissions s on s.project_id = p.id
@@ -27,11 +28,12 @@ with people as (
             or (case when u.name_customized then u.name else split_part(trim(u.name), ' ', 1) end) ilike $3::text)
     group by u.id
 )
-select id, name, name_customized, slack_id, created_at, projects, approved_seconds, stamps, tickets
+select id, name, name_customized, slack_id, created_at, projects, approved_seconds, stamps, tickets, stars
 from people
 order by
     case when $1::text = 'stamps' then stamps end desc,
     case when $1::text = 'tickets' then tickets end desc,
+    case when $1::text = 'stars' then stars end desc,
     case when $1::text = 'joined' then created_at end desc,
     approved_seconds desc, id
 limit $2
@@ -53,12 +55,14 @@ type ListPeopleRow struct {
 	ApprovedSeconds int64
 	Stamps          int64
 	Tickets         int64
+	Stars           int64
 }
 
 // People with a public profile and a project on it (api/people.go), the most approved
 // hours first, or sort_by: 'stamps' (the special stamps they have, coupons
-// spent aside), 'tickets' (earned by their ships, as their profile shows)
-// or 'joined' (the newest first). Ties go to the most approved hours.
+// spent aside), 'tickets' (earned by their ships, as their profile shows),
+// 'stars' (other people's stars on their profile) or 'joined' (the newest
+// first). Ties go to the most approved hours.
 // The name searched is the one profiles show: the one they chose, or else
 // the first of their Hack Club name, so a search can't find anyone by a last
 // name nobody sees. pattern is an ILIKE pattern, already escaped.
@@ -81,6 +85,7 @@ func (q *Queries) ListPeople(ctx context.Context, arg ListPeopleParams) ([]ListP
 			&i.ApprovedSeconds,
 			&i.Stamps,
 			&i.Tickets,
+			&i.Stars,
 		); err != nil {
 			return nil, err
 		}

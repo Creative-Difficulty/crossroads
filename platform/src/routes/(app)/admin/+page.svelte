@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import People from '#lib/admin/People.svelte';
-	import Orders from '#lib/admin/Orders.svelte';
+	import Fulfilment from '#lib/admin/Fulfilment.svelte';
 	import ShopItems from '#lib/admin/ShopItems.svelte';
 	import StampTypes from '#lib/admin/StampTypes.svelte';
 	import BoxTypes from '#lib/admin/BoxTypes.svelte';
@@ -27,7 +27,7 @@
 		reports: ['Reported profiles', ProfileReports],
 		stats: ['Stats', Stats],
 		poll: ['Event poll', EventPollResponses],
-		orders: ['Orders', Orders],
+		orders: ['Orders', Fulfilment],
 		shop: ['Shop items', ShopItems],
 		stamps: ['Special stamp types', StampTypes],
 		boxes: ['Box types', BoxTypes],

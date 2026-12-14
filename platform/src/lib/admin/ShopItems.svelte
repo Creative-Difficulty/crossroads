@@ -10,7 +10,12 @@
 
 	let items = $state([]);
 	let msg = $state(null);
-	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, discount_percent: '', discount_ends: '' });
+	const blank = () => ({ kind: 'physical', name: '', description: '', image_url: '', price: 100, stipend_dollars: '', stock: '', max_per_user: '', position: 0, active: true, batch_size: '', batch_step: '', emporium: false, grant_dollars: 5, grant_rate: 6.5, region_rule: 'everywhere', region_countries: '', category: '', takes_coupons: true, discount_percent: '', discount_ends: '', hcb: blankHCB() });
+	// How a grant's HCB card grants are set up (backend/api/hcbgrants.go).
+	// Empty uses HCB's defaults; the purpose defaults to "Crossroads grant".
+	function blankHCB() {
+		return { purpose: '', merchant_lock: '', category_lock: '', keyword_lock: '', invite_message: '', instructions: '', expiry_days: '', one_time_use: false, pre_authorization_required: false };
+	}
 	// An item's own discount (backend/api/sale.go): not for rail passes,
 	// price locks or grants.
 	const discountable = (kind) => kind === 'physical' || kind === 'stipend';
@@ -92,7 +97,8 @@
 			// Discount stamps never go on them, whatever this says.
 			takes_coupons: !onePerPerson(f.kind) && f.takes_coupons,
 			discount_percent: discountable(f.kind) ? num(f.discount_percent) : null,
-			discount_ends_at: discountable(f.kind) && num(f.discount_percent) != null && f.discount_ends ? new Date(f.discount_ends).toISOString() : null
+			discount_ends_at: discountable(f.kind) && num(f.discount_percent) != null && f.discount_ends ? new Date(f.discount_ends).toISOString() : null,
+			hcb: f.kind === 'grant' ? { ...f.hcb, expiry_days: num(f.hcb.expiry_days) } : undefined
 		};
 	}
 
@@ -132,7 +138,8 @@
 			region_countries: (i.regions?.countries ?? []).join(', '),
 			category: i.category ?? '',
 			discount_percent: i.discount_percent ?? '',
-			discount_ends: i.discount_ends_at ? local(i.discount_ends_at) : ''
+			discount_ends: i.discount_ends_at ? local(i.discount_ends_at) : '',
+			hcb: Object.fromEntries(Object.entries({ ...blankHCB(), ...(i.hcb ?? {}) }).map(([k, v]) => [k, v ?? '']))
 		};
 	}
 
@@ -260,6 +267,20 @@
 			<label class="check"><input type="checkbox" bind:checked={form.takes_coupons} /> Discount stamps work on it (10% off)</label>
 		{/if}
 		{#if form.kind === 'grant'}
+			<fieldset class="where">
+				<legend>HCB card grant <em>how it's sent from HCB; empty uses HCB's defaults</em></legend>
+				<div class="grid-halves">
+					<label class="field"><span>Purpose <em>30 characters; empty = "Crossroads grant"</em></span><input maxlength="30" bind:value={form.hcb.purpose} /></label>
+					<label class="field"><span>Expires after (days) <em>from when it's sent, up to 730; empty = HCB's default</em></span><input type="number" min="1" max="730" bind:value={form.hcb.expiry_days} /></label>
+					<label class="field"><span>Merchant lock <em>HCB merchant IDs, comma-separated</em></span><input bind:value={form.hcb.merchant_lock} /></label>
+					<label class="field"><span>Category lock <em>merchant categories, comma-separated</em></span><input placeholder="e.g. computer_software_stores" bind:value={form.hcb.category_lock} /></label>
+					<label class="field"><span>Keyword lock <em>comma-separated</em></span><input bind:value={form.hcb.keyword_lock} /></label>
+				</div>
+				<label class="field"><span>Invite message <em>in HCB's email to them</em></span><textarea rows="2" bind:value={form.hcb.invite_message}></textarea></label>
+				<label class="field"><span>Instructions <em>shown with the card</em></span><textarea rows="2" bind:value={form.hcb.instructions}></textarea></label>
+				<label class="check"><input type="checkbox" bind:checked={form.hcb.one_time_use} /> One-time use: the card closes after its first purchase</label>
+				<label class="check"><input type="checkbox" bind:checked={form.hcb.pre_authorization_required} /> They upload a screenshot of what they'll buy before the card works</label>
+			</fieldset>
 			<p class="small muted">People choose how many pieces; at {session.me.stamps_per_hour} tickets an hour a piece costs {Math.ceil((Number(form.grant_dollars) * session.me.stamps_per_hour) / Number(form.grant_rate)) || '–'} tickets. Grants aren't in the launch sale.</p>
 		{/if}
 		<div class="row">

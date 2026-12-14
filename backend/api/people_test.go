@@ -40,6 +40,7 @@ type personCard struct {
 	ApprovedSeconds int       `json:"approved_seconds"`
 	Stamps          int       `json:"stamps"`
 	Tickets         int       `json:"tickets"`
+	Stars           int       `json:"stars"`
 	JoinedAt        time.Time `json:"joined_at"`
 }
 

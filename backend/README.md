@@ -78,6 +78,17 @@ Postgres is the source of truth. When `AIRTABLE_TOKEN` and `AIRTABLE_BASE_ID` ar
 
 Leave `AIRTABLE_TOKEN` empty in development unless the base ID points at a test copy of the base, or test data lands in the real one.
 
+## HCB grants
+
+Grant orders go out as HCB card grants from the Crossroads org (`api/hcbgrants.go`, `hcb/`). Only the real site talks to HCB: it has no sandbox, so every grant is real money and a real email, and dev-db is a copy of the real database with everyone's real pending orders in it.
+
+- `HCB_CLIENT_ID`, `HCB_CLIENT_SECRET`: the OAuth app HCB's team made for Crossroads. Its redirect URI is `https://crossroads.hackclub.com/api/admin/hcb/callback` (`HCB_REDIRECT_URL` overrides it). The secret also encrypts HCB's tokens in the database; changing it means connecting HCB again.
+- `HCB_ORG`: the org's slug, `ysws-crossroads` unless set. `HCB_SCOPES`: the scopes to ask for, space-separated; empty asks for the app's defaults.
+
+Grants have their own section on the admin page, **Orders → Grants**. A superadmin connects HCB there, signed in to HCB as a manager of the org; grants show on HCB as sent by them. Admins then send grants from its queue: one person's pending orders of one grant item go as one card grant, with that item's settings from **Shop items** (purpose, locks, expiry, invite message). A superadmin can switch on automatic sending, which sends grant orders once they're a day old, under a cap per grant and a cap per day.
+
+HCB has no idempotency keys, so a grant is saved as sending before HCB is asked. If a request fails in a way that doesn't say whether HCB made the grant, the grant is marked unknown, its orders are held, and automatic sending switches off. An admin checks HCB and settles it under **To check**. Sent grants mark their orders fulfilled, with the card grant's ID in the notes, so the Airtable **Shop Orders** rows update too.
+
 ## Database
 
 - Migrations are in `db/migrations` (goose), queries in `db/queries` (sqlc). After changing either, run `go generate ./db` to regenerate the Go code next to them.
