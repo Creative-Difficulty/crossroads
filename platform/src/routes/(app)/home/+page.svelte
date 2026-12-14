@@ -4,6 +4,7 @@
 	import Station from '#lib/Station.svelte';
 	import HomeCar from '#lib/cars/HomeCar.svelte';
 	import BoxTakeover from '#lib/BoxTakeover.svelte';
+	import DerbyPick from '#lib/DerbyPick.svelte';
 	import FeaturedTrain from '#lib/FeaturedTrain.svelte';
 	import { hours, projectStatus } from '#lib/format.js';
 	import { eventPoll, retractVote } from '#lib/eventpoll.svelte.js';
@@ -66,6 +67,8 @@
 </script>
 
 {#if projects && boxes}<BoxTakeover {boxes} stamps={specialStamps} {projects} onopened={reloadGifts} />{/if}
+<!-- The review derby's board comes down for anyone who still has a pick to make this week. -->
+<DerbyPick />
 
 <div class="stack-lg">
 	{#if error}<p class="callout warn">{error}</p>{/if}
