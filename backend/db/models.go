@@ -661,6 +661,7 @@ type Box struct {
 	GrantedAt   time.Time
 	OpenedAt    *time.Time
 	ProjectID   *int64
+	DerbyWeek   *time.Time
 }
 
 type BoxDrop struct {
@@ -676,6 +677,42 @@ type BoxType struct {
 	ImageUrl    *string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type DerbyPick struct {
+	WeekStart  time.Time
+	UserID     int64
+	ReviewerID int64
+	PickedAt   time.Time
+}
+
+type DerbyResult struct {
+	WeekStart  time.Time
+	ReviewerID int64
+	Quarters   int32
+	Rank       int32
+	Won        bool
+	Underdog   bool
+}
+
+type DerbyReviewer struct {
+	UserID    int64
+	OptedInAt time.Time
+	Tagline   string
+}
+
+type DerbySetting struct {
+	ID                bool
+	FirstWeek         *time.Time
+	BoxTypeID         *int64
+	UnderdogBoxTypeID *int64
+	UpdatedAt         time.Time
+}
+
+type DerbyWeek struct {
+	WeekStart time.Time
+	Seed      bool
+	SettledAt time.Time
 }
 
 type EventDateVote struct {

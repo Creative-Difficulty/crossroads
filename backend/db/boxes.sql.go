@@ -143,7 +143,7 @@ func (q *Queries) GetBoxType(ctx context.Context, id int64) (BoxType, error) {
 
 const grantBox = `-- name: GrantBox :one
 insert into boxes (user_id, box_type_id, granted_by, project_id) values ($1, $2, $3, $4)
-returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id
+returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id, derby_week
 `
 
 type GrantBoxParams struct {
@@ -170,6 +170,7 @@ func (q *Queries) GrantBox(ctx context.Context, arg GrantBoxParams) (Box, error)
 		&i.GrantedAt,
 		&i.OpenedAt,
 		&i.ProjectID,
+		&i.DerbyWeek,
 	)
 	return i, err
 }
@@ -183,7 +184,7 @@ where submissions.status = 'approved'
 group by projects.user_id
 having sum(submissions.approved_seconds) >= $3::integer
 on conflict (user_id, milestone_id) where project_id is null do nothing
-returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id
+returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id, derby_week
 `
 
 type GrantMilestoneToQualifiedUsersParams struct {
@@ -211,6 +212,7 @@ func (q *Queries) GrantMilestoneToQualifiedUsers(ctx context.Context, arg GrantM
 			&i.GrantedAt,
 			&i.OpenedAt,
 			&i.ProjectID,
+			&i.DerbyWeek,
 		); err != nil {
 			return nil, err
 		}
@@ -231,7 +233,7 @@ where submissions.status = 'approved'
 group by projects.id
 having sum(submissions.approved_seconds) >= $3::integer
 on conflict (project_id, milestone_id) where project_id is not null do nothing
-returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id
+returning id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id, derby_week
 `
 
 type GrantProjectMilestoneToQualifiedProjectsParams struct {
@@ -259,6 +261,7 @@ func (q *Queries) GrantProjectMilestoneToQualifiedProjects(ctx context.Context, 
 			&i.GrantedAt,
 			&i.OpenedAt,
 			&i.ProjectID,
+			&i.DerbyWeek,
 		); err != nil {
 			return nil, err
 		}
@@ -376,7 +379,7 @@ func (q *Queries) ListBoxTypes(ctx context.Context) ([]BoxType, error) {
 }
 
 const listBoxes = `-- name: ListBoxes :many
-select boxes.id, boxes.user_id, boxes.box_type_id, boxes.milestone_id, boxes.granted_by, boxes.granted_at, boxes.opened_at, boxes.project_id, special_stamps.id as special_stamp_id
+select boxes.id, boxes.user_id, boxes.box_type_id, boxes.milestone_id, boxes.granted_by, boxes.granted_at, boxes.opened_at, boxes.project_id, boxes.derby_week, special_stamps.id as special_stamp_id
 from boxes
 left join special_stamps on special_stamps.box_id = boxes.id
 where boxes.user_id = $1
@@ -392,6 +395,7 @@ type ListBoxesRow struct {
 	GrantedAt      time.Time
 	OpenedAt       *time.Time
 	ProjectID      *int64
+	DerbyWeek      *time.Time
 	SpecialStampID *int64
 }
 
@@ -413,6 +417,7 @@ func (q *Queries) ListBoxes(ctx context.Context, userID int64) ([]ListBoxesRow, 
 			&i.GrantedAt,
 			&i.OpenedAt,
 			&i.ProjectID,
+			&i.DerbyWeek,
 			&i.SpecialStampID,
 		); err != nil {
 			return nil, err
@@ -457,7 +462,7 @@ func (q *Queries) ListMilestones(ctx context.Context) ([]Milestone, error) {
 }
 
 const lockBox = `-- name: LockBox :one
-select id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id from boxes where id = $1 and user_id = $2 for update
+select id, user_id, box_type_id, milestone_id, granted_by, granted_at, opened_at, project_id, derby_week from boxes where id = $1 and user_id = $2 for update
 `
 
 type LockBoxParams struct {
@@ -477,6 +482,7 @@ func (q *Queries) LockBox(ctx context.Context, arg LockBoxParams) (Box, error) {
 		&i.GrantedAt,
 		&i.OpenedAt,
 		&i.ProjectID,
+		&i.DerbyWeek,
 	)
 	return i, err
 }

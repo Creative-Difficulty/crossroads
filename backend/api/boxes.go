@@ -1,6 +1,7 @@
 package api
 
-// Boxes come from milestones (see payOut in stages.go) or from admins. A
+// Boxes come from milestones (see payOut in stages.go), from admins, or from
+// picking the week's top reviewer (derby.go). A
 // per-project milestone's box comes with the project that passed it. Opening
 // one rolls a special stamp from its box type's drops, skipping stamp types
 // whose supply has run out.
@@ -22,16 +23,23 @@ import (
 )
 
 type boxJSON struct {
-	ID             int64      `json:"id"`
-	BoxTypeID      int64      `json:"box_type_id"`
-	MilestoneID    *int64     `json:"milestone_id"` // null if an admin gave it
-	ProjectID      *int64     `json:"project_id"`   // the project it came with, if any
+	ID          int64  `json:"id"`
+	BoxTypeID   int64  `json:"box_type_id"`
+	MilestoneID *int64 `json:"milestone_id"` // null if an admin gave it or it was won
+	ProjectID   *int64 `json:"project_id"`   // the project it came with, if any
+	// The Monday (YYYY-MM-DD) of the review derby week it was won in, if it was.
+	DerbyWeek      *string    `json:"derby_week"`
 	GrantedAt      time.Time  `json:"granted_at"`
 	OpenedAt       *time.Time `json:"opened_at"`
 	SpecialStampID *int64     `json:"special_stamp_id"` // what it dropped, once opened
 }
 
 func toBoxJSON(b db.Box, specialStampID *int64) boxJSON {
+	var derbyWeek *string
+	if b.DerbyWeek != nil {
+		day := b.DerbyWeek.Format(time.DateOnly)
+		derbyWeek = &day
+	}
 	return boxJSON{
 		ID:             b.ID,
 		BoxTypeID:      b.BoxTypeID,
@@ -40,6 +48,8 @@ func toBoxJSON(b db.Box, specialStampID *int64) boxJSON {
 		GrantedAt:      b.GrantedAt,
 		OpenedAt:       b.OpenedAt,
 		SpecialStampID: specialStampID,
+
+		DerbyWeek: derbyWeek,
 	}
 }
 
@@ -120,6 +130,8 @@ func (a *API) listBoxes(w http.ResponseWriter, r *http.Request) {
 			GrantedAt:   row.GrantedAt,
 			OpenedAt:    row.OpenedAt,
 			ProjectID:   row.ProjectID,
+
+			DerbyWeek: row.DerbyWeek,
 		}, row.SpecialStampID))
 	}
 	respond.JSON(w, http.StatusOK, out)

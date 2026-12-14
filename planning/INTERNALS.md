@@ -31,6 +31,7 @@ backend/
     announcements.go  Slack announcements: drafts, posting, engagement
     dms.go            Tickets, Please: Slack DMs about people's projects, and sending them
     reviewleaders.go  Tickets, Please's Sunday and Wednesday posts of the top three reviewers
+    derby.go   the review derby: weekly picks of a reviewer, and the boxes for picking the winner
     riders.go         GET /api/riders: participants who said yes, with Slack pictures, for the landing page's trains
     me.go             PATCH /api/me: their name and settings
   hca/              Hack Club Auth client: OAuth, GET /api/v1/me, the public verification check
@@ -275,6 +276,16 @@ Every Sunday and Wednesday at noon Eastern, Tickets, Please also posts the three
 - **Once each:** `review_leader_posts` has a row per time a post was due (`due_at`), which a backend claims before posting. A claim that never got a `message_ts`, because Slack turned the post down or the backend stopped, can be claimed again after five minutes. `RunReviewLeaders` checks every 10 minutes.
 - **Skipped:** a post when nobody reviewed, and one more than a day late, so a backend that was down doesn't post stale news.
 - The bot has to be in the channel. Until it is, Slack answers `not_in_channel`, and the backend logs it and tries again on later checks.
+
+### The review derby
+
+Each week, Monday to Sunday Eastern like the reviewers' dashboard, every participant who's shipped a project can pick one of the reviewers who've opted in (`api/derby.go`, `derby_*` tables). Reviewers and admins can't pick, since their dashboard shows them the week's leaderboard. A pick can be made any day but never changed, and it's blind: nobody sees how any reviewer is doing until they've picked, and then only their own pick's counts and rank.
+
+- **Counting.** `DerbyStandings` counts as the dashboard does (a soft reject is a quarter of a review, redos don't count), except that a first review that was later sent back doesn't count at all. Only opted-in reviewers are ranked, and never superadmins.
+- **Settling.** `RunDerby` settles a week once, at 9:00 AM Eastern the Monday after, when the results come out: it writes every reviewer's place to `derby_results` and gives everyone who picked a winner their box, in one transaction that starts by inserting the week's `derby_weeks` row, so several backends can't settle it twice. Reviewers tied for the most all win; nobody wins a week without a review. Boxes wait for the reveal so they don't give the result away, and a review sent back before then doesn't count.
+- **Underdogs.** A reviewer who won none of the three weeks before is an underdog, and picking them wins the underdog box instead. The week before the first derby is the seed week: it's settled like any other, but nobody picks for it and its top three count as having won.
+- **The board.** On Home, `DerbyPick.svelte` lowers a board of racetrack turf (the Figma's Review Derby page) for anyone who can pick this week and hasn't: a lane per reviewer with their Slack picture, name and tagline, a red U flag on underdogs, and "last week's winner" on whoever won. Picking sets off fireworks and the board floats back up; Escape or a click outside puts it off until they next open Home in a new tab. It waits for any other dialog (a box to open, the profiles prompt) to close first. Reviewers write their own tagline on the review page (`review/DerbyTagline.svelte`, `PUT /api/derby/tagline`); until they do they're shown a stock one.
+- **Starting it.** It's off until `PUT /api/admin/derby` gives it a first week (a Monday) and both box types.
 
 ## Airtable sync
 
