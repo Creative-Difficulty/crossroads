@@ -107,6 +107,7 @@
 	// voted the first time.
 	$effect(() => {
 		eventPoll.voted = loaded && (votedBefore || done) ? (options.find((o) => o.id === poll?.mine) ?? null) : null;
+		eventPoll.closed = !!poll?.closed;
 	});
 	onRetract((p) => {
 		poll = p;
@@ -121,7 +122,8 @@
 	let shown = $state(false);
 	let settled = $state(false);
 	const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-	const wanted = $derived(open && loaded && !votedBefore && !done);
+	// Once voting has closed it stays folded for everyone.
+	const wanted = $derived(open && loaded && !votedBefore && !done && !poll?.closed);
 	$effect(() => {
 		if (!wanted) {
 			shown = settled = riding = lightsOut = false;

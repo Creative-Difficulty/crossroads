@@ -1166,7 +1166,7 @@ interface Community {
 
 ## Departure-date poll
 
-On Home, above the train: which date participants would rather the trip leave on. One vote each; voting again changes it. The dates are `EventDateOptions` in `backend/api/eventpoll.go`.
+On Home, above the train: which date participants would rather the trip leave on. One vote each; voting again changes it. The dates are `EventDateOptions` in `backend/api/eventpoll.go`. It closes at midnight Eastern at the end of Dec 13, 2026 (`EventPollCloses`): after that, voting and retracting are `409` and Home no longer opens the poll.
 
 **`GET /api/event-poll`** → `200`, and **`PUT /api/event-poll/vote`** `{"choice": "feb-9"}` → `200` with the same body after saving (`422` if `choice` isn't one of the dates):
 
@@ -1174,6 +1174,8 @@ On Home, above the train: which date participants would rather the trip leave on
 interface EventPoll {
   options: { id: string; label: string; votes: number }[]; // "feb-9" "Feb 9th", "feb-16" "Feb 16th"
   mine: string | null; // the id they voted for
+  closes_at: string;    // when voting ends
+  closed: boolean;      // it has
 }
 ```
 

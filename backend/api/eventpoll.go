@@ -2,7 +2,7 @@ package api
 
 // The departure-date poll on Home: which date participants would rather the
 // trip leave on. Everyone signed in gets one vote and can change or retract
-// it.
+// it, until the poll closes.
 
 import (
 	"errors"
@@ -28,9 +28,25 @@ var EventDateOptions = []EventDateOption{
 	{"feb-16", "Feb 16th"},
 }
 
+// EventPollCloses is when voting ends: midnight Eastern at the end of Dec 13,
+// 2026. From then on votes can't be cast, changed or taken back.
+var EventPollCloses = time.Date(2026, time.December, 14, 0, 0, 0, 0, reviewZone)
+
 type eventPollJSON struct {
-	Options []eventDateOptionJSON `json:"options"`
-	Mine    *string               `json:"mine"` // the viewer's vote, if they've voted
+	Options  []eventDateOptionJSON `json:"options"`
+	Mine     *string               `json:"mine"` // the viewer's vote, if they've voted
+	ClosesAt time.Time             `json:"closes_at"`
+	Closed   bool                  `json:"closed"`
+}
+
+// eventPollClosed answers 409 once voting has ended, for the handlers that
+// change votes, and says whether it did.
+func eventPollClosed(w http.ResponseWriter) bool {
+	if time.Now().Before(EventPollCloses) {
+		return false
+	}
+	respond.Error(w, http.StatusConflict, "The poll has closed.")
+	return true
 }
 
 type eventDateOptionJSON struct {
@@ -45,8 +61,12 @@ func (a *API) eventPoll(w http.ResponseWriter, r *http.Request) {
 }
 
 // voteEventDate is PUT /event-poll/vote {"choice": "feb-9"}: sets or changes
-// the viewer's vote, and answers with the poll as GET /event-poll does.
+// the viewer's vote, and answers with the poll as GET /event-poll does (409
+// once the poll has closed).
 func (a *API) voteEventDate(w http.ResponseWriter, r *http.Request) {
+	if eventPollClosed(w) {
+		return
+	}
 	var body struct {
 		Choice string `json:"choice"`
 	}
@@ -70,8 +90,11 @@ func (a *API) voteEventDate(w http.ResponseWriter, r *http.Request) {
 
 // retractEventDateVote is DELETE /event-poll/vote: takes back the viewer's
 // vote, if they have one, so Home asks them again, and answers with the poll
-// as GET /event-poll does.
+// as GET /event-poll does (409 once the poll has closed).
 func (a *API) retractEventDateVote(w http.ResponseWriter, r *http.Request) {
+	if eventPollClosed(w) {
+		return
+	}
 	if err := a.Queries.DeleteEventDateVote(r.Context(), auth.User(r.Context()).ID); err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -90,7 +113,11 @@ func (a *API) writeEventPoll(w http.ResponseWriter, r *http.Request, status int)
 	for _, t := range tally {
 		votes[t.Choice] = t.Votes
 	}
-	out := eventPollJSON{Options: make([]eventDateOptionJSON, 0, len(EventDateOptions))}
+	out := eventPollJSON{
+		Options:  make([]eventDateOptionJSON, 0, len(EventDateOptions)),
+		ClosesAt: EventPollCloses,
+		Closed:   !time.Now().Before(EventPollCloses),
+	}
 	for _, o := range EventDateOptions {
 		out.Options = append(out.Options, eventDateOptionJSON{o, votes[o.ID]})
 	}

@@ -78,7 +78,7 @@
 	{#if eventPoll.voted}
 		<p class="row small muted">
 			<span>You voted for the trip to leave on <strong>{eventPoll.voted.label}</strong>.</span>
-			<button class="btn small" disabled={retracting} onclick={retract}>Retract my vote</button>
+			{#if !eventPoll.closed}<button class="btn small" disabled={retracting} onclick={retract}>Retract my vote</button>{/if}
 			{#if pollError}<span class="poll-error" role="alert">{pollError}</span>{/if}
 		</p>
 	{/if}

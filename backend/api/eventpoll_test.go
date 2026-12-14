@@ -7,11 +7,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/scherepi/crossroads-backend/api"
 	"github.com/scherepi/crossroads-backend/auth"
 )
 
 func TestEventPoll(t *testing.T) {
+	closes := api.EventPollCloses
+	api.EventPollCloses = time.Now().Add(time.Hour)
+	t.Cleanup(func() { api.EventPollCloses = closes })
 	e := newEnv(t)
 	alice := e.newUser(t, "U1")
 	bob := e.newUser(t, "U2")
@@ -21,7 +26,8 @@ func TestEventPoll(t *testing.T) {
 			Label string `json:"label"`
 			Votes int64  `json:"votes"`
 		} `json:"options"`
-		Mine *string `json:"mine"`
+		Mine   *string `json:"mine"`
+		Closed bool    `json:"closed"`
 	}
 	votes := func(p poll) map[string]int64 {
 		m := map[string]int64{}
@@ -64,6 +70,16 @@ func TestEventPoll(t *testing.T) {
 	e.mustCall(t, alice, http.StatusOK, "PUT", "/api/event-poll/vote", map[string]string{"choice": "feb-9"}, &got)
 	if v := votes(got); *got.Mine != "feb-9" || v["feb-9"] != 1 || v["feb-16"] != 1 {
 		t.Fatalf("after alice votes again: %+v", got)
+	}
+
+	// Once it closes, votes can't be cast, changed or taken back, and the
+	// poll says so.
+	api.EventPollCloses = time.Now().Add(-time.Minute)
+	e.mustCall(t, alice, http.StatusConflict, "PUT", "/api/event-poll/vote", map[string]string{"choice": "feb-16"}, nil)
+	e.mustCall(t, alice, http.StatusConflict, "DELETE", "/api/event-poll/vote", nil, nil)
+	e.mustCall(t, bob, http.StatusOK, "GET", "/api/event-poll", nil, &got)
+	if v := votes(got); !got.Closed || *got.Mine != "feb-16" || v["feb-9"] != 1 || v["feb-16"] != 1 {
+		t.Fatalf("after it closes: %+v", got)
 	}
 }
 
