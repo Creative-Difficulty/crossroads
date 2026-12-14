@@ -29,4 +29,15 @@ update project_dms set abandoned_at = now(), error = $2 where id = $1;
 -- name: ListProjectDMs :many
 -- Every DM about a project, for tests and for looking into what someone was
 -- told.
-select * from project_dms where project_id = $1 order by id;
+select * from project_dms where project_id = sqlc.arg(project_id)::bigint order by id;
+
+-- name: AddWelcomeDM :one
+-- Tickets, Please's welcome to someone new to Crossroads (api/welcome.go),
+-- about no project.
+insert into project_dms (user_id, kind, text)
+values ($1, 'welcome', $2)
+returning *;
+
+-- name: ListWelcomeDMs :many
+-- The welcomes someone was sent, for tests and for looking into it.
+select * from project_dms where user_id = $1 and kind = 'welcome' order by id;

@@ -1,6 +1,7 @@
 package api
 
-// Tickets, Please: Slack DMs telling people what happened to their projects.
+// Tickets, Please: Slack DMs telling people what happened to their projects,
+// and welcoming people new to Crossroads (welcome.go).
 // The changes that call for one (a ship approved and paid, a rejection, a
 // rejection undone, a project allowed to ship again) write it with
 // addProjectDM in their own transaction, so there's a DM exactly when the
@@ -50,7 +51,7 @@ var dmUndeliverable = map[string]bool{
 // transaction q is in commits. submissionID is the ship it's about, if any.
 func addProjectDM(ctx context.Context, q *db.Queries, project db.Project, submissionID *int64, kind db.ProjectDmKind, text string) error {
 	_, err := q.AddProjectDM(ctx, db.AddProjectDMParams{
-		UserID: project.UserID, ProjectID: project.ID, SubmissionID: submissionID, Kind: kind, Text: text,
+		UserID: project.UserID, ProjectID: &project.ID, SubmissionID: submissionID, Kind: kind, Text: text,
 	})
 	return err
 }

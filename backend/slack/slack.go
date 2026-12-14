@@ -4,9 +4,13 @@
 // are in the channel. Clicks on their buttons arrive another way, through the
 // bot in slackbot/ and package slackclicks.
 //
+// Tickets, Please also adds people to the Crossroads channels with it
+// (api/welcome.go).
+//
 // The bot token needs chat:write, chat:write.customize (to post under the
-// poster's name and picture), users:read, reactions:read, channels:read and
-// groups:read; slackbot/manifest.json asks for them.
+// poster's name and picture), users:read, reactions:read, channels:read,
+// groups:read and channels:write.invites; slackbot/manifest.json asks for
+// them.
 package slack
 
 import (
@@ -197,6 +201,37 @@ func (c *Client) Channel(ctx context.Context, id string) (Channel, error) {
 	}
 	err := c.get(ctx, "conversations.info", url.Values{"channel": {id}, "include_num_members": {"true"}}, &out)
 	return out.Channel, err
+}
+
+// Members is the user IDs of everyone in a channel, bots included.
+func (c *Client) Members(ctx context.Context, channel string) ([]string, error) {
+	var members []string
+	cursor := ""
+	for {
+		var out struct {
+			Members          []string `json:"members"`
+			ResponseMetadata struct {
+				NextCursor string `json:"next_cursor"`
+			} `json:"response_metadata"`
+		}
+		params := url.Values{"channel": {channel}, "limit": {"1000"}}
+		if cursor != "" {
+			params.Set("cursor", cursor)
+		}
+		if err := c.get(ctx, "conversations.members", params, &out); err != nil {
+			return nil, err
+		}
+		members = append(members, out.Members...)
+		if cursor = out.ResponseMetadata.NextCursor; cursor == "" {
+			return members, nil
+		}
+	}
+}
+
+// Invite adds people to a channel the app is in, up to 1,000 at once. If
+// Slack won't add one of them (a guest, say), it adds none of them.
+func (c *Client) Invite(ctx context.Context, channel string, users []string) error {
+	return c.call(ctx, "conversations.invite", map[string]any{"channel": channel, "users": strings.Join(users, ",")}, nil)
 }
 
 // call sends a JSON body to a method that takes one (the chat.* writes) and

@@ -1,11 +1,14 @@
 package api_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +22,10 @@ type fakeSlack struct {
 	mu    sync.Mutex
 	calls []slackCall
 	fail  map[string]string
+	// Who's in each channel, and people conversations.invite won't add, with
+	// the error it gives (for welcome.go).
+	members    map[string][]string
+	cantInvite map[string]string
 }
 
 type slackCall struct {
@@ -36,12 +43,28 @@ func (f *fakeSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, call)
 	code := f.fail[method]
+	var out map[string]any
+	switch method {
+	case "conversations.members":
+		query, _ := url.ParseQuery(call.Query)
+		out = map[string]any{"members": f.members[query.Get("channel")]}
+	case "conversations.invite":
+		channel, users := call.Body["channel"].(string), strings.Split(call.Body["users"].(string), ",")
+		for _, u := range users {
+			if slices.Contains(f.members[channel], u) {
+				code = cmp.Or(code, "already_in_channel")
+			}
+			code = cmp.Or(code, f.cantInvite[u])
+		}
+		if code == "" {
+			f.members[channel] = append(f.members[channel], users...)
+		}
+	}
 	f.mu.Unlock()
 	if code != "" {
 		json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": code})
 		return
 	}
-	var out map[string]any
 	switch method {
 	case "chat.postMessage":
 		channel := call.Body["channel"].(string)
@@ -92,7 +115,7 @@ func (f *fakeSlack) called(method string) []slackCall {
 
 func (e *env) withSlack(t *testing.T) *fakeSlack {
 	t.Helper()
-	fake := &fakeSlack{fail: map[string]string{}}
+	fake := &fakeSlack{fail: map[string]string{}, members: map[string][]string{}, cantInvite: map[string]string{}}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	e.api.Slack = slack.New(slack.Config{Token: "xoxb-test", BaseURL: server.URL})

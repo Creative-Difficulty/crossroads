@@ -64,6 +64,13 @@ type API struct {
 	// Where Tickets, Please says a profile was reported (profilebox.go).
 	// Empty, or no Slack, and reports only show in the admin page.
 	ReportsChannel string
+	// Tickets, Please adds people new to Crossroads to JoinChannel
+	// (#crossroads), and everyone in JoinChannel to each of MemberChannels
+	// (#crossroads-station and #crossroads-help) (welcome.go). Empty
+	// JoinChannel adds nobody to anything, as on every build but the real
+	// site: dev-db has everyone's real Slack IDs.
+	JoinChannel    string
+	MemberChannels []string
 	// Robert, Hack Club's Fraud Squad (robert.go). Nil keeps the fraud check
 	// to Crossroads' own fraud reviewers. RobertWebhookSecret checks Robert's
 	// webhooks; empty turns the endpoint off.
@@ -73,6 +80,12 @@ type API struct {
 	// the team.
 	Cachet *cachet.Client
 	riders riders
+	// HCB, for sending grants as card grants from HCBOrg (hcbgrants.go).
+	// Nil on every build but the real site: HCB has no sandbox. HCBTokenKey
+	// encrypts its tokens in the database.
+	HCB         HCBClient
+	HCBOrg      string
+	HCBTokenKey []byte
 }
 
 func (a *API) Routes() chi.Router {
@@ -128,6 +141,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Get("/people/projects", a.listPublicProjects)
 	r.Get("/people/{userID}", a.getPerson)
 	r.Post("/people/{userID}/report", a.reportProfile)
+	r.Put("/people/{userID}/star", a.starProfile)
 	r.Get("/boxes", a.listBoxes)
 	r.Post("/boxes/{boxID}/open", a.openBox)
 	r.Get("/box-types", a.listBoxTypes)
@@ -222,6 +236,16 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Patch("/shop-items/{itemID}", a.adminUpdateShopItem)
 		r.Get("/orders", a.adminListOrders)
 		r.Patch("/orders/{orderID}", a.adminUpdateOrder)
+		// HCB card grants (hcbgrants.go). Connecting HCB and automatic
+		// sending are for superadmins; any admin can send a grant by hand.
+		r.Get("/hcb", a.adminHCB)
+		r.Patch("/hcb/settings", a.adminHCBSettings)
+		r.Get("/hcb/connect", a.adminHCBConnect)
+		r.Get("/hcb/callback", a.adminHCBCallback)
+		r.Delete("/hcb/connection", a.adminHCBDisconnect)
+		r.Post("/hcb/grants", a.adminSendHCBGrant)
+		r.Post("/hcb/grants/{grantID}/resolve", a.adminResolveHCBGrant)
+		r.Get("/hcb/grants/{grantID}/matches", a.adminHCBGrantMatches)
 		// Reviewer pay (compensation.go). Nobody can pay themselves.
 		r.Get("/reviewer-pay", a.adminReviewerPay)
 		r.Get("/reviewer-pay/reviewers/{userID}/compensation", a.adminReviewerCompensation)

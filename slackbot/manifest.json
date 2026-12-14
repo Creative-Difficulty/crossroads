@@ -18,7 +18,7 @@
 	"oauth_config": {
 		"scopes": {
 			"user": ["chat:write"],
-			"bot": ["chat:write", "chat:write.customize", "users:read", "reactions:read", "channels:read", "groups:read"]
+			"bot": ["chat:write", "chat:write.customize", "users:read", "reactions:read", "channels:read", "groups:read", "channels:write.invites"]
 		}
 	},
 	"settings": {

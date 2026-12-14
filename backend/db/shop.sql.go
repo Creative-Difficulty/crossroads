@@ -11,7 +11,7 @@ import (
 )
 
 const adminListOrders = `-- name: AdminListOrders :many
-select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at
+select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at
 from orders
 join shop_items on shop_items.id = orders.shop_item_id
 join users on users.id = orders.user_id
@@ -49,6 +49,8 @@ func (q *Queries) AdminListOrders(ctx context.Context, status *OrderStatus) ([]A
 			&i.Order.LockedPrice,
 			&i.Order.Quantity,
 			&i.Order.GrantCents,
+			&i.Order.HcbGrantID,
+			&i.Order.HcbManualOnly,
 			&i.ShopItem.ID,
 			&i.ShopItem.Kind,
 			&i.ShopItem.Name,
@@ -208,7 +210,7 @@ func (q *Queries) CountSoldByItem(ctx context.Context) ([]CountSoldByItemRow, er
 const createOrder = `-- name: CreateOrder :one
 insert into orders (user_id, shop_item_id, price, shipping_address, status, locked_price, quantity, grant_cents)
 values ($1, $2, $3, $4, $5, $6, $7, $8)
-returning id, user_id, shop_item_id, price, status, shipping_address, notes, created_at, updated_at, airtable_record_id, airtable_synced_at, locked_price, quantity, grant_cents
+returning id, user_id, shop_item_id, price, status, shipping_address, notes, created_at, updated_at, airtable_record_id, airtable_synced_at, locked_price, quantity, grant_cents, hcb_grant_id, hcb_manual_only
 `
 
 type CreateOrderParams struct {
@@ -249,6 +251,8 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		&i.LockedPrice,
 		&i.Quantity,
 		&i.GrantCents,
+		&i.HcbGrantID,
+		&i.HcbManualOnly,
 	)
 	return i, err
 }
@@ -339,7 +343,7 @@ func (q *Queries) CreateShopItem(ctx context.Context, arg CreateShopItemParams) 
 }
 
 const getPriceLock = `-- name: GetPriceLock :one
-select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents from orders join shop_items on shop_items.id = orders.shop_item_id
+select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only from orders join shop_items on shop_items.id = orders.shop_item_id
 where orders.user_id = $1 and shop_items.kind = 'price_lock' and orders.status <> 'cancelled'
 order by orders.id desc
 limit 1
@@ -364,6 +368,8 @@ func (q *Queries) GetPriceLock(ctx context.Context, userID int64) (Order, error)
 		&i.LockedPrice,
 		&i.Quantity,
 		&i.GrantCents,
+		&i.HcbGrantID,
+		&i.HcbManualOnly,
 	)
 	return i, err
 }
@@ -555,7 +561,7 @@ func (q *Queries) ListEmporiumItems(ctx context.Context) ([]ShopItem, error) {
 }
 
 const listOrders = `-- name: ListOrders :many
-select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at
+select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at
 from orders
 join shop_items on shop_items.id = orders.shop_item_id
 where orders.user_id = $1
@@ -591,6 +597,8 @@ func (q *Queries) ListOrders(ctx context.Context, userID int64) ([]ListOrdersRow
 			&i.Order.LockedPrice,
 			&i.Order.Quantity,
 			&i.Order.GrantCents,
+			&i.Order.HcbGrantID,
+			&i.Order.HcbManualOnly,
 			&i.ShopItem.ID,
 			&i.ShopItem.Kind,
 			&i.ShopItem.Name,
@@ -713,7 +721,7 @@ func (q *Queries) ListUnusedPriceLocks(ctx context.Context) ([]ListUnusedPriceLo
 }
 
 const lockOrder = `-- name: LockOrder :one
-select id, user_id, shop_item_id, price, status, shipping_address, notes, created_at, updated_at, airtable_record_id, airtable_synced_at, locked_price, quantity, grant_cents from orders where id = $1 for update
+select id, user_id, shop_item_id, price, status, shipping_address, notes, created_at, updated_at, airtable_record_id, airtable_synced_at, locked_price, quantity, grant_cents, hcb_grant_id, hcb_manual_only from orders where id = $1 for update
 `
 
 func (q *Queries) LockOrder(ctx context.Context, id int64) (Order, error) {
@@ -734,6 +742,8 @@ func (q *Queries) LockOrder(ctx context.Context, id int64) (Order, error) {
 		&i.LockedPrice,
 		&i.Quantity,
 		&i.GrantCents,
+		&i.HcbGrantID,
+		&i.HcbManualOnly,
 	)
 	return i, err
 }
@@ -826,7 +836,7 @@ func (q *Queries) ReturnShopItemStock(ctx context.Context, arg ReturnShopItemSto
 
 const setOrderStatus = `-- name: SetOrderStatus :one
 update orders set status = $2, notes = $3 where id = $1
-returning id, user_id, shop_item_id, price, status, shipping_address, notes, created_at, updated_at, airtable_record_id, airtable_synced_at, locked_price, quantity, grant_cents
+returning id, user_id, shop_item_id, price, status, shipping_address, notes, created_at, updated_at, airtable_record_id, airtable_synced_at, locked_price, quantity, grant_cents, hcb_grant_id, hcb_manual_only
 `
 
 type SetOrderStatusParams struct {
@@ -853,6 +863,8 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 		&i.LockedPrice,
 		&i.Quantity,
 		&i.GrantCents,
+		&i.HcbGrantID,
+		&i.HcbManualOnly,
 	)
 	return i, err
 }

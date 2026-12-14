@@ -47,6 +47,9 @@ type Auth struct {
 	// people new to Crossroads start with. Nil (no Slack token) or failing,
 	// they start with their name from Hack Club Auth instead.
 	SlackName func(ctx context.Context, slackID string) (string, error)
+	// SignedUp welcomes someone signing in for the first time (api.Welcome).
+	// Nil, or failing, and signing in goes on without it.
+	SignedUp func(ctx context.Context, user db.User) error
 }
 
 // Routes are mounted at /auth. The callback path has to match the redirect URL
@@ -134,6 +137,11 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	if !returning && user.SlackID != nil && a.SlackName != nil {
 		if named, ok := a.nameFromSlack(r.Context(), user); ok {
 			user = named
+		}
+	}
+	if !returning && a.SignedUp != nil {
+		if err := a.SignedUp(r.Context(), user); err != nil {
+			log.Printf("welcoming user %d: %v", user.ID, err)
 		}
 	}
 	// An admin may have given their email a role before they signed in.

@@ -32,7 +32,7 @@ returning id, user_id, project_id, submission_id, kind, text, created_at, attemp
 
 type AddProjectDMParams struct {
 	UserID       int64
-	ProjectID    int64
+	ProjectID    *int64
 	SubmissionID *int64
 	Kind         ProjectDmKind
 	Text         string
@@ -66,8 +66,43 @@ func (q *Queries) AddProjectDM(ctx context.Context, arg AddProjectDMParams) (Pro
 	return i, err
 }
 
+const addWelcomeDM = `-- name: AddWelcomeDM :one
+insert into project_dms (user_id, kind, text)
+values ($1, 'welcome', $2)
+returning id, user_id, project_id, submission_id, kind, text, created_at, attempts, error, next_try_at, sent_at, channel_id, message_ts, abandoned_at
+`
+
+type AddWelcomeDMParams struct {
+	UserID int64
+	Text   string
+}
+
+// Tickets, Please's welcome to someone new to Crossroads (api/welcome.go),
+// about no project.
+func (q *Queries) AddWelcomeDM(ctx context.Context, arg AddWelcomeDMParams) (ProjectDm, error) {
+	row := q.db.QueryRow(ctx, addWelcomeDM, arg.UserID, arg.Text)
+	var i ProjectDm
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ProjectID,
+		&i.SubmissionID,
+		&i.Kind,
+		&i.Text,
+		&i.CreatedAt,
+		&i.Attempts,
+		&i.Error,
+		&i.NextTryAt,
+		&i.SentAt,
+		&i.ChannelID,
+		&i.MessageTs,
+		&i.AbandonedAt,
+	)
+	return i, err
+}
+
 const listProjectDMs = `-- name: ListProjectDMs :many
-select id, user_id, project_id, submission_id, kind, text, created_at, attempts, error, next_try_at, sent_at, channel_id, message_ts, abandoned_at from project_dms where project_id = $1 order by id
+select id, user_id, project_id, submission_id, kind, text, created_at, attempts, error, next_try_at, sent_at, channel_id, message_ts, abandoned_at from project_dms where project_id = $1::bigint order by id
 `
 
 // Every DM about a project, for tests and for looking into what someone was
@@ -153,6 +188,46 @@ func (q *Queries) ListProjectDMsToSend(ctx context.Context) ([]ListProjectDMsToS
 			&i.SlackID,
 			&i.Name,
 			&i.DmsEnabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWelcomeDMs = `-- name: ListWelcomeDMs :many
+select id, user_id, project_id, submission_id, kind, text, created_at, attempts, error, next_try_at, sent_at, channel_id, message_ts, abandoned_at from project_dms where user_id = $1 and kind = 'welcome' order by id
+`
+
+// The welcomes someone was sent, for tests and for looking into it.
+func (q *Queries) ListWelcomeDMs(ctx context.Context, userID int64) ([]ProjectDm, error) {
+	rows, err := q.db.Query(ctx, listWelcomeDMs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectDm
+	for rows.Next() {
+		var i ProjectDm
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ProjectID,
+			&i.SubmissionID,
+			&i.Kind,
+			&i.Text,
+			&i.CreatedAt,
+			&i.Attempts,
+			&i.Error,
+			&i.NextTryAt,
+			&i.SentAt,
+			&i.ChannelID,
+			&i.MessageTs,
+			&i.AbandonedAt,
 		); err != nil {
 			return nil, err
 		}

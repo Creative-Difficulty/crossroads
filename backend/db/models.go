@@ -10,6 +10,70 @@ import (
 	"time"
 )
 
+type HcbGrantStatus string
+
+const (
+	HcbGrantStatusSending HcbGrantStatus = "sending"
+	HcbGrantStatusSent    HcbGrantStatus = "sent"
+	HcbGrantStatusFailed  HcbGrantStatus = "failed"
+	HcbGrantStatusUnknown HcbGrantStatus = "unknown"
+)
+
+func (e *HcbGrantStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = HcbGrantStatus(s)
+	case string:
+		*e = HcbGrantStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for HcbGrantStatus: %T", src)
+	}
+	return nil
+}
+
+type NullHcbGrantStatus struct {
+	HcbGrantStatus HcbGrantStatus
+	Valid          bool // Valid is true if HcbGrantStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullHcbGrantStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.HcbGrantStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.HcbGrantStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullHcbGrantStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.HcbGrantStatus), nil
+}
+
+func (e HcbGrantStatus) Valid() bool {
+	switch e {
+	case HcbGrantStatusSending,
+		HcbGrantStatusSent,
+		HcbGrantStatusFailed,
+		HcbGrantStatusUnknown:
+		return true
+	}
+	return false
+}
+
+func AllHcbGrantStatusValues() []HcbGrantStatus {
+	return []HcbGrantStatus{
+		HcbGrantStatusSending,
+		HcbGrantStatusSent,
+		HcbGrantStatusFailed,
+		HcbGrantStatusUnknown,
+	}
+}
+
 type OrderStatus string
 
 const (
@@ -78,6 +142,7 @@ const (
 	ProjectDmKindRejected        ProjectDmKind = "rejected"
 	ProjectDmKindReopened        ProjectDmKind = "reopened"
 	ProjectDmKindResubmitAllowed ProjectDmKind = "resubmit_allowed"
+	ProjectDmKindWelcome         ProjectDmKind = "welcome"
 )
 
 func (e *ProjectDmKind) Scan(src interface{}) error {
@@ -120,7 +185,8 @@ func (e ProjectDmKind) Valid() bool {
 	case ProjectDmKindApproved,
 		ProjectDmKindRejected,
 		ProjectDmKindReopened,
-		ProjectDmKindResubmitAllowed:
+		ProjectDmKindResubmitAllowed,
+		ProjectDmKindWelcome:
 		return true
 	}
 	return false
@@ -132,6 +198,7 @@ func AllProjectDmKindValues() []ProjectDmKind {
 		ProjectDmKindRejected,
 		ProjectDmKindReopened,
 		ProjectDmKindResubmitAllowed,
+		ProjectDmKindWelcome,
 	}
 }
 
@@ -742,6 +809,52 @@ type HardRejectCheck struct {
 	CreatedAt    time.Time
 }
 
+type HcbGrant struct {
+	ID          int64
+	UserID      int64
+	ShopItemID  int64
+	Email       string
+	AmountCents int32
+	Status      HcbGrantStatus
+	HcbID       *string
+	Error       *string
+	Automatic   bool
+	SentBy      int64
+	CreatedAt   time.Time
+	FinishedAt  *time.Time
+	ResolvedBy  *int64
+}
+
+type HcbGrantSetting struct {
+	ShopItemID               int64
+	Purpose                  *string
+	MerchantLock             *string
+	CategoryLock             *string
+	KeywordLock              *string
+	InviteMessage            *string
+	Instructions             *string
+	ExpiryDays               *int32
+	OneTimeUse               bool
+	PreAuthorizationRequired bool
+	UpdatedAt                time.Time
+}
+
+type HcbSetting struct {
+	ID                bool
+	ConnectedBy       *int64
+	ConnectedAt       *time.Time
+	HcbUserName       *string
+	AccessToken       []byte
+	RefreshToken      []byte
+	TokenExpiresAt    *time.Time
+	AutoSend          bool
+	AutoSendBy        *int64
+	AutoSendStopped   *string
+	MaxAutoGrantCents int32
+	MaxAutoDayCents   int32
+	UpdatedAt         time.Time
+}
+
 type Milestone struct {
 	ID              int64
 	Name            string
@@ -766,6 +879,8 @@ type Order struct {
 	LockedPrice      *int32
 	Quantity         int32
 	GrantCents       *int32
+	HcbGrantID       *int64
+	HcbManualOnly    bool
 }
 
 type PlatformActivity struct {
@@ -783,6 +898,12 @@ type ProfileReport struct {
 	ResolvedAt  *time.Time
 	ResolvedBy  *int64
 	Cleared     bool
+}
+
+type ProfileStar struct {
+	UserID    int64
+	StarrerID int64
+	CreatedAt time.Time
 }
 
 type Project struct {
@@ -814,7 +935,7 @@ type ProjectActivity struct {
 type ProjectDm struct {
 	ID           int64
 	UserID       int64
-	ProjectID    int64
+	ProjectID    *int64
 	SubmissionID *int64
 	Kind         ProjectDmKind
 	Text         string
@@ -1026,6 +1147,18 @@ type ShopItem struct {
 	TakesCoupons      bool
 	DiscountPercent   *int32
 	DiscountEndsAt    *time.Time
+}
+
+type SlackChannelInvite struct {
+	ID          int64
+	SlackID     string
+	ChannelID   string
+	CreatedAt   time.Time
+	Attempts    int32
+	Error       *string
+	NextTryAt   time.Time
+	InvitedAt   *time.Time
+	AbandonedAt *time.Time
 }
 
 type SlackClick struct {
