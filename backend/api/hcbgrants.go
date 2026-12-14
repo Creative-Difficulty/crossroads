@@ -701,11 +701,13 @@ func (a *API) adminHCBCallback(w http.ResponseWriter, r *http.Request) {
 		back("exchange-failed")
 		return
 	}
+	// Who approved is only shown to admins. The app's scopes (restricted
+	// card_grants:read card_grants:write) don't include users:read, so HCB
+	// refuses this, and the connection goes ahead without a name.
 	me, err := a.HCB.Me(r.Context(), tok.AccessToken)
 	if err != nil {
-		log.Printf("hcb: reading the user: %v", err)
-		back("exchange-failed")
-		return
+		log.Printf("hcb: reading the user, so connecting without a name: %v", err)
+		me = hcb.User{}
 	}
 	access, err := a.sealHCB(tok.AccessToken)
 	if err != nil {
@@ -722,9 +724,12 @@ func (a *API) adminHCBCallback(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	name := strings.TrimSpace(me.Name + " " + me.Email)
+	var name *string
+	if n := strings.TrimSpace(me.Name + " " + me.Email); n != "" {
+		name = &n
+	}
 	if _, err := a.Queries.SetHCBConnection(r.Context(), db.SetHCBConnectionParams{
-		ConnectedBy: &admin.ID, HcbUserName: &name, AccessToken: access, RefreshToken: refresh, TokenExpiresAt: &tok.ExpiresAt,
+		ConnectedBy: &admin.ID, HcbUserName: name, AccessToken: access, RefreshToken: refresh, TokenExpiresAt: &tok.ExpiresAt,
 	}); err != nil {
 		respond.ServerError(w, r, err)
 		return

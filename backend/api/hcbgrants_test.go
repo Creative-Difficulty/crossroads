@@ -29,6 +29,7 @@ type fakeHCB struct {
 	refreshes int
 	n         int
 	revoked   []string
+	meRefused bool // Me answers 403, as HCB does for the app's restricted card_grants scopes
 }
 
 func (f *fakeHCB) Revoke(ctx context.Context, token string) error {
@@ -61,6 +62,11 @@ func (f *fakeHCB) Refresh(ctx context.Context, refreshToken string) (hcb.Token, 
 }
 
 func (f *fakeHCB) Me(ctx context.Context, accessToken string) (hcb.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.meRefused {
+		return hcb.User{}, &hcb.Error{Status: 403, Message: "not_authorized"}
+	}
 	return hcb.User{Name: "Org Manager", Email: "manager@example.com"}, nil
 }
 
@@ -481,8 +487,21 @@ func TestHCBConnectionState(t *testing.T) {
 		t.Errorf("someone else's state went to %q", got)
 	}
 
-	// Reconnecting and disconnecting revoke the tokens they replace.
+	// Reconnecting and disconnecting revoke the tokens they replace. HCB
+	// refuses to say who the user is with the app's scopes, which doesn't
+	// stop the connection.
+	fake.mu.Lock()
+	fake.meRefused = true
+	fake.mu.Unlock()
 	e.withHCBAgain(t, super, fake)
+	var status struct {
+		Connected   bool    `json:"connected"`
+		HCBUserName *string `json:"hcb_user_name"`
+	}
+	e.mustCall(t, super, http.StatusOK, "GET", "/api/admin/hcb", nil, &status)
+	if !status.Connected || status.HCBUserName != nil {
+		t.Errorf("connected without a name: %+v", status)
+	}
 	e.mustCall(t, super, http.StatusNoContent, "DELETE", "/api/admin/hcb/connection", nil, nil)
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
