@@ -51,7 +51,7 @@
 			: !project.journal_mode ? ' Its maker picks how it tracks its time before shipping it again.'
 			: project.journal_mode === 'hackatime' || !links.length ? '' : ` ${lockedNote(links)}`;
 		const journal = hw && hasJournal ? ' Its journal stays on the project, read-only.' : '';
-		const waiting = waitingShip ? ` This ship moves to the ${other} queue and is still reviewed on ${timeSource(waitingShip)}.` : '';
+		const waiting = waitingShip ? ` Its ship waiting for review moves to the ${other} queue and is still reviewed on ${timeSource(waitingShip)}.` : '';
 		if (confirm(`Move the whole project to ${other}?${waiting} Its ships after this are ${other} ships. Its maker sees a note saying so, and can't move it back.${locked}${journal}`)) {
 			save(hw ? { hardware: false, category } : { hardware: true }).then(() => !error && ((picking = false), (category = '')));
 		}

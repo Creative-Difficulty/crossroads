@@ -208,20 +208,23 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 			respond.ServerError(w, r, err)
 			return
 		}
-		message := "A reviewer changed " + strings.Join(changes, " and ") + "."
+		kind, message := db.ShipEventKindComment, "A reviewer changed "+strings.Join(changes, " and ")+"."
 		if moved {
+			kind = db.ShipEventKindNote
 			if message, err = a.moveMessage(r, q, &owner, project, from, to, submissions, links, changes); err != nil {
 				respond.ServerError(w, r, err)
 				return
 			}
 		}
-		if _, err := q.AddShipEvent(r.Context(), db.AddShipEventParams{SubmissionID: submissions[0].ID, Kind: db.ShipEventKindNote,
+		if _, err := q.AddShipEvent(r.Context(), db.AddShipEventParams{SubmissionID: submissions[0].ID, Kind: kind,
 			ActorID: &reviewer.ID, Stage: submissions[0].Status, Message: &message}); err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}
-		// A ship rejected before the move loses its time now, as one rejected after it would.
-		if moved && submissions[0].Status == db.SubmissionStatusRejected {
+		// A ship rejected before the move loses its time now, as one rejected
+		// after it would. A rejected journal ship's entries are free again, so
+		// moveMessage has already said what happens to their time.
+		if moved && submissions[0].Status == db.SubmissionStatusRejected && projectkind.OfShip(submissions[0]) != projectkind.JournalShip {
 			if err := rejectedMovedShip(r.Context(), q, submissions[0], &reviewer.ID); err != nil {
 				respond.ServerError(w, r, err)
 				return
