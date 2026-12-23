@@ -28,7 +28,7 @@ type Review struct {
 	ReviewerDeflation string // why they approved less than the ship claimed
 	TechnicalFeatures string
 	Notes             string // the reviewer's justification
-	OverrideReason    string // why more than Hackatime tracked, if it is
+	OverrideReason    string // why more than Hackatime tracked, if it is, or how a JOURNAL.md's hours were counted
 
 	FraudReasons    []string // what sent it to the fraud check (check IDs)
 	FraudReviewer   string   // empty without a fraud check
@@ -80,7 +80,7 @@ func Justification(r Review) string {
 		add("Journal: time from the JOURNAL.md in the project's repo up to %s, which the reviewer read there to count the hours%s.",
 			r.CountedAt.UTC().Format(time.DateOnly), map[bool]string{false: " (this ship's time came from its JOURNAL.md, not Hackatime)"}[carried])
 		if carried {
-			add("Hackatime: the project tracked its time on %s before Crossroads had journals. The reviewer also counted its %s there that no earlier ship claimed.",
+			add("Hackatime: the project tracked its time on %s before Crossroads had journals. Its %s there that no earlier ship claimed was the reviewer's to count too.",
 				strings.Join(r.HackatimeProjects, ", "), hours(*r.LegacyHackatimeSeconds))
 		}
 	case projectkind.JournalShip:
@@ -107,15 +107,18 @@ func Justification(r Review) string {
 	}
 	overLine := func(seconds int32) {
 		switch r.Ship {
-		case projectkind.JournalMdShip:
-			add("Hours the reviewer counted in the JOURNAL.md%s (%s): %s", map[bool]string{true: " and on Hackatime"}[carried], hours(seconds), sentence(r.OverrideReason))
 		case projectkind.JournalShip:
 			add("More than its journal claimed (%s of %s), because: %s", hours(seconds), hours(r.NewSeconds), sentence(r.OverrideReason))
 		default:
 			add("More than Hackatime tracked (%s of %s), because: %s", hours(seconds), hours(r.NewSeconds), sentence(r.OverrideReason))
 		}
 	}
-	if r.ReviewerSeconds > r.NewSeconds && r.OverrideReason != "" {
+	switch {
+	case r.OverrideReason == "":
+	case r.Ship == projectkind.JournalMdShip:
+		// At any hours, 0 too. It can be HQ's own, so it doesn't say whose.
+		add("How the hours in the JOURNAL.md%s were counted: %s", map[bool]string{true: " and on Hackatime"}[carried], sentence(r.OverrideReason))
+	case r.ReviewerSeconds > r.NewSeconds:
 		overLine(r.ReviewerSeconds)
 	}
 	if r.ReviewerName != "" && r.ReviewerSeconds < r.NewSeconds {
@@ -153,7 +156,7 @@ func Justification(r Review) string {
 		if r.ApprovedSeconds < passedAt {
 			lines = append(lines, deflated(passedAt, r.ApprovedSeconds, "at sign-off", r.HQDeflation))
 		}
-		if r.ApprovedSeconds > r.NewSeconds && r.ReviewerSeconds <= r.NewSeconds && r.OverrideReason != "" {
+		if r.ApprovedSeconds > r.NewSeconds && r.ReviewerSeconds <= r.NewSeconds && r.OverrideReason != "" && r.Ship != projectkind.JournalMdShip {
 			overLine(r.ApprovedSeconds)
 		}
 	}

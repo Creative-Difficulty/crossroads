@@ -463,7 +463,11 @@ func (a *API) skFetchProjectDetail(w http.ResponseWriter, r *http.Request, input
 				Name: "hours_override_reason", Label: "Why more hours than Hackatime tracked?", Type: "markdown",
 				Placeholder: "Only if you're approving more than the hours submitted. HQ will have to sign it off.",
 			}}
-			if review.Submission.Journal {
+			switch projectkind.OfShip(review.Submission) {
+			case projectkind.JournalMdShip:
+				ship.ApproveFields[3].Label = "How did you count the hours?"
+				ship.ApproveFields[3].Placeholder = "Required: how you counted the hours in its JOURNAL.md, or why it's 0."
+			case projectkind.JournalShip:
 				ship.ApproveFields[3].Label = "Why more hours than its journal claims?"
 			}
 		}

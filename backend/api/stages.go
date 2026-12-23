@@ -396,10 +396,13 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		// Or, to_queue, back in the queue for anyone, to review afresh: the
 		// note is on its timeline.
 		event.Kind = db.ShipEventKindSentBack
-		reviewerID, features, notes := s.ReviewerID, s.TechnicalFeatures, s.InternalNotes
+		was := s
 		s = sentBack(s)
 		if !d.ToQueue {
-			s.ReturnedTo, s.TechnicalFeatures, s.InternalNotes = reviewerID, features, notes
+			s.ReturnedTo, s.TechnicalFeatures, s.InternalNotes = was.ReviewerID, was.TechnicalFeatures, was.InternalNotes
+			if s.Journal {
+				s.OverrideReason = was.OverrideReason // how they counted its hours
+			}
 		}
 
 	case d.Action == "fraud_check":
@@ -426,6 +429,8 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		seconds := s.NewSeconds
 		if d.ApprovedSeconds != nil {
 			seconds = *d.ApprovedSeconds
+		} else if projectkind.OfShip(s) == projectkind.JournalMdShip { // it claims 0h, which isn't an answer
+			return out, problem(http.StatusUnprocessableEntity, "Say how many hours you counted in its JOURNAL.md (approved_seconds).")
 		}
 		if err := checkOverride(&s, seconds, d.OverrideReason); err != nil {
 			return out, err
@@ -462,7 +467,7 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 			s.Status = db.SubmissionStatusFraudCheck
 			flagged = &db.AddShipEventParams{SubmissionID: s.ID, Kind: db.ShipEventKindFlagged,
 				Stage: db.SubmissionStatusFraudCheck, Internal: new(fraudReasonText(s.FraudReasons, report.Checks))}
-		case perms.HQReview && s.OverrideReason == nil:
+		case perms.HQReview && seconds <= s.NewSeconds:
 			// Over Hackatime always takes a second person, so no shortcut.
 			s.Status, s.HqReviewerID, s.HqReviewedAt = db.SubmissionStatusApproved, &reviewer.ID, &now
 			finalize = true
@@ -490,7 +495,7 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		}
 		event.Kind, event.Seconds = db.ShipEventKindFraudPass, &seconds
 		s.ApprovedSeconds = &seconds
-		if seconds <= s.NewSeconds {
+		if seconds <= s.NewSeconds && projectkind.OfShip(s) != projectkind.JournalMdShip {
 			s.OverrideReason = nil // cut back to what Hackatime tracked
 		}
 		s.FraudReviewerID, s.FraudReviewedAt = &reviewer.ID, &now
@@ -501,13 +506,16 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		if d.ApprovedSeconds != nil {
 			seconds = *d.ApprovedSeconds
 		}
+		if projectkind.OfShip(s) == projectkind.JournalMdShip && *s.ApprovedSeconds == 0 && seconds > 0 {
+			s.OverrideReason = nil // why a JOURNAL.md shows 0h doesn't explain more
+		}
 		if err := checkOverride(&s, seconds, d.OverrideReason); err != nil {
 			return out, err
 		}
 		// Over Hackatime always takes a second person, here as well as at
 		// the first stage's shortcut, and so do hours a reviewer counted in a
 		// JOURNAL.md.
-		if s.OverrideReason != nil && s.ReviewerID != nil && *s.ReviewerID == reviewer.ID {
+		if seconds > s.NewSeconds && s.ReviewerID != nil && *s.ReviewerID == reviewer.ID {
 			if projectkind.OfShip(s) == projectkind.JournalMdShip {
 				return out, problem(http.StatusForbidden, "You counted this ship's hours in its JOURNAL.md, so someone else has to sign it off.")
 			}
@@ -639,12 +647,14 @@ func sentBack(s db.Submission) db.Submission {
 
 // checkOverride checks approving seconds on a ship, and sets or clears its
 // override reason. More than Hackatime tracked needs a reason: a new one, or
-// (at HQ) the one the reviewer already gave.
+// (at HQ) the one the reviewer already gave. A JOURNAL.md ship claims
+// nothing, so its hours always need one, 0 too, as cutting to 0 does on any
+// other ship.
 func checkOverride(s *db.Submission, seconds int32, reason string) error {
 	switch {
 	case seconds < 0:
 		return problem(http.StatusUnprocessableEntity, "approved_seconds can't be negative.")
-	case seconds <= s.NewSeconds:
+	case seconds <= s.NewSeconds && projectkind.OfShip(*s) != projectkind.JournalMdShip:
 		s.OverrideReason = nil
 	case reason != "":
 		s.OverrideReason = &reason
@@ -813,7 +823,7 @@ func (a *API) editDecision(ctx context.Context, actor *db.User, submissionID int
 			return problem(http.StatusBadRequest, "Only approvals have hours.")
 		case !current || (s.Status != db.SubmissionStatusFraudCheck && s.Status != db.SubmissionStatusAwaitingHq):
 			return problem(http.StatusBadRequest, "Hours can only change before the approval is signed off; tickets may already have been paid on it.")
-		case *seconds > s.NewSeconds && s.OverrideReason == nil && projectkind.OfShip(s) == projectkind.JournalMdShip:
+		case *seconds > s.NewSeconds && *s.ApprovedSeconds == 0 && projectkind.OfShip(s) == projectkind.JournalMdShip:
 			return problem(http.StatusBadRequest, "Hours can't go above 0: the approval didn't say how it counted them in its JOURNAL.md.")
 		case *seconds < 0 || (*seconds > s.NewSeconds && s.OverrideReason == nil):
 			source, verb := timeSource(s)

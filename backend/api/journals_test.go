@@ -331,6 +331,62 @@ func TestJournalMd(t *testing.T) {
 	}
 }
 
+// A JOURNAL.md ship can be approved at 0h, but its reviewer says how they
+// counted, as cutting any other ship to 0h takes a reason.
+func TestJournalMdZeroHours(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	user, reviewer := e.newUser(t, "UMAKER"), e.newStageReviewer(t, "UREVIEWER", true, false, false)
+	fraud, hq := e.newStageReviewer(t, "UFRAUD", false, true, false), e.newStageReviewer(t, "UHQ", true, false, true)
+	if _, err := e.pool.Exec(context.Background(), "update users set can_hardware_fraud_review = true where id = $1", fraud.ID); err != nil {
+		t.Fatal(err)
+	}
+	fraud.CanHardwareFraudReview = true
+	project := e.newHardware(t, user, "journal-board", true)
+	const why = "Only the readme changed."
+	step := func(what string, by *db.User, id int64, hours int, reason string, fields map[string]any, want string) {
+		t.Helper()
+		body := map[string]any{"action": "approve", "approved_seconds": hours * 3600, "override_reason": reason}
+		for k, v := range fields {
+			body[k] = v
+		}
+		status, result := e.decide(t, by, id, body)
+		if want == "" {
+			if status != http.StatusUnprocessableEntity || !strings.Contains(result.Error, "Say how you counted") {
+				t.Fatalf("%s: got %d %q, want 422", what, status, result.Error)
+			}
+			return
+		}
+		if status != http.StatusOK || result.Submission.Status != want {
+			t.Fatalf("%s: got %d %q %+v, want %s", what, status, result.Error, result.Submission, want)
+		}
+	}
+
+	id := e.ship(t, user, project).ID
+	step("0h without saying why", reviewer, id, 0, "", nil, "")
+	step("0h", reviewer, id, 0, why, nil, "awaiting_hq")
+	// Sent back, the reviewer starts from what they wrote.
+	if _, result := e.decide(t, hq, id, map[string]any{"action": "send_back", "internal_notes": "Look again."}); result.Submission.Status != "pending" {
+		t.Fatalf("sending back: %q %+v", result.Error, result.Submission)
+	}
+	var kept string
+	if e.pool.QueryRow(context.Background(), "select coalesce(override_reason, '') from submissions where id = $1", id).Scan(&kept); kept != why {
+		t.Errorf("after the send-back the reason is %q, want %q", kept, why)
+	}
+	step("0h again", reviewer, id, 0, why, nil, "awaiting_hq")
+	step("HQ going up without a reason of its own", hq, id, 2, "", nil, "")
+	step("HQ signing off 0h", hq, id, 0, "", nil, "approved")
+
+	// Nothing's over what it claimed, so HQ's own review is still final.
+	step("HQ's own 0h", hq, e.ship(t, user, project).ID, 0, why, nil, "approved")
+
+	id = e.ship(t, user, project).ID
+	step("3h, to the fraud check", reviewer, id, 3, "Three entries.", map[string]any{"send_to_fraud": true}, "fraud_check")
+	step("the fraud check cutting it to 0h", fraud, id, 0, "", nil, "awaiting_hq")
+	step("HQ going back up without a reason", hq, id, 3, "", nil, "")
+	step("HQ signing off the cut", hq, id, 0, "", nil, "approved")
+}
+
 // A project that tracked on Hackatime before journals, whose maker picks
 // JOURNAL.md: its Hackatime time from before then that no ship claimed
 // counts once, on its first approved JOURNAL.md ship (a rejected one doesn't
@@ -423,7 +479,13 @@ func TestLegacyHackatime(t *testing.T) {
 	if *second.LegacyHackatimeSeconds != 3*3600 {
 		t.Fatalf("shipping again after the rejection: %+v", second)
 	}
-	e.approveAllTheWay(t, reviewer, second.ID)
+	// Its hours have to be said, even 0: it claims none.
+	if status, _ := e.decide(t, reviewer, second.ID, map[string]any{"action": "approve", "override_reason": "It shows 4h."}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("approving without the hours: got %d", status)
+	}
+	if status, result := e.decide(t, reviewer, second.ID, map[string]any{"action": "approve", "approved_seconds": 0, "override_reason": "All of it was a tutorial."}); status != http.StatusOK || result.Submission.Status != "approved" {
+		t.Fatalf("approving: got %d %q %+v", status, result.Error, result.Submission)
+	}
 	// Once one is approved, that time has been claimed, on their Hackatime
 	// too, and never counts again.
 	if on, seconds := legacy(); on || seconds != nil {
