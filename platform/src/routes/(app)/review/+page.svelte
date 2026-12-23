@@ -237,7 +237,7 @@
 				{#each returned as q (q.id)}
 					<li class:mine={q.returned.to_me}>
 						<div class="what">
-							<span>{q.project_name} <span class="muted small">by <LegalName first={q.first_name} last={q.last_name} /></span></span>
+							<span><a class="name-link" href="/review/{q.id}">{q.project_name}</a> <span class="muted small">by <LegalName first={q.first_name} last={q.last_name} /></span></span>
 							<span class="small">
 								<span class="muted">{q.returned.by || 'Someone'} at {FROM[q.returned.from] ?? 'a later stage'}, for {q.returned.to_me ? 'you' : q.returned.to.name}:</span>
 								{q.returned.note}
@@ -300,11 +300,11 @@
 						<tr>
 							<td>
 								<div class="stack-sm">
-									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{#if q.reship}<span class="badge info" title={q.changes ? `What changed: ${q.changes}` : 'Approved before: this claims only the time since'}>Re-ship</span> {/if}{#if q.hardware && !hardware}<span class="badge">Hardware</span> {/if}{q.project_name}</span>
-									{#if q.fraud_reasons?.length || q.override_reason}
+									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{#if q.reship}<span class="badge info" title={q.changes ? `What changed: ${q.changes}` : 'Approved before: this claims only the time since'}>Re-ship</span> {/if}{#if q.hardware && !hardware}<span class="badge">Hardware</span> {/if}<a class="name-link" href="/review/{q.id}">{q.project_name}</a></span>
+									{#if q.fraud_reasons?.length || (q.override_reason && !q.journal_md)}
 										<span class="pill-row">
 											{#each q.fraud_reasons as r}<span class="badge warn tiny">{reasonLabel(r)}</span>{/each}
-											{#if q.override_reason}<span class="badge info tiny" title={q.override_reason}>Over Hackatime</span>{/if}
+											{#if q.override_reason && !q.journal_md}<span class="badge info tiny" title={q.override_reason}>{q.journal ? 'Over its journal' : 'Over Hackatime'}</span>{/if}
 										</span>
 									{/if}
 								</div>
@@ -312,7 +312,7 @@
 							<td><LegalName first={q.first_name} last={q.last_name} />{#if q.mine} <span class="badge">You</span>{/if}</td>
 							<td class="small">{#if q.category}{categoryLabel(q.category)}{:else}<span class="muted">–</span>{/if}</td>
 							<td class="small">{#if q.repo_language}{q.repo_language}{:else}<span class="muted">–</span>{/if}</td>
-							<td class="num">{hours(q.new_seconds)}</td>
+							<td class="num">{#if q.journal_md}<span class="muted" title="A JOURNAL.md ship claims no hours: the reviewer sets them">–</span>{:else}{hours(q.new_seconds)}{/if}</td>
 							{#if stage !== 'review'}
 								<td class="num">{hours(q.approved_seconds)}</td>
 								<td class="small">{q.reviewer_name ?? '–'}</td>
@@ -381,4 +381,7 @@
 	.tab-count.unseen { background: var(--new); color: #000; text-shadow: none; font-weight: 700; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.tab-count { display: inline-block; min-width: 1.6em; padding: 0 8px; border-radius: 999px; background: rgb(0 0 0 / 0.3); font-size: 0.8em; text-align: center; font-variant-numeric: tabular-nums; }
+	/* The project name opens the ship, like its Open button. */
+	.name-link { color: inherit; text-decoration: none; }
+	.name-link:hover, .name-link:focus-visible { text-decoration: underline; }
 </style>

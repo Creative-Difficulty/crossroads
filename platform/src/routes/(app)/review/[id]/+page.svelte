@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from '#lib/api.js';
 	import { session, isAdmin } from '#lib/session.svelte.js';
-	import { hours, clock, cutSeconds, date, slackProfile } from '#lib/format.js';
+	import { hours, clock, cutSeconds, date, slackProfile, timeSource } from '#lib/format.js';
 	import HardRejectActions from '#lib/review/HardRejectActions.svelte';
 	import LegalName from '#lib/review/LegalName.svelte';
 	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText, legalName } from '#lib/review.js';
@@ -23,6 +23,8 @@
 	import HackatimePanel from '#lib/review/HackatimePanel.svelte';
 	import LapsePanel from '#lib/review/LapsePanel.svelte';
 	import HardwarePanel from '#lib/review/HardwarePanel.svelte';
+	import JournalMdPanel from '#lib/review/JournalMdPanel.svelte';
+	import JournalEntry from '#lib/JournalEntry.svelte';
 	import { usage, track } from '#lib/usage.js';
 
 	// The page comes in two parts.
@@ -142,6 +144,19 @@
 
 	const id = $derived(page.params.id);
 	const sub = $derived(d?.submission);
+	// A journal ship (a hardware project's, unless it tracks time with Lapse /
+	// Hackatime) claims journal time, not Hackatime time.
+	const journalShip = $derived(!!sub?.journal);
+	const claimedBy = $derived(journalShip ? 'its journal claims' : 'Hackatime tracked');
+	// A JOURNAL.md ship claims no time: the reviewer counts the hours in it.
+	const journalMdShip = $derived(!!sub?.journal_md);
+	// Where this ship's time came from, and where its project's comes from
+	// now (null: a reviewer moved it to hardware and its maker hasn't picked).
+	const shipSource = $derived(journalMdShip ? 'journal_md' : journalShip ? 'crossroads' : 'hackatime');
+	const projectSource = $derived(d?.project?.hardware ? d.project.journal_mode : 'hackatime');
+	// A JOURNAL.md ship of a project that tracked on Hackatime before
+	// journals: the reviewer counts that time too, once.
+	const legacy = $derived(sub?.legacy_hackatime_seconds > 0);
 	const stage = $derived(d?.stage || null); // review, fraud, hq; null once decided
 	const mine = $derived(d?.claim && d.claim.user_id === session.me.id);
 	// This ship's own events since it was last sent back: what the current
@@ -343,12 +358,21 @@
 	}
 
 	// The details under the summary, in tabs: the checks and notes first,
-	// then the pre-review, GitHub and Hackatime. Each ship opens on the first.
-	// The pre-review tab only for those an admin lets see them.
-	// Lapse: for hardware, and any ship with timelapses.
+	// then the pre-review, GitHub and Hackatime (a hardware ship's journal
+	// instead, or as well when it carries Hackatime time from before
+	// journals). Each ship opens on the first. The pre-review tab only for
+	// those an admin lets see them.
+	// Lapse: for hardware whose time is Hackatime's, and any ship with timelapses.
 	// Hardware: the repo's design files, Fabricate's checklist and the BOM.
-	const ALL_TABS = [['checks', 'Checks & notes'], ['prereview', 'Pre-review'], ['hardware', 'Hardware'], ['github', 'GitHub'], ['hackatime', 'Hackatime'], ['lapse', 'Lapse']];
-	const TABS = $derived(ALL_TABS.filter(([key]) => (key !== 'prereview' || d?.prereviews_visible) && (key !== 'lapse' || d?.project?.hardware || d?.lapse?.timelapses?.length) && (key !== 'hardware' || d?.project?.hardware)));
+	const ALL_TABS = [['checks', 'Checks & notes'], ['prereview', 'Pre-review'], ['hardware', 'Hardware'], ['github', 'GitHub'], ['hackatime', 'Hackatime'], ['journal', 'Journal'], ['lapse', 'Lapse']];
+	const shows = $derived({
+		prereview: d?.prereviews_visible,
+		hardware: d?.project?.hardware,
+		hackatime: !journalShip || legacy,
+		journal: journalShip,
+		lapse: (d?.project?.hardware && !journalShip) || d?.lapse?.timelapses?.length
+	});
+	const TABS = $derived(ALL_TABS.filter(([key]) => !(key in shows) || shows[key]));
 	const AI_COUNTS = { none: 'no AI seen', low: 'a little AI', medium: 'some AI', high: 'mostly AI' };
 	let tab = $state('checks');
 	// On the Lapse tab with timelapses to watch, the project above folds into
@@ -403,9 +427,7 @@
 		if (action === 'approve') {
 			const asked = askedSeconds;
 			if (!overriding && asked > maxSeconds) {
-				formError = canOverride
-					? `That's more than the ${hours(maxSeconds)} Hackatime tracked. Tick "Approve more than Hackatime tracked" and say why.`
-					: `The fraud check can only lower the hours: at most ${hours(maxSeconds)}.`;
+				formError = `The fraud check can only lower the hours: at most ${hours(maxSeconds)}.`;
 				return;
 			}
 			if (stage === 'review' && !technicalFeatures.trim()) {
@@ -418,7 +440,7 @@
 				return;
 			}
 			if (overriding && asked > sub.new_seconds && !overrideReason.trim()) {
-				formError = 'Say why you\'re approving more than Hackatime tracked.';
+				formError = journalMdShip ? 'Say how you counted the hours in its JOURNAL.md.' : `Say why you're approving more than ${claimedBy}.`;
 				return;
 			}
 			body.approved_seconds = overriding ? Math.max(0, asked) : toSeconds(approvedHours, maxSeconds);
@@ -512,7 +534,7 @@
 		if (stage === 'review') {
 			const over = overriding && Number(approvedHours) * 3600 > sub.new_seconds;
 			if (sendToFraud) return 'It goes to the fraud check, then HQ.';
-			if (over && !failing.some((c) => c.fraud)) return 'Approving more than Hackatime tracked always waits for HQ sign-off, even if you have it yourself. Tickets are paid then.';
+			if (over && !failing.some((c) => c.fraud)) return `Approving more than ${claimedBy} always waits for HQ sign-off, even if you have it yourself. Tickets are paid then.`;
 			return failing.some((c) => c.fraud)
 				? 'The automatic checks flagged it, so it goes to the fraud check, then HQ.'
 				: session.me.can_hq_review
@@ -605,7 +627,7 @@
 						<span class="badge {statusTone(sub.status)}">{STATUS_LABELS[sub.status] ?? sub.status}</span>
 						{#if reship}<span class="badge">Re-ship</span>{/if}
 					</div>
-					<CategoryPicker project={p} editable={d.user.id !== session.me.id} onsaved={reloadAll} />
+					<CategoryPicker project={p} editable={d.user.id !== session.me.id} hasJournal={!!d.journal?.length} onsaved={reloadAll} />
 					<button class="description" class:clipped={descClipped} bind:this={descEl} data-track="read-description" onclick={() => descClipped && descDialog.showModal()} tabindex={descClipped ? 0 : -1} aria-label={descClipped ? 'Read the whole description' : undefined}>{p.description}</button>
 					{#if descClipped}<button class="link-btn small read-all" data-track="read-description" onclick={() => descDialog.showModal()}>Read it all</button>{/if}
 					<dialog class="desc-dialog" bind:this={descDialog} aria-labelledby="desc-title">
@@ -615,7 +637,7 @@
 					</dialog>
 					{#if reship}
 						<div class="ship-notes small">
-							<strong>Re-ship.</strong> Last approved for {hours(lastApproved.approved_seconds)} (shipped {date(lastApproved.submitted_at)}); this one claims only the time since.
+							<strong>Re-ship.</strong> Last approved for {hours(lastApproved.approved_seconds)} (shipped {date(lastApproved.submitted_at)}); {journalMdShip ? 'count only the work since' : 'this one claims only the time since'}.
 							{#if sub.changes}<br /><strong>What changed:</strong> {sub.changes}{/if}
 						</div>
 					{/if}
@@ -692,7 +714,8 @@
 						<button role="tab" id="tab-{key}" data-track-tab={key} aria-selected={tab === key} aria-controls="panel-{key}" tabindex={tab === key ? 0 : -1}
 							onclick={() => (tab = key)} onkeydown={tabKeys}>
 							{label}
-							{#if waiting && key !== 'prereview'}<span class="count">…</span>
+							{#if key === 'journal'}<span class="count">{journalMdShip ? 'JOURNAL.md' : `${d.journal?.length ?? 0} ${d.journal?.length === 1 ? 'entry' : 'entries'}`}</span>
+							{:else if waiting && key !== 'prereview'}<span class="count">…</span>
 							{:else if key === 'checks'}<span class="count" class:bad={failing.length}>{failing.length ? `${failing.length} to look at` : 'all passed'}</span>
 							{:else if key === 'prereview'}<span class="count" class:bad={d.prereview?.ai_usage?.level === 'medium' || d.prereview?.ai_usage?.level === 'high'}>{d.prereview ? (AI_COUNTS[d.prereview.ai_usage?.level] ?? 'ready') : 'none yet'}</span>
 							{:else if key === 'github'}<span class="count">{d.github ? `${d.github.commits.length}${d.github.truncated ? '+' : ''} commits` : 'no data'}</span>
@@ -749,7 +772,7 @@
 											{#each p.submissions as s (s.id)}
 												<li>
 													{#if s.id === sub.id}<strong>This ship</strong>{:else}<a href="/review/{s.id}">#{s.id}</a>{/if}
-													<span class="muted">{STATUS_LABELS[s.status] ?? s.status} · {hours(s.new_seconds)} claimed{s.approved_seconds != null ? `, ${hours(s.approved_seconds)} approved` : ''} · {date(s.submitted_at)}</span>
+													<span class="muted">{STATUS_LABELS[s.status] ?? s.status} · {s.journal_md ? '–' : `${hours(s.new_seconds)} claimed`}{s.approved_seconds != null ? `, ${hours(s.approved_seconds)} approved` : ''} · {date(s.submitted_at)}</span>
 												</li>
 											{/each}
 										</ul>
@@ -766,8 +789,8 @@
 											<div class="row between small">
 												<span>
 													{#if adminNote}<span class="admin-tag">Admin note</span>{/if}
-													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{#if ev.actor?.id === d.user.id}<LegalName first={d.user.first_name} last={d.user.last_name} />{:else}{ev.actor?.name ?? 'Someone'}{/if}</strong> {eventLabel(ev)}{/if}
-													{#if ev.seconds != null} · {hours(ev.seconds)}{/if}
+													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{#if ev.kind !== 'note' && ev.actor?.id === d.user.id}<LegalName first={d.user.first_name} last={d.user.last_name} />{:else}{ev.kind === 'note' ? 'Crossroads' : (ev.actor?.name ?? 'Someone')}{/if}</strong> {eventLabel(ev)}{/if}
+													{#if ev.seconds != null}{ev.kind === 'time_updated' ? ' ' : ' · '}{hours(ev.seconds)}{/if}
 													<span class="muted"> · ship #{ev.submission_id}</span>
 												</span>
 												<span class="muted">{date(ev.created_at)}{ev.edited_at ? ' (edited)' : ''}</span>
@@ -822,7 +845,7 @@
 									</dl>
 								</div>
 							{:else}
-								<p class="small muted">Nothing yet: the row is written once a reviewer approves the ship. Its justification carries Hackatime's numbers, the technical features, the reviewer's justification, every deflation and why, the fraud check if there was one, and HQ's sign-off.</p>
+								<p class="small muted">Nothing yet: the row is written once a reviewer approves the ship. Its justification carries where the time came from (Hackatime or the journal), the technical features, the reviewer's justification, every deflation and why, the fraud check if there was one, and HQ's sign-off.</p>
 							{/if}
 						</section>
 					</div>
@@ -858,6 +881,20 @@
 							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} cuts={stage && d.can_decide ? lapseCuts : null} oncuts={setLapseCuts} />
 						{/if}
 					</div>
+				{:else if tab === 'journal'}
+					<div class="tab-panel part" role="tabpanel" id="panel-journal" data-track-view="tab.journal" aria-labelledby="tab-journal">
+						{#if sub.journal_md}
+							<!-- A JOURNAL.md mode ship claims no time: the reviewer reads its JOURNAL.md at its commit and sets the hours. -->
+							<JournalMdPanel journalMd={d.journal_md} earlier={p.submissions.filter((s) => s.id < sub.id && s.status === 'approved')} />
+						{:else}
+							<p class="small muted">The journal entries this ship claims, oldest first. Check that the decisions make sense, the work is theirs, and the time shows up in the project.</p>
+							{#each d.journal ?? [] as entry (entry.id)}
+								<JournalEntry {entry} compact />
+							{:else}
+								<p class="muted">No entries.</p>
+							{/each}
+						{/if}
+					</div>
 				{:else}
 					<div class="tab-panel part" role="tabpanel" id="panel-hackatime" data-track-view="tab.hackatime" aria-labelledby="tab-hackatime">
 						{#if waiting}
@@ -873,16 +910,32 @@
 			<!-- The hours and the decision, sized to the window. -->
 			<aside class="rail" id="decide" aria-label="Decision">
 				<dl class="numbers">
-					<div class="lead"><dt>Claimed</dt><dd>{hours(sub.new_seconds)}</dd></div>
+					<div class="lead"><dt>Claimed</dt><dd>{journalMdShip ? '–' : hours(sub.new_seconds)}</dd></div>
 					{#if sub.approved_seconds != null}<div><dt>Approved so far</dt><dd>{hours(sub.approved_seconds)}</dd></div>{/if}
-					<div><dt>Hackatime now</dt><dd>{waiting ? '…' : d.hackatime ? hours(d.hackatime.seconds) : '–'}</dd></div>
+					{#if journalShip}
+						<div><dt>From</dt><dd>{journalMdShip ? 'Its JOURNAL.md' : `${d.journal?.length ?? 0} journal ${d.journal?.length === 1 ? 'entry' : 'entries'}`}</dd></div>
+					{:else}
+						<div><dt>Hackatime now</dt><dd>{waiting ? '…' : d.hackatime ? hours(d.hackatime.seconds) : '–'}</dd></div>
+					{/if}
 					<div><dt>Earlier ships</dt><dd>{hours(p.approved_seconds)}</dd></div>
 				</dl>
+				{#if p.moved_by_reviewer_at && shipSource !== projectSource}
+					<!-- A reviewer moved the project while this ship waited: it keeps the time it claimed. -->
+					<!-- Once it's decided, only what it was reviewed on. -->
+					{@const on = timeSource(sub)}
+					{@const later = { journal_md: 'only its later ships are reviewed on its JOURNAL.md', crossroads: 'only its later ships count journal time', hackatime: 'only its later ships count Hackatime time' }[projectSource] ?? "its maker hasn't picked how later ships track time yet"}
+					<p class="callout info small">Moved from {journalShip ? 'hardware' : 'software'} during review{stage ? `. Judge it on ${on}${journalMdShip ? '' : ', as it claimed'}: ${later}.` : `; reviewed on ${on}.`}</p>
+				{/if}
+				{#if legacy}
+					<p class="callout info small">This project tracked on Hackatime before journals: count its {hours(sub.legacy_hackatime_seconds)} on Hackatime from before journals that no earlier ship claimed, plus the new work in its JOURNAL.md.</p>
+				{/if}
 				<!-- Under the numbers, as wide as them all. -->
-				<dl class="ai-time" class:over={!waiting && aiShare > AI_LIMIT}>
-					<dt>AI coding{!waiting && aiShare > AI_LIMIT ? `, over ${AI_LIMIT}%` : ''}</dt>
-					<dd>{waiting ? '…' : d.hackatime?.ai_seconds != null ? `${hours(d.hackatime.ai_seconds)} · ${aiShare ?? 0}%` : '–'}</dd>
-				</dl>
+				{#if !journalShip}
+					<dl class="ai-time" class:over={!waiting && aiShare > AI_LIMIT}>
+						<dt>AI coding{!waiting && aiShare > AI_LIMIT ? `, over ${AI_LIMIT}%` : ''}</dt>
+						<dd>{waiting ? '…' : d.hackatime?.ai_seconds != null ? `${hours(d.hackatime.ai_seconds)} · ${aiShare ?? 0}%` : '–'}</dd>
+					</dl>
+				{/if}
 
 				{#if result}
 					<div class="callout good small" role="status">
@@ -913,7 +966,7 @@
 								{/if}
 								{#if stage !== 'review'}
 									<div class="chain small">
-										{#if approval}<p>{approval.actor?.name ?? 'A reviewer'} approved <strong>{hours(approval.seconds)}</strong> of {hours(sub.new_seconds)} · {date(approval.created_at)}</p>{/if}
+										{#if approval}<p>{approval.actor?.name ?? 'A reviewer'} approved <strong>{hours(approval.seconds)}</strong>{journalMdShip ? '' : ` of ${hours(sub.new_seconds)}`} · {date(approval.created_at)}</p>{/if}
 										{#if editing}
 											<div class="edit-review">
 												<label class="field grow">
@@ -934,7 +987,11 @@
 										{#if sub.feedback}<p class="pre"><span class="muted">Feedback for them:</span> {sub.feedback}</p>{/if}
 										{#if approval?.deflation_reason}<p><span class="muted">Deflated because:</span> {approval.deflation_reason}</p>{/if}
 										{#if sub.override_reason}
-											<p class="override">Approved for <strong>more than Hackatime tracked</strong> ({hours(sub.approved_seconds)} of {hours(sub.new_seconds)}): {sub.override_reason}</p>
+											{#if journalMdShip}
+												<p class="override">Hours counted in the JOURNAL.md (<strong>{hours(sub.approved_seconds)}</strong>): {sub.override_reason}</p>
+											{:else}
+												<p class="override">Approved for <strong>more than {claimedBy}</strong> ({hours(sub.approved_seconds)} of {hours(sub.new_seconds)}): {sub.override_reason}</p>
+											{/if}
 										{/if}
 										{#if sub.fraud_reasons?.length}
 											<p>Sent to the fraud check for: {#each sub.fraud_reasons as r, i}{i ? ', ' : ''}<span class="badge warn">{reasonLabel(r)}</span>{/each}</p>
@@ -985,7 +1042,7 @@
 									<label class="field">
 										<span>Hours</span>
 										<input type="number" min="0" step="0.01" max={overriding ? undefined : toHours(maxSeconds)} bind:value={approvedHours} data-track="hours" />
-										<small>{overriding ? `Hackatime tracked ${hours(sub.new_seconds)}; more needs a reason.` : `Up to ${hours(maxSeconds)}.`} {deflatedBy > 0 ? `Deflated by ${cutText(deflatedBy)}: cut time can't be shipped again.` : "Cut time can't be shipped again."}</small>
+										<small>{journalMdShip && overriding ? 'Count the hours in its JOURNAL.md for the new work.' : overriding ? `${journalShip ? 'Its journal claims' : 'Hackatime tracked'} ${hours(sub.new_seconds)}; more needs a reason.` : `Up to ${hours(maxSeconds)}.`} {deflatedBy > 0 ? `Deflated by ${cutText(deflatedBy)}: cut time can't be shipped again.` : "Cut time can't be shipped again."}</small>
 									</label>
 									{#if deflatedBy > 0}
 										<label class="field grow">
@@ -998,9 +1055,13 @@
 									{#if canOverride}
 										{#if goingOver}
 											<label class="field grow">
-												<span>Why more than Hackatime?</span>
-												<textarea bind:value={overrideReason} data-track="override-reason" required placeholder="For example: 3 hours soldering and testing the board, which Hackatime can't track."></textarea>
-												<small>Required to go over. Goes to HQ and the Unified YSWS DB.</small>
+												<span>{journalMdShip ? 'How did you count the hours?' : `Why more than ${journalShip ? 'the journal' : 'Hackatime'}?`}</span>
+												<textarea bind:value={overrideReason} data-track="override-reason" required placeholder={journalMdShip
+													? 'For example: 5 entries since the last ship, 12 hours in all; the soldering entry looks generous, so I counted 2 of its 3 hours.'
+													: journalShip
+													? 'For example: 3 hours testing the board that they did but never wrote an entry for.'
+													: "For example: 3 hours soldering and testing the board, which Hackatime can't track."}></textarea>
+												<small>{journalMdShip ? 'Required.' : 'Required to go over.'} Goes to HQ and the Unified YSWS DB.</small>
 											</label>
 										{/if}
 									{/if}
@@ -1237,8 +1298,10 @@
 	.tag { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: 13px; background: var(--danger); color: var(--rv-on-danger); vertical-align: 2px; }
 
 	.evidence { display: flex; flex-direction: column; min-width: 0; }
-	.tab-bar { display: flex; gap: 4px; padding: 8px 20px 0; border-bottom: 1px solid var(--rv-line); position: sticky; top: 0; z-index: 1; background: var(--rv-tabs); }
-	.tab-bar button { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 18px; cursor: pointer; }
+	/* Scrolls sideways on a phone, so the last tab is never cut off. */
+	/* Its own height (flex: none): as a scroll container in the evidence column it could shrink to nothing. */
+	.tab-bar { display: flex; gap: 4px; padding: 8px 20px 0; border-bottom: 1px solid var(--rv-line); position: sticky; top: 0; z-index: 1; background: var(--rv-tabs); overflow-x: auto; scrollbar-width: thin; flex: none; }
+	.tab-bar button { flex: none; white-space: nowrap; display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 18px; cursor: pointer; }
 	.tab-bar button:hover { color: var(--text); }
 	.tab-bar button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--text); }
 	.count { font-size: 14px; padding: 0 8px; border-radius: 999px; background: var(--rv-sunk); color: var(--muted); }
@@ -1265,9 +1328,11 @@
 	.numbers dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
 	.numbers .lead dd { font-size: 24px; }
 	/* One line, the numbers' gap below them. */
-	.ai-time { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: -6px 0 0; padding: 10px 10px; border-radius: 8px; background: var(--rv-sunk); }
+	/* Tucked under the numbers, unless something sits between them. */
+	.ai-time { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0; padding: 10px 10px; border-radius: 8px; background: var(--rv-sunk); }
 	.ai-time dt { color: var(--muted); font-size: 17px; }
 	.ai-time dd { margin: 0; font-size: 22px; font-variant-numeric: tabular-nums; }
+	.numbers + .ai-time { margin-top: -6px; }
 	.ai-time.over { background: var(--rv-alarm); }
 	.ai-time.over dt, .ai-time.over dd { color: #fff; }
 

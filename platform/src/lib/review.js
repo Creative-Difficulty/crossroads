@@ -88,6 +88,7 @@ export const legalName = (first, last) => [first, last].map((part) => part?.trim
 // What each timeline event says, for the timeline on the review page.
 export const EVENT_LABELS = {
 	comment: 'commented',
+	note: 'told them', // written by Crossroads as something happened
 	internal_comment: 'left an internal note',
 	flagged: 'Sent to the fraud check',
 	approval: 'approved',
@@ -96,7 +97,7 @@ export const EVENT_LABELS = {
 	final_approval: 'signed off',
 	rejection: 'rejected it',
 	reopened: 'undid the rejection and put it back in review',
-	time_updated: 'added the time they tracked since shipping'
+	time_updated: 'added time since shipping, for a new total of'
 };
 // A rejection that stopped the project being shipped again.
 export const eventLabel = (ev) => (ev.kind === 'rejection' && ev.blocks_resubmit ? 'hard rejected it: it can\'t be shipped again' : (EVENT_LABELS[ev.kind] ?? ev.kind));

@@ -58,12 +58,12 @@
 					{#each items as i (i.id)}
 						<tr>
 							<td>
-								{i.project_name}
+								<a class="name-link" href="/review/{i.id}">{i.project_name}</a>
 								{#if i.shipped_again}<span class="small muted"> · shipped again since</span>{/if}
 							</td>
 							<td><LegalName first={i.first_name} last={i.last_name} /></td>
 							<td><span class="badge {tone(i)}">{outcome(i)}</span></td>
-							<td class="num">{hours(i.new_seconds)}</td>
+							<td class="num">{i.new_seconds ? hours(i.new_seconds) : '–'}<!-- a JOURNAL.md ship claims none --></td>
 							<td class="num">{i.approved_seconds != null ? hours(i.approved_seconds) : '–'}</td>
 							<td class="small">{date(i.decided_at)}{i.decided_by ? `, ${i.decided_by}` : ''}</td>
 							<td>
@@ -84,4 +84,6 @@
 <style>
 	.num { text-align: right; font-variant-numeric: tabular-nums; }
 	.end { justify-content: flex-end; flex-wrap: nowrap; }
+	.name-link { color: inherit; text-decoration: none; }
+	.name-link:hover, .name-link:focus-visible { text-decoration: underline; }
 </style>
