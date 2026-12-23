@@ -249,6 +249,9 @@
 	// Nothing picked for them: they choose, and confirm, themselves. null
 	// shows the mode it has.
 	let mode = $state(null);
+	// A journal entry with changes that aren't saved: shipping would take it
+	// without them.
+	let editing = $state(false);
 	async function pickMode() {
 		// JOURNAL.md mode also means only a reviewer can move it to software.
 		const kind = mode === 'journal_md' && !project.kind_locked ? " While it's in JOURNAL.md mode, only a reviewer can move it to software." : '';
@@ -303,7 +306,9 @@
 			: []
 	);
 
+	const unsaved = 'You\'re changing a journal entry. Save it or cancel first, or this goes without your changes.';
 	async function ship() {
+		if (editing) return void (actionError = unsaved);
 		actionError = '';
 		busy = true;
 		try {
@@ -322,6 +327,7 @@
 	// Adds the time tracked since shipping to the ship waiting for review. It
 	// keeps its place in the queue.
 	async function recount() {
+		if (editing) return void (actionError = unsaved);
 		actionError = '';
 		busy = true;
 		try {
@@ -491,7 +497,7 @@
 		</div>
 
 		<!-- Any other project shows a journal from when it kept one, read-only. -->
-		{#if (project.hardware && ['crossroads', 'journal_md'].includes(project.journal_mode)) || project.journal?.length}<Journal {project} onchange={load} />{/if}
+		{#if (project.hardware && ['crossroads', 'journal_md'].includes(project.journal_mode)) || project.journal?.length}<Journal {project} onchange={load} bind:editing />{/if}
 
 		<section class="stack ships">
 			<h2>Ships</h2>

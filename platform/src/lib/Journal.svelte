@@ -9,13 +9,17 @@
 	import JournalEntry from './JournalEntry.svelte';
 
 	// onchange reloads the project, whose journal this shows.
-	let { project, onchange } = $props();
+	// editing says whether an entry already in it is being changed.
+	let { project, onchange, editing = $bindable(false) } = $props();
 
-	let writing = $state(false);
-	let editingId = $state(null);
-	let busy = $state(false);
-	let error = $state('');
+	// The one editor that's open: 'new', or the id of the entry being edited.
+	// One at a time, so saving can't take unsaved writing in another with it.
+	let open = $state(null);
+	$effect(() => {
+		editing = !!open && open !== 'new';
+	});
 	let deletingId = $state(null);
+	let deleteError = $state(null); // { id, message }
 
 	const base = $derived(`/projects/${project.id}/journal`);
 	const entries = $derived([...(project.journal ?? [])].reverse()); // newest first
@@ -24,41 +28,34 @@
 	// A hard reject closes it; another kind keeps it read-only.
 	const locked = $derived(project.resubmit_blocked || !keepsJournal);
 
-	async function run(f) {
-		error = '';
-		busy = true;
-		try {
-			await f();
-			await onchange();
-			return true;
-		} catch (e) {
-			error = e.message;
-			return false;
-		} finally {
-			busy = false;
-			deletingId = null;
-		}
-	}
-
-	// Each says whether it saved, so the editor knows to drop its draft.
 	async function add(entry) {
 		// The first entry fixes its journal on Crossroads, and commits it to
 		// hardware, as far as its maker goes.
 		const fixes = [!project.journal_mode_fixed && 'its time comes from your journal on Crossroads for good', !project.kind_locked && 'only a reviewer can move it to software'].filter(Boolean);
-		if (!entries.length && fixes.length && !confirm(`Once this project has a journal entry, ${fixes.join(', and ')}. Save it?`)) return false;
-		const saved = await run(() => api('POST', base, entry));
-		if (saved) writing = false;
-		return saved;
+		const work = entry.seconds && /!\[|<(img|video)\b/i.test(entry.body); // without time and a picture, it's refused
+		if (work && !entries.length && fixes.length && !confirm(`Once this project has a journal entry, ${fixes.join(', and ')}. Save it?`)) return false;
+		await api('POST', base, entry);
+		await onchange();
+		open = null;
 	}
 	async function save(id, entry) {
-		const saved = await run(() => api('PATCH', `${base}/${id}`, entry));
-		if (saved) editingId = null;
-		return saved;
+		await api('PATCH', `${base}/${id}`, entry);
+		await onchange();
+		open = null;
 	}
-	function remove(entry) {
+	async function remove(entry) {
 		if (!confirm(`Delete "${entry.title}"? This can't be undone.`)) return;
 		deletingId = entry.id;
-		run(() => api('DELETE', `${base}/${entry.id}`));
+		deleteError = null;
+		try {
+			await api('DELETE', `${base}/${entry.id}`);
+			await onchange();
+		} catch (e) {
+			deleteError = { id: entry.id, message: e.message };
+			await onchange(); // it may be gone already
+		} finally {
+			deletingId = null;
+		}
 	}
 </script>
 
@@ -66,7 +63,7 @@
 	<div class="panel-head">Journal</div>
 	<div class="panel-body">
 		{#if !project.hardware}
-			<p class="small">This is a software project now, so its time comes from Hackatime. Its journal from when it was a hardware project stays here, read-only, and its time doesn't count.</p>
+			<p class="small">This is a software project now, so its time comes from Hackatime. Its journal from when it was a hardware project stays here, read-only, and entries that aren't shipped don't count.</p>
 		{:else if project.journal_md}
 			<p class="small">JOURNAL.md mode is on, so journal entries on Crossroads are off for this project.</p>
 		{:else}
@@ -78,25 +75,25 @@
 				<span class="badge">{hours(total)} journaled</span>
 				{#if project.unsubmitted_seconds}<span class="badge info">{hours(project.unsubmitted_seconds)} not shipped yet</span>{/if}
 			</div>
-			{#if writing && !locked}
-				<JournalEditor label="Add entry" draftKey="journal-draft-{project.id}" {busy} onsave={add} oncancel={() => (writing = false)} />
+			{#if open === 'new' && !locked}
+				<JournalEditor label="Add entry" draftKey="journal-draft-{project.id}" onsave={add} oncancel={() => (open = null)} />
 			{:else if !locked}
-				<div class="row"><button class="btn primary" onclick={() => (writing = true)}>Write an entry</button></div>
+				<div class="row"><button class="btn primary" disabled={!!open} onclick={() => (open = 'new')}>Write an entry</button></div>
 			{/if}
 		{/if}
-		{#if error}<p class="callout warn small" role="alert">{error}</p>{/if}
 
 		{#if keepsJournal || entries.length}
 		{#each entries as entry (entry.id)}
-			{#if editingId === entry.id}
-				<div class="editing"><JournalEditor {entry} label="Save" {busy} onsave={(changed) => save(entry.id, changed)} oncancel={() => (editingId = null)} /></div>
+			{#if open === entry.id}
+				<div class="editing"><JournalEditor {entry} label="Save" draftKey="journal-draft-{project.id}-{entry.id}" onsave={(changed) => save(entry.id, changed)} oncancel={() => (open = null)} /></div>
 			{:else}
 				<JournalEntry {entry} shipped={entry.claimed}>
 					{#if !entry.claimed && !locked}
 						<div class="row entry-actions">
-							<button class="link-btn small" aria-label="Edit “{entry.title}”" onclick={() => (editingId = entry.id)}>Edit</button>
-							<button class="link-btn small danger" aria-label="Delete “{entry.title}”" disabled={busy} onclick={() => remove(entry)}>{#if deletingId === entry.id}<span class="spinner" aria-hidden="true"></span>Deleting…{:else}Delete{/if}</button>
+							<button class="link-btn small" aria-label="Edit “{entry.title}”" disabled={!!open} onclick={() => ((open = entry.id), (deleteError = null))}>Edit</button>
+							<button class="link-btn small danger" aria-label="Delete “{entry.title}”" disabled={!!open || !!deletingId} onclick={() => remove(entry)}>{#if deletingId === entry.id}<span class="spinner" aria-hidden="true"></span>Deleting…{:else}Delete{/if}</button>
 						</div>
+						{#if deleteError?.id === entry.id}<p class="callout warn small" role="alert">{deleteError.message}</p>{/if}
 					{/if}
 				</JournalEntry>
 			{/if}

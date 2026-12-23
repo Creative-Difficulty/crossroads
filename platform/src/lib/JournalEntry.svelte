@@ -25,7 +25,7 @@
 <style>
 	/* Its title well above the writing (40px against 24px), and the date,
 	   time and state under it, small and quiet. */
-	.entry { display: flex; flex-direction: column; gap: 14px; padding-top: 28px; font-size: 24px; border-top: 1px solid rgb(255 255 255 / 0.15); }
+	.entry { display: flex; flex-direction: column; gap: 14px; padding-top: 28px; font-size: 24px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
 	.entry-head { display: flex; flex-direction: column; gap: 6px; }
 	.entry-head h3 { font-size: 40px; overflow-wrap: anywhere; }
 	.entry-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 20px; color: var(--muted); }
