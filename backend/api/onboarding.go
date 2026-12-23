@@ -22,6 +22,7 @@ import (
 
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/respond"
 )
 
@@ -196,8 +197,9 @@ func (a *API) startOnboarding(w http.ResponseWriter, r *http.Request) {
 		problem = "Pick a shape for your punch."
 	}
 	var project db.Project
+	var kind projectkind.Kind
 	if problem == "" && body.Project != nil {
-		problem = body.Project.apply(&project)
+		kind, _, problem = body.Project.apply(&project, nil)
 	}
 	if problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
@@ -206,7 +208,7 @@ func (a *API) startOnboarding(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := a.saveOnboarding(ctx, user.ID, db.CreateOnboardingParams{
 		UserID: user.ID, Destination: body.Destination, WeeklyHours: int16(body.WeeklyHours), Punch: body.Punch,
-	}, project)
+	}, project, kind)
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -214,10 +216,10 @@ func (a *API) startOnboarding(w http.ResponseWriter, r *http.Request) {
 	a.respondOnboarding(w, r, &updated)
 }
 
-// saveOnboarding gives someone their ticket, and makes project if it has a
-// name. The lock on their row makes a second request at the same moment wait,
+// saveOnboarding gives someone their ticket, and makes project, of kind kind,
+// if it has a name. The lock on their row makes a second request at the same moment wait,
 // and then find there's nothing left to do.
-func (a *API) saveOnboarding(ctx context.Context, userID int64, answers db.CreateOnboardingParams, project db.Project) (db.User, error) {
+func (a *API) saveOnboarding(ctx context.Context, userID int64, answers db.CreateOnboardingParams, project db.Project, kind projectkind.Kind) (db.User, error) {
 	tx, err := a.Pool.Begin(ctx)
 	if err != nil {
 		return db.User{}, err
@@ -234,11 +236,11 @@ func (a *API) saveOnboarding(ctx context.Context, userID int64, answers db.Creat
 			return user, err
 		}
 		if !progress.HasProject {
-			made, err := q.CreateProject(ctx, db.CreateProjectParams{
+			made, err := projectkind.Create(ctx, q, db.CreateProjectParams{
 				UserID: userID, Name: project.Name, Description: project.Description,
 				RepoUrl: project.RepoUrl, DemoUrl: project.DemoUrl, ScreenshotUrl: project.ScreenshotUrl,
-				Category: project.Category, Hardware: project.Hardware,
-			})
+				Category: project.Category,
+			}, kind)
 			if err != nil {
 				return user, err
 			}

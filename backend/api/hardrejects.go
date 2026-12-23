@@ -230,6 +230,9 @@ func (a *API) settleHardReject(ctx context.Context, row db.GetSubmissionForRevie
 		if err := addProjectDM(ctx, q, row.Project, &s.ID, db.ProjectDmKindRejected, a.rejectedDM(row.Project, feedback, true, forfeited)); err != nil {
 			return err
 		}
+		if err := rejectedMovedShip(ctx, q, s, cmp.Or(by, event.ActorID)); err != nil {
+			return err
+		}
 
 	case s.Status == db.SubmissionStatusRejectCheck && verdict == "soften":
 		s.Status, s.ApprovedSeconds, s.Feedback = db.SubmissionStatusRejected, nil, nonEmpty(feedback)
@@ -240,6 +243,9 @@ func (a *API) settleHardReject(ctx context.Context, row db.GetSubmissionForRevie
 			return err
 		}
 		if err := addProjectDM(ctx, q, row.Project, &s.ID, db.ProjectDmKindRejected, a.rejectedDM(row.Project, feedback, false, 0)); err != nil {
+			return err
+		}
+		if err := rejectedMovedShip(ctx, q, s, cmp.Or(by, event.ActorID)); err != nil {
 			return err
 		}
 

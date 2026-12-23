@@ -17,6 +17,7 @@ import (
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
 	"github.com/scherepi/crossroads-backend/hackatime"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/respond"
 )
 
@@ -32,14 +33,24 @@ type projectJSON struct {
 	Hardware          bool     `json:"hardware"`      // reviewed in the hardware queue; its category is "cad" if it's only CAD, or else null
 	HackatimeProjects []string `json:"hackatime_projects"`
 	ApprovedSeconds   int      `json:"approved_seconds"`
+
+	JournalMd         bool       `json:"journal_md"`            // hardware in JOURNAL.md mode
+	JournalMode       *string    `json:"journal_mode"`          // "crossroads", "journal_md" or "hackatime" (Lapse / Hackatime); null until chosen
+	TypeFixed         bool       `json:"type_fixed"`            // its type and category can't change (projectkind.TypeFixed)
+	MovedByReviewerAt *time.Time `json:"moved_by_reviewer_at"`  // when a reviewer last moved it between software and hardware
+	KindLocked        string     `json:"kind_locked,omitempty"` // only on GET /projects/{id}: projectkind.MakerLocked
+	// Only on GET /projects/{id}: projectkind.ModeFixed, why its journal mode
+	// can't change anymore.
+	JournalModeFixed string `json:"journal_mode_fixed,omitempty"`
 	// A hard reject stopped it being shipped again, until HQ or an admin
 	// allows it.
 	ResubmitBlocked bool      `json:"resubmit_blocked"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
 
-	// Only on GET /projects/{id}, fresh from Hackatime. If Hackatime couldn't
-	// be asked, HackatimeError says why instead.
+	// Only on GET /projects/{id}: UnsubmittedSeconds is the time shipping now
+	// would claim, fresh from Hackatime or from its journal entries. If
+	// Hackatime couldn't be asked, HackatimeError says why instead.
 	HackatimeSeconds   *int `json:"hackatime_seconds,omitempty"`
 	UnsubmittedSeconds *int `json:"unsubmitted_seconds,omitempty"`
 	// The most its owner has unsubmitted across all their projects together
@@ -51,6 +62,14 @@ type projectJSON struct {
 	// The least new time shipping it now needs: minShipSeconds, or 0 after a
 	// soft reject. Only on GET /projects/{id}, with UnsubmittedSeconds.
 	MinShipSeconds *int `json:"min_ship_seconds,omitempty"`
+	// Only on GET /projects/{id}: the entries written on Crossroads.
+	Journal []journalEntryJSON `json:"journal,omitempty"`
+	// When journals went live, for a project whose Hackatime time from before
+	// then still counts once, on its next ship (projectkind.LegacyHackatime,
+	// with no JOURNAL.md ship in review); and, only on GET /projects/{id}, how
+	// much that is, unless Hackatime couldn't say.
+	LegacyHackatimeCutoff  *time.Time `json:"legacy_hackatime_cutoff,omitempty"`
+	LegacyHackatimeSeconds *int       `json:"legacy_hackatime_seconds,omitempty"`
 
 	Submissions []submissionJSON `json:"submissions"` // newest first
 
@@ -78,6 +97,14 @@ type submissionJSON struct {
 	// maker added the time tracked since, while it waited for review.
 	CountedAt  time.Time  `json:"counted_at"`
 	ReviewedAt *time.Time `json:"reviewed_at"`
+	// It claimed journal time, not Hackatime's; from a JOURNAL.md (claiming
+	// none) if journal_md. Fixed when it was made.
+	Journal   bool `json:"journal"`
+	JournalMd bool `json:"journal_md"`
+	// A JOURNAL.md ship of a project that tracked on Hackatime before
+	// journals: the Hackatime time no earlier ship claimed, when it was made,
+	// which its reviewer counts too. Null on any other ship.
+	LegacyHackatimeSeconds *int32 `json:"legacy_hackatime_seconds"`
 
 	// Only on GET /projects/{id}: what reviewers have said to them about
 	// this ship, oldest first.
@@ -130,6 +157,7 @@ func participantStatus(status db.SubmissionStatus) string {
 }
 
 func toProjectJSON(project db.Project, links []string, submissions []db.Submission) projectJSON {
+	kind := projectkind.Of(project)
 	p := projectJSON{
 		ID:                project.ID,
 		Name:              project.Name,
@@ -139,14 +167,21 @@ func toProjectJSON(project db.Project, links []string, submissions []db.Submissi
 		ScreenshotURL:     project.ScreenshotUrl,
 		Category:          project.Category,
 		RepoLanguage:      nonEmpty(deref(project.RepoLanguage)),
-		Hardware:          project.Hardware,
+		Hardware:          kind.Hardware(),
+		JournalMd:         kind == projectkind.HardwareJournalMd,
+		JournalMode:       project.JournalMode,
+		TypeFixed:         projectkind.TypeFixed(project, submissions),
+		MovedByReviewerAt: project.MovedByReviewerAt,
 		HackatimeProjects: links,
 		CreatedAt:         project.CreatedAt,
 		UpdatedAt:         project.UpdatedAt,
 		ResubmitBlocked:   project.ResubmitBlockedAt != nil,
 		Submissions:       []submissionJSON{},
 	}
-	if p.HackatimeProjects == nil {
+	// Links on a project whose time doesn't come from Hackatime (from before
+	// journals, or from before a reviewer moved it) stay but count for
+	// nothing, so it shows none.
+	if p.HackatimeProjects == nil || !kind.Hackatime() {
 		p.HackatimeProjects = []string{}
 	}
 	for _, s := range submissions {
@@ -154,6 +189,10 @@ func toProjectJSON(project db.Project, links []string, submissions []db.Submissi
 			p.ApprovedSeconds += int(*s.ApprovedSeconds)
 		}
 		p.Submissions = append(p.Submissions, toSubmissionJSON(s))
+	}
+	if projectkind.LegacyHackatime(project, len(links) > 0, submissions) && project.ResubmitBlockedAt == nil &&
+		!slices.ContainsFunc(submissions, func(s db.Submission) bool { return inReview(s.Status) && s.JournalCommit != nil }) {
+		p.LegacyHackatimeCutoff = project.JournalModeFixedAt
 	}
 	return p
 }
@@ -166,32 +205,43 @@ func toSubmissionJSON(s db.Submission) submissionJSON {
 		s.Status, s.ReviewedAt = db.SubmissionStatusPending, nil
 	}
 	return submissionJSON{
-		ID:                s.ID,
-		Status:            participantStatus(s.Status),
-		HackatimeProjects: s.HackatimeProjects,
-		HackatimeSeconds:  s.HackatimeSeconds,
-		NewSeconds:        s.NewSeconds,
-		ApprovedSeconds:   s.ApprovedSeconds,
-		Feedback:          s.Feedback,
-		NotesForReviewers: s.NotesForReviewers,
-		Changes:           s.Changes,
-		SubmittedAt:       s.SubmittedAt,
-		CountedAt:         s.CountedAt,
-		ReviewedAt:        s.ReviewedAt,
+		ID:                     s.ID,
+		Status:                 participantStatus(s.Status),
+		Journal:                projectkind.OfShip(s) != projectkind.HackatimeShip,
+		JournalMd:              projectkind.OfShip(s) == projectkind.JournalMdShip,
+		LegacyHackatimeSeconds: s.LegacyHackatimeSeconds,
+		HackatimeProjects:      s.HackatimeProjects,
+		HackatimeSeconds:       s.HackatimeSeconds,
+		NewSeconds:             s.NewSeconds,
+		ApprovedSeconds:        s.ApprovedSeconds,
+		Feedback:               s.Feedback,
+		NotesForReviewers:      s.NotesForReviewers,
+		Changes:                s.Changes,
+		SubmittedAt:            s.SubmittedAt,
+		CountedAt:              s.CountedAt,
+		ReviewedAt:             s.ReviewedAt,
 	}
 }
 
 // accountedFor looks at a project's submissions and returns how much of its
 // Hackatime time its approved submissions and its ship in review have
 // covered, including time a reviewer didn't accept, and every Hackatime
-// project paid out on it.
+// project paid out on it. Ships that claimed journal time (a hardware
+// project's) didn't claim any of its Hackatime time, but for a JOURNAL.md
+// ship's from before journals (legacy_hackatime_seconds).
 func accountedFor(submissions []db.Submission) (seconds int, paid map[string]bool) {
 	paid = map[string]bool{}
 	for _, s := range submissions {
 		if s.Status == db.SubmissionStatusRejected {
 			continue
 		}
-		seconds += int(s.NewSeconds)
+		if !s.Journal {
+			seconds += int(s.NewSeconds)
+		} else if s.LegacyHackatimeSeconds != nil {
+			seconds += int(*s.LegacyHackatimeSeconds)
+		} else {
+			continue
+		}
 		if s.Status != db.SubmissionStatusApproved {
 			continue
 		}
@@ -257,14 +307,31 @@ func hasPending(submissions []db.Submission) bool {
 	})
 }
 
+// noHackatimeHere is the answer to linking Hackatime projects to a project
+// whose time doesn't come from Hackatime.
+const noHackatimeHere = "This project doesn't track its time with Hackatime, so no Hackatime projects can be linked to it."
+
+// pickModeFirst is the answer to shipping a project a reviewer moved to
+// hardware whose maker hasn't picked how it tracks its time.
+const pickModeFirst = "Pick how this project tracks its time first."
+
+// noHackatimeYet is the answer to linking Hackatime projects to one of those.
+const noHackatimeYet = "Pick how this project tracks its time first: Hackatime projects can only be linked in Lapse / Hackatime mode."
+
+// hardRejectedProblem is the answer to changing a hard-rejected project in any
+// way: its details, its journal, the pictures in it, or shipping it. It stays
+// as reviewers saw it (and keeps its Hackatime projects, so their time can't
+// be shipped again elsewhere) until HQ or an admin undoes the hard reject.
+const hardRejectedProblem = "This project was rejected and can't be shipped again, so it can't be changed. If you think that's a mistake, ask an organizer."
+
 // projectCategories are what sort of software project it can be, as the API
 // names them, in the order they're shown.
 var projectCategories = []string{"website", "webapp", "game", "cli", "api", "other"}
 
 // projectFields is the body of POST and PATCH /projects. Fields left out
 // aren't changed. A URL or the category set to "" is cleared.
-// hackatime_projects replaces the whole list. Switching between software and
-// hardware clears the category, and hardware projects can't be given one.
+// hackatime_projects replaces the whole list. hardware and journal_mode
+// switch its kind (backend/projectkind).
 type projectFields struct {
 	Name              *string  `json:"name"`
 	Description       *string  `json:"description"`
@@ -274,11 +341,19 @@ type projectFields struct {
 	Category          *string  `json:"category"`
 	Hardware          *bool    `json:"hardware"`
 	HackatimeProjects []string `json:"hackatime_projects"`
+	JournalMode       *string  `json:"journal_mode"`
+	byReviewer        bool     // a reviewer is moving it (projectkind.Want)
 }
 
-// apply copies the fields that were sent onto project. It returns a problem to
-// show the person if the result isn't valid.
-func (f projectFields) apply(project *db.Project) string {
+// apply copies the fields that were sent onto project, except its kind, and
+// returns the kind they ask for. submissions are the project's, for whether
+// its category is fixed. If the result isn't valid, it returns a status and a
+// problem to show the person.
+func (f projectFields) apply(project *db.Project, submissions []db.Submission) (projectkind.Kind, int, string) {
+	to, status, problem := projectkind.Want(*project, f.Hardware, f.JournalMode, f.byReviewer)
+	if problem != "" {
+		return to, status, problem
+	}
 	if f.Name != nil {
 		project.Name = strings.TrimSpace(*f.Name)
 	}
@@ -303,34 +378,41 @@ func (f projectFields) apply(project *db.Project) string {
 			continue
 		}
 		if !isWebURL(value) {
-			return link.label + " has to start with http:// or https://."
+			return to, http.StatusUnprocessableEntity, link.label + " has to start with http:// or https://."
 		}
 		*link.field = &value
 	}
-	if f.Hardware != nil && *f.Hardware != project.Hardware {
-		project.Hardware, project.Category = *f.Hardware, nil
+	before := project.Category
+	typeChanges := to.Hardware() != projectkind.Of(*project).Hardware()
+	if typeChanges {
+		project.Category = nil
 	}
 	if f.Category != nil {
 		switch category := strings.TrimSpace(*f.Category); {
 		case category == "":
 			project.Category = nil
-		case project.Hardware:
-			return "Hardware projects don't have a category."
+		case to.Hardware():
+			return to, http.StatusUnprocessableEntity, "Hardware projects don't have a category."
 		case !slices.Contains(projectCategories, category):
-			return "Pick one of the categories: " + strings.Join(projectCategories, ", ") + "."
+			return to, http.StatusUnprocessableEntity, "Pick one of the categories: " + strings.Join(projectCategories, ", ") + "."
 		default:
 			project.Category = &category
 		}
 	}
 	switch {
+	// A type change is refused by the caller, with its own reason.
+	case !typeChanges && deref(before) != deref(project.Category) && projectkind.HardRejected(*project, submissions):
+		return to, http.StatusUnprocessableEntity, "This project was rejected and can't be shipped again, so its category can't change anymore."
+	case !typeChanges && deref(before) != deref(project.Category) && projectkind.TypeFixed(*project, submissions):
+		return to, http.StatusUnprocessableEntity, "This project already has an approved ship, so its category can't change anymore."
 	case project.Name == "":
-		return "Give the project a name."
+		return to, http.StatusUnprocessableEntity, "Give the project a name."
 	case len(project.Name) > 100:
-		return "Keep the name under 100 characters."
+		return to, http.StatusUnprocessableEntity, "Keep the name under 100 characters."
 	case len(project.Description) > 5000:
-		return "Keep the description under 5,000 characters."
+		return to, http.StatusUnprocessableEntity, "Keep the description under 5,000 characters."
 	}
-	return ""
+	return to, 0, ""
 }
 
 func isWebURL(s string) bool {
@@ -364,10 +446,11 @@ func cleanHackatimeProjects(names []string) ([]string, string) {
 // setHackatimeLinks makes project's linked Hackatime projects exactly want. It
 // returns a problem to show the person if a link can't be added or removed.
 func setHackatimeLinks(ctx context.Context, q *db.Queries, project db.Project, want []string, paid map[string]bool) (string, error) {
-	have, err := q.ListProjectHackatimeLinks(ctx, project.ID)
+	mine, err := q.ListHackatimeLinks(ctx, project.UserID)
 	if err != nil {
 		return "", err
 	}
+	have := projectLinks(mine, project.ID)
 	for _, name := range have {
 		if slices.Contains(want, name) {
 			continue
@@ -383,11 +466,19 @@ func setHackatimeLinks(ctx context.Context, q *db.Queries, project db.Project, w
 		if slices.Contains(have, name) {
 			continue
 		}
-		err := q.LinkHackatimeProject(ctx, db.LinkHackatimeProjectParams{UserID: project.UserID, HackatimeProject: name, ProjectID: project.ID})
-		if db.IsViolation(err, "project_hackatime_projects_pkey") {
+		// Linked to another project already: say if it's locked there, where
+		// it counts for nothing.
+		if i := slices.IndexFunc(mine, func(l db.ProjectHackatimeProject) bool { return l.HackatimeProject == name }); i >= 0 {
+			other, err := q.GetAnyProject(ctx, mine[i].ProjectID)
+			if err != nil {
+				return "", err
+			}
+			if !projectkind.Of(other).Hackatime() {
+				return name + " is locked to another of your projects.", nil
+			}
 			return fmt.Sprintf("%s already counts toward another of your projects.", name), nil
 		}
-		if err != nil {
+		if err := q.LinkHackatimeProject(ctx, db.LinkHackatimeProjectParams{UserID: project.UserID, HackatimeProject: name, ProjectID: project.ID}); err != nil {
 			return "", err
 		}
 	}
@@ -473,7 +564,37 @@ func (a *API) getProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if len(links) > 0 {
+	// Journal entries are kept whatever its kind, read-only on any kind but
+	// a hardware project with its journal on Crossroads (projectkind).
+	kind := projectkind.Of(project)
+	rows, err := a.Queries.ListJournalEntries(r.Context(), project.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	out.Journal = []journalEntryJSON{}
+	for _, row := range rows {
+		out.Journal = append(out.Journal, toJournalEntryJSON(row.JournalEntry, row.Claimed))
+	}
+	out.KindLocked = projectkind.MakerLocked(project, submissions, len(links) > 0, len(rows) > 0)
+	out.JournalModeFixed = projectkind.ModeFixed(project)
+	if kind.KeepsJournal() {
+		unshipped := unclaimedSeconds(rows)
+		// A hard reject means none of it can be shipped.
+		if project.ResubmitBlockedAt != nil {
+			unshipped = 0
+		}
+		out.UnsubmittedSeconds, out.MinShipSeconds = &unshipped, new(shipMinimum(submissions))
+	}
+	if out.LegacyHackatimeCutoff != nil {
+		before, problem := a.hackatimeBeforeJournals(r, user, project, links)
+		accounted, _ := accountedFor(submissions)
+		if problem != "" { // shipping asks Hackatime, so it says why it can't
+			out.HackatimeError = problem
+		} else {
+			out.LegacyHackatimeSeconds = new(max(0, before-accounted))
+		}
+	} else if kind.Hackatime() && len(links) > 0 {
 		userLinks, err := a.Queries.ListHackatimeLinks(r.Context(), user.ID)
 		if err != nil {
 			respond.ServerError(w, r, err)
@@ -516,13 +637,18 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var project db.Project
-	if problem := fields.apply(&project); problem != "" {
-		respond.Error(w, http.StatusUnprocessableEntity, problem)
+	kind, status, problem := fields.apply(&project, nil)
+	if problem != "" {
+		respond.Error(w, status, problem)
 		return
 	}
 	links, problem := cleanHackatimeProjects(fields.HackatimeProjects)
 	if problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return
+	}
+	if len(links) > 0 && !kind.Hackatime() {
+		respond.Error(w, http.StatusUnprocessableEntity, noHackatimeHere)
 		return
 	}
 
@@ -538,7 +664,7 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	project, err = q.CreateProject(r.Context(), db.CreateProjectParams{
+	project, err = projectkind.Create(r.Context(), q, db.CreateProjectParams{
 		UserID:        user.ID,
 		Name:          project.Name,
 		Description:   project.Description,
@@ -546,8 +672,7 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		DemoUrl:       project.DemoUrl,
 		ScreenshotUrl: project.ScreenshotUrl,
 		Category:      project.Category,
-		Hardware:      project.Hardware,
-	})
+	}, kind)
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -598,6 +723,12 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	// A hard reject keeps the project as reviewers saw it, until HQ or an
+	// admin undoes it.
+	if project.ResubmitBlockedAt != nil {
+		respond.Error(w, http.StatusForbidden, hardRejectedProblem)
+		return
+	}
 	submissions, err := q.ListSubmissions(r.Context(), project.ID)
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -609,44 +740,52 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if problem := fields.apply(&project); problem != "" {
-		respond.Error(w, http.StatusUnprocessableEntity, problem)
-		return
-	}
-	project, err = q.UpdateProject(r.Context(), db.UpdateProjectParams{
-		ID:            project.ID,
-		UserID:        user.ID,
-		Name:          project.Name,
-		Description:   project.Description,
-		RepoUrl:       project.RepoUrl,
-		DemoUrl:       project.DemoUrl,
-		ScreenshotUrl: project.ScreenshotUrl,
-		Category:      project.Category,
-		Hardware:      project.Hardware,
-	})
+	// Its type and its journal mode can change until it's committed to them
+	// (projectkind.MakerLocked, projectkind.ModeFixed).
+	linked, err := q.ListProjectHackatimeLinks(r.Context(), project.ID)
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
+	entries, err := q.ListJournalEntries(r.Context(), project.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	before := project
+	from := projectkind.Of(before)
+	to, status, problem := fields.apply(&project, submissions)
+	if problem != "" {
+		respond.Error(w, status, problem)
+		return
+	}
+	if to.Hardware() != from.Hardware() {
+		if why := projectkind.MakerLocked(before, submissions, len(linked) > 0, len(entries) > 0); why != "" {
+			respond.Error(w, http.StatusConflict, why)
+			return
+		}
+	}
+	var links []string
 	if fields.HackatimeProjects != nil {
-		links, problem := cleanHackatimeProjects(fields.HackatimeProjects)
-		if problem != "" {
+		if links, problem = cleanHackatimeProjects(fields.HackatimeProjects); problem != "" {
 			respond.Error(w, http.StatusUnprocessableEntity, problem)
 			return
 		}
-		// A hard-rejected project keeps its Hackatime projects, so their time
-		// can't be shipped again on another project.
-		if project.ResubmitBlockedAt != nil {
-			have, err := q.ListProjectHackatimeLinks(r.Context(), project.ID)
-			if err != nil {
-				respond.ServerError(w, r, err)
-				return
-			}
-			if !sameNames(have, links) {
-				respond.Error(w, http.StatusConflict, "This project was rejected and can't be shipped again, so its Hackatime projects can't change.")
-				return
-			}
+		if len(links) > 0 && to == projectkind.HardwareUnchosen {
+			respond.Error(w, http.StatusUnprocessableEntity, noHackatimeYet)
+			return
 		}
+		if len(links) > 0 && !to.Hackatime() {
+			respond.Error(w, http.StatusUnprocessableEntity, noHackatimeHere)
+			return
+		}
+	}
+	project, err = projectkind.Save(r.Context(), q, before, project, to, false)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	if fields.HackatimeProjects != nil && to.Hackatime() {
 		_, paid := accountedFor(submissions)
 		if problem, err := setHackatimeLinks(r.Context(), q, project, links, paid); err != nil {
 			respond.ServerError(w, r, err)
@@ -656,16 +795,57 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	links, err := q.ListProjectHackatimeLinks(r.Context(), project.ID)
-	if err != nil {
-		respond.ServerError(w, r, err)
-		return
+	if fields.HackatimeProjects == nil || !to.Hackatime() {
+		links = linked
+	}
+	// Picking how a project a reviewer moved tracks its time settles what its
+	// Hackatime projects do, which the move's message left open: written
+	// once, on its latest ship, like the move's. Switching it to Lapse /
+	// Hackatime later counts them again, so that's written too.
+	if from.Hardware() && to.Hardware() && to != from && (from == projectkind.HardwareUnchosen || to.Hackatime()) && len(links) > 0 && len(submissions) > 0 {
+		seconds, err := a.unclaimedHackatime(r, user, project, links, submissions)
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		message := pickedModeMessage(to, links, seconds)
+		if _, err := q.AddShipEvent(r.Context(), db.AddShipEventParams{SubmissionID: submissions[0].ID, Kind: db.ShipEventKindNote,
+			ActorID: &user.ID, Stage: submissions[0].Status, Message: &message}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
 	respond.JSON(w, http.StatusOK, toProjectJSON(project, links, submissions))
+}
+
+// pickedModeMessage is what picking kind to for a project a reviewer moved
+// to hardware means for its Hackatime projects, links, with seconds on them
+// that no ship claimed.
+func pickedModeMessage(to projectkind.Kind, links []string, seconds int) string {
+	if to.Hackatime() {
+		return "You picked Lapse / Hackatime, so " + countsAgain(links, seconds)
+	}
+	journal, picked := "your journal", "You picked your journal on Crossroads"
+	if to == projectkind.HardwareJournalMd {
+		journal, picked = "your JOURNAL.md", "You picked your JOURNAL.md"
+	}
+	message := picked + ", so Hackatime doesn't count on this hardware project."
+	if seconds > 0 {
+		unclaimed := joinList(links) + "'s " + hoursText(seconds)
+		if len(links) > 1 {
+			unclaimed = "The " + hoursText(seconds) + " on " + joinList(links)
+		}
+		message = picked + ". " + unclaimed + " that no ship claimed won't count on this hardware project. Write that work up in " + journal + " instead."
+	}
+	stays, it := "stays", "it"
+	if len(links) > 1 {
+		stays, it = "stay", "them"
+	}
+	return fmt.Sprintf("%s %s %s locked to this project, so no other project can use %s.", message, joinList(links), stays, it)
 }
 
 func (a *API) deleteProject(w http.ResponseWriter, r *http.Request) {
@@ -717,8 +897,9 @@ func (a *API) deleteProject(w http.ResponseWriter, r *http.Request) {
 
 // shipping is what shipping a project, or adding time to its ship in
 // review, has to hold: the person and the project locked, so their
-// submissions go one at a time and none of their projects or links can change
-// underneath (see INTERNALS.md, "Hours accounting"), and Hackatime's totals.
+// submissions go one at a time and none of their projects, links or journal
+// entries can change underneath (see INTERNALS.md, "Hours accounting"), and
+// Hackatime's totals, unless the ship claims journal time.
 type shipping struct {
 	tx          pgx.Tx // the caller commits it, or rolls it back
 	q           *db.Queries
@@ -729,15 +910,19 @@ type shipping struct {
 }
 
 // lockForShipping asks Hackatime about project before taking any locks (it
-// can be slow), then locks the person and the project. If something's wrong,
-// it answers the request itself and ok is false.
+// can be slow), then locks the person and the project. A ship of journal time
+// doesn't ask Hackatime. If something's wrong, it answers the request itself
+// and ok is false.
 func (a *API) lockForShipping(w http.ResponseWriter, r *http.Request, user *db.User, project db.Project, links []string) (s shipping, ok bool) {
 	userLinks, err := a.Queries.ListHackatimeLinks(r.Context(), user.ID)
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return s, false
 	}
-	totals, problem, err := a.hackatimeTotals(r, user, project, links, userLinks)
+	totals, problem, err := hackatimeTotals{}, "", error(nil)
+	if projectkind.Of(project).Hackatime() {
+		totals, problem, err = a.hackatimeTotals(r, user, project, links, userLinks)
+	}
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return s, false
@@ -778,7 +963,7 @@ func (a *API) lockForShipping(w http.ResponseWriter, r *http.Request, user *db.U
 		return s, false
 	}
 	if project.ResubmitBlockedAt != nil {
-		respond.Error(w, http.StatusForbidden, "This project was rejected and can't be shipped again. If you think that's a mistake, ask an organizer.")
+		respond.Error(w, http.StatusForbidden, hardRejectedProblem)
 		return s, false
 	}
 	lockedLinks, err := q.ListHackatimeLinks(r.Context(), user.ID)
@@ -812,7 +997,8 @@ func isReship(submissions []db.Submission) bool {
 }
 
 // submit sends a project for review, counting the Hackatime time that hasn't
-// been claimed yet (see hackatimeTotals.unclaimed). The body can name a
+// been claimed yet (see hackatimeTotals.unclaimed), or for a hardware project
+// the journal entries no ship has claimed yet (see journals.go). The body can name a
 // special stamp to use on it: {"special_stamp_id": 1}. Shipping a project
 // that's been approved before needs "changes": what's new since then.
 func (a *API) submit(w http.ResponseWriter, r *http.Request) {
@@ -853,6 +1039,11 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	kind := projectkind.Of(project)
+	if kind == projectkind.HardwareUnchosen {
+		respond.Error(w, http.StatusConflict, pickModeFirst)
+		return
+	}
 	var missing []string
 	if project.Description == "" {
 		missing = append(missing, "a description")
@@ -866,15 +1057,28 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	if project.ScreenshotUrl == nil {
 		missing = append(missing, "a screenshot")
 	}
-	if project.Category == nil && !project.Hardware {
+	if project.Category == nil && !kind.Hardware() {
 		missing = append(missing, "a category")
 	}
-	if len(links) == 0 {
+	if len(links) == 0 && kind.Hackatime() {
 		missing = append(missing, "at least one Hackatime project")
 	}
 	if len(missing) > 0 {
 		respond.Error(w, http.StatusUnprocessableEntity, "Before submitting, add "+joinList(missing)+".")
 		return
+	}
+	// A JOURNAL.md mode project's repo needs one. The submission pins the
+	// commit reviewers read it at (journalmd.go), found before
+	// anything's locked: GitHub can be slow.
+	journalMd := kind == projectkind.HardwareJournalMd
+	var pin journalPin
+	if journalMd {
+		var status int
+		var problem string
+		if pin, status, problem = a.pinJournalMd(r.Context(), deref(project.RepoUrl)); problem != "" {
+			respond.Error(w, status, problem)
+			return
+		}
 	}
 
 	// The repo's main language, for the review queue, asked for while
@@ -883,25 +1087,49 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	language := make(chan *string, 1)
 	go func() { language <- a.repoLanguage(r.Context(), deref(project.RepoUrl)) }()
 	cad := make(chan *bool, 1)
-	if project.Hardware {
+	if kind.Hardware() {
 		go func() { cad <- a.cadOnly(r.Context(), deref(project.RepoUrl), deref(project.DemoUrl)) }()
 	} else {
 		cad <- nil
 	}
 
+	// A project that tracked on Hackatime before journals asks Hackatime too:
+	// its ship counts the time from before then that no earlier ship claimed.
+	legacy, before := false, 0
+	if journalMd && len(links) > 0 {
+		earlier, err := a.Queries.ListSubmissions(r.Context(), project.ID)
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		if legacy = projectkind.LegacyHackatime(project, true, earlier); legacy {
+			var problem string
+			if before, problem = a.hackatimeBeforeJournals(r, user, project, links); problem != "" {
+				respond.Error(w, http.StatusUnprocessableEntity, problem)
+				return
+			}
+		}
+	}
 	sh, ok := a.lockForShipping(w, r, user, project, links)
 	if !ok {
 		return
 	}
 	defer sh.tx.Rollback(r.Context())
 	q, project, submissions := sh.q, sh.project, sh.submissions
+	// It's shipped as what it is now; one that changed while GitHub was asked
+	// is shipped again.
+	if projectkind.Of(project) != kind || projectkind.LegacyHackatime(project, len(links) > 0, submissions) != legacy {
+		respond.Error(w, http.StatusConflict, "This project just changed. Try shipping it again.")
+		return
+	}
 	if l := <-language; l != nil {
 		if err := q.SetProjectRepoLanguage(r.Context(), db.SetProjectRepoLanguageParams{ID: project.ID, RepoLanguage: l}); err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}
 	}
-	if c := <-cad; c != nil && project.Hardware {
+	// Its category is fixed once a ship has been approved.
+	if c := <-cad; c != nil && !projectkind.TypeFixed(project, submissions) {
 		project.Category = hardwareCategory(*c)
 		if err := q.SetHardwareCategory(r.Context(), db.SetHardwareCategoryParams{ID: project.ID, Category: project.Category}); err != nil {
 			respond.ServerError(w, r, err)
@@ -921,7 +1149,31 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	accounted, _ := accountedFor(submissions)
 	newSeconds := sh.totals.unclaimed(accounted, sh.claimed)
-	if newSeconds == 0 {
+	var legacySeconds *int32
+	switch {
+	case journalMd: // it claims no time: reviewers read the JOURNAL.md and set the hours
+		// A project that tracked on Hackatime before journals keeps its
+		// Hackatime projects on the ship, with their time from before then
+		// that no earlier ship claimed, for its reviewer to count too
+		// (projectkind.LegacyHackatime).
+		if legacy {
+			legacySeconds = new(int32(max(0, before-accounted)))
+		} else {
+			links = []string{}
+		}
+		newSeconds = 0
+	case kind.KeepsJournal():
+		entries, err := q.ListJournalEntries(r.Context(), project.ID)
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		newSeconds, links = unclaimedSeconds(entries), []string{}
+		if newSeconds == 0 {
+			respond.Error(w, http.StatusUnprocessableEntity, "There's no journal time on this project that hasn't been shipped yet. Write a journal entry about what you did, with how long it took.")
+			return
+		}
+	case newSeconds == 0:
 		if sh.totals.Project > accounted {
 			respond.Error(w, http.StatusUnprocessableEntity, "This project's new time was also counted on another of your projects, which already claimed it, so there's nothing new to submit.")
 		} else {
@@ -929,7 +1181,8 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if minimum := shipMinimum(submissions); newSeconds < minimum {
+	// A JOURNAL.md ship claims no time, so it has no minimum.
+	if minimum := shipMinimum(submissions); !journalMd && newSeconds < minimum {
 		respond.Error(w, http.StatusUnprocessableEntity, fmt.Sprintf("A ship needs at least %s of new time, and this one has %s. Keep building, then ship it.", shortHours(minimum), shortHours(newSeconds)))
 		return
 	}
@@ -953,12 +1206,16 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	submission, err := q.CreateSubmission(r.Context(), db.CreateSubmissionParams{
-		ProjectID:         project.ID,
-		HackatimeProjects: links,
-		HackatimeSeconds:  int32(sh.totals.Project),
-		NewSeconds:        int32(newSeconds),
-		NotesForReviewers: nonEmpty(notes),
-		Changes:           nonEmpty(changes),
+		ProjectID:              project.ID,
+		HackatimeProjects:      links,
+		HackatimeSeconds:       int32(sh.totals.Project),
+		NewSeconds:             int32(newSeconds),
+		NotesForReviewers:      nonEmpty(notes),
+		Changes:                nonEmpty(changes),
+		Journal:                !kind.Hackatime(),
+		JournalRepo:            nonEmpty(pin.Repo),
+		JournalCommit:          nonEmpty(pin.Commit),
+		LegacyHackatimeSeconds: legacySeconds,
 	})
 	if db.IsViolation(err, "submissions_one_pending_per_project") {
 		respond.Error(w, http.StatusConflict, "This project is already waiting for review.")
@@ -967,6 +1224,12 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
+	}
+	if kind.KeepsJournal() {
+		if err := q.ClaimJournalEntries(r.Context(), db.ClaimJournalEntriesParams{SubmissionID: &submission.ID, ProjectID: project.ID}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
 	}
 	if body.SpecialStampID != nil {
 		if err := q.ApplySpecialStamp(r.Context(), db.ApplySpecialStampParams{ID: *body.SpecialStampID, SubmissionID: &submission.ID}); err != nil {
@@ -999,7 +1262,8 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 // recount adds the time a project's maker has tracked since shipping it to
 // its ship in review, while it waits for a first review. The ship keeps its
 // place in the queue (submitted_at doesn't change) and anything stuck on it;
-// only the time it claims, counted the same way as shipping, goes up.
+// only the time it claims, counted the same way as shipping, goes up. A ship
+// of journal time claims the entries written since.
 func (a *API) recount(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	projectID, ok := idParam(w, r, "projectID")
@@ -1049,12 +1313,34 @@ func (a *API) recount(w http.ResponseWriter, r *http.Request) {
 	case s.Status != db.SubmissionStatusPending:
 		respond.Error(w, http.StatusConflict, "Time can only be added while a ship waits for its first review.")
 		return
+	// A ship claims its time from where its project's comes from, so one
+	// moved between the two, or shipped before journals, can't add any. A
+	// JOURNAL.md ship claims none: reviewers set its hours.
+	case !projectkind.Of(sh.project).Makes(projectkind.OfShip(s)), projectkind.OfShip(s) == projectkind.JournalMdShip:
+		respond.Error(w, http.StatusConflict, "Time can't be added to this ship. Ship again once it's been reviewed.")
+		return
 	}
 	// Counted as if this ship were being shipped now: its own time is taken
 	// back out of both limits first.
 	accounted, _ := accountedFor(sh.submissions)
 	newSeconds := sh.totals.unclaimed(accounted-int(s.NewSeconds), sh.claimed-int(s.NewSeconds))
-	if newSeconds <= int(s.NewSeconds) {
+	if s.Journal {
+		// It claims the entries added since it shipped.
+		if err := sh.q.ClaimJournalEntries(r.Context(), db.ClaimJournalEntriesParams{SubmissionID: &s.ID, ProjectID: sh.project.ID}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		total, err := sh.q.SubmissionJournalSeconds(r.Context(), &s.ID)
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		if total <= int64(s.NewSeconds) {
+			respond.Error(w, http.StatusUnprocessableEntity, "There's no new journal time on this project since it was shipped.")
+			return
+		}
+		newSeconds = int(total)
+	} else if newSeconds <= int(s.NewSeconds) {
 		respond.Error(w, http.StatusUnprocessableEntity, "There's no new Hackatime time on this project since it was shipped.")
 		return
 	}
@@ -1083,6 +1369,9 @@ type hackatimeProjectJSON struct {
 	Name      string `json:"name"`
 	Seconds   int    `json:"seconds"`
 	ProjectID *int64 `json:"project_id"` // the project it counts toward, if any
+	// Locked: that project's time doesn't come from Hackatime, so it's
+	// locked to it and counts for nothing.
+	Locked bool `json:"locked,omitempty"`
 }
 
 // listHackatimeProjects lists the signed-in person's Hackatime projects with
@@ -1099,6 +1388,15 @@ func (a *API) listHackatimeProjects(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	projects, err := a.Queries.ListProjects(r.Context(), user.ID)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
+	hackatimeHere := map[int64]bool{}
+	for _, p := range projects {
+		hackatimeHere[p.ID] = projectkind.Of(p).Hackatime()
+	}
 	linkedTo := map[string]int64{}
 	for _, link := range links {
 		linkedTo[link.HackatimeProject] = link.ProjectID
@@ -1107,7 +1405,7 @@ func (a *API) listHackatimeProjects(w http.ResponseWriter, r *http.Request) {
 	for _, p := range stats.Projects {
 		project := hackatimeProjectJSON{Name: p.Name, Seconds: p.Seconds}
 		if id, ok := linkedTo[p.Name]; ok {
-			project.ProjectID = &id
+			project.ProjectID, project.Locked = &id, !hackatimeHere[id]
 		}
 		out = append(out, project)
 	}
@@ -1173,24 +1471,48 @@ func (a *API) linksByStart(ctx context.Context, userID int64, links []db.Project
 	return groups, nil
 }
 
+// hackatimeBeforeJournals is the Hackatime time on a project's links from
+// when its time starts counting until journals went live, for
+// projectkind.LegacyHackatime: those projects' journal mode was fixed then. If Hackatime
+// can't say, problem says why.
+func (a *API) hackatimeBeforeJournals(r *http.Request, user *db.User, project db.Project, links []string) (seconds int, problem string) {
+	start, cutoff := project.CountsFrom(a.HoursStart), *project.JournalModeFixedAt
+	if user.SlackID == nil || !cutoff.After(start) {
+		return 0, hackatimeProblem(user, nil)
+	}
+	spans, err := a.Hackatime.Spans(r.Context(), *user.SlackID, links, start, cutoff)
+	for _, s := range spans {
+		seconds += int(s.End.Sub(s.Start).Seconds())
+	}
+	return seconds, hackatimeProblem(user, err)
+}
+
 // hackatimeStats asks Hackatime for user's time since start on projects (or
 // on everything, if projects is empty). If that fails, it returns a problem to
 // show them instead.
 func (a *API) hackatimeStats(r *http.Request, user *db.User, projects []string, start time.Time) (hackatime.Stats, string) {
 	if user.SlackID == nil {
-		return hackatime.Stats{}, "Link Slack to your Hack Club account first. That's how we find you on Hackatime."
+		return hackatime.Stats{}, hackatimeProblem(user, nil)
 	}
 	stats, err := a.Hackatime.Stats(r.Context(), *user.SlackID, projects, start)
+	return stats, hackatimeProblem(user, err)
+}
+
+// hackatimeProblem is what to tell user when Hackatime couldn't be asked
+// about them (err, or no Slack ID to ask with), or "" if it could.
+func hackatimeProblem(user *db.User, err error) string {
 	switch {
+	case user.SlackID == nil:
+		return "Link Slack to your Hack Club account first. That's how we find you on Hackatime."
 	case errors.Is(err, hackatime.ErrNoAccount):
-		return stats, "We couldn't find a Hackatime account for your Slack. Sign in to Hackatime with the same Slack account."
+		return "We couldn't find a Hackatime account for your Slack. Sign in to Hackatime with the same Slack account."
 	case errors.Is(err, hackatime.ErrPrivate):
-		return stats, "Your Hackatime stats are private. Turn on public stats in your Hackatime settings so we can count your hours."
+		return "Your Hackatime stats are private. Turn on public stats in your Hackatime settings so we can count your hours."
 	case err != nil:
-		log.Printf("hackatime stats for user %d: %v", user.ID, err)
-		return stats, "Couldn't reach Hackatime. Please try again in a bit."
+		log.Printf("hackatime for user %d: %v", user.ID, err)
+		return "Couldn't reach Hackatime. Please try again in a bit."
 	}
-	return stats, ""
+	return ""
 }
 
 // joinList joins items like "a, b and c".
