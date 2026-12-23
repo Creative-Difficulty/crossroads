@@ -151,6 +151,9 @@
 	const claimedBy = $derived(journalShip ? 'its journal claims' : 'Hackatime tracked');
 	// A JOURNAL.md ship claims no time: the reviewer counts the hours in it.
 	const journalMdShip = $derived(!!sub?.journal_md);
+	// A rejected ship's entries are its maker's again, to change, delete or
+	// ship: it only has the ones they left alone.
+	const entriesGone = $derived(sub?.status === 'rejected' && (d.journal ?? []).reduce((t, e) => t + e.seconds, 0) !== sub.new_seconds);
 	// Where this ship's time came from, and where its project's comes from
 	// now (null: a reviewer moved it to hardware and its maker hasn't picked).
 	const shipSource = $derived(journalMdShip ? 'journal_md' : journalShip ? 'crossroads' : 'hackatime');
@@ -902,8 +905,9 @@
 							{#each d.journal ?? [] as entry (entry.id)}
 								<JournalEntry {entry} compact />
 							{:else}
-								<p class="muted">No entries.</p>
+								{#if !entriesGone}<p class="muted">No entries.</p>{/if}
 							{/each}
+							{#if entriesGone}<p class="callout info small">Entries are missing here: since this ship was rejected, its maker has changed, deleted or shipped them again. Its later ships show them as they are now.</p>{/if}
 						{/if}
 					</div>
 				{:else}
@@ -924,7 +928,7 @@
 					<div class="lead"><dt>Claimed</dt><dd>{journalMdShip ? '–' : hours(sub.new_seconds)}</dd></div>
 					{#if sub.approved_seconds != null}<div><dt>Approved so far</dt><dd>{hours(sub.approved_seconds)}</dd></div>{/if}
 					{#if journalShip}
-						<div><dt>From</dt><dd>{journalMdShip ? 'Its JOURNAL.md' : `${d.journal?.length ?? 0} journal ${d.journal?.length === 1 ? 'entry' : 'entries'}`}</dd></div>
+						<div><dt>From</dt><dd>{journalMdShip ? 'Its JOURNAL.md' : entriesGone ? 'Its journal' : `${d.journal?.length ?? 0} journal ${d.journal?.length === 1 ? 'entry' : 'entries'}`}</dd></div>
 					{:else}
 						<div><dt>Hackatime now</dt><dd>{waiting ? '…' : d.hackatime ? hours(d.hackatime.seconds) : '–'}</dd></div>
 					{/if}
@@ -935,7 +939,7 @@
 					<!-- Once it's decided, only what it was reviewed on. -->
 					{@const on = timeSource(sub)}
 					{@const later = { journal_md: 'only its later ships are reviewed on its JOURNAL.md', crossroads: 'only its later ships count journal time', hackatime: 'only its later ships count Hackatime time' }[projectSource] ?? "its maker hasn't picked how later ships track time yet"}
-					<p class="callout info small">Moved from {journalShip ? 'hardware' : 'software'} during review{stage ? `. Judge it on ${on}${journalMdShip ? '' : ', as it claimed'}: ${later}.` : `; reviewed on ${on}.`}</p>
+					<p class="callout info small">Moved from {journalShip ? 'hardware' : 'software'}{stage ? ' during review' : ''}{stage ? `. Judge it on ${on}${journalMdShip ? '' : ', as it claimed'}: ${later}.` : `; reviewed on ${on}.`}</p>
 				{/if}
 				{#if legacy}
 					<p class="callout info small">This project tracked on Hackatime before journals: count its {hours(sub.legacy_hackatime_seconds)} on Hackatime from before journals that no earlier ship claimed, plus the new work in its JOURNAL.md.</p>

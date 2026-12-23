@@ -39,7 +39,7 @@
 						<div class="what">
 							<div class="head">
 								<a href="/review/{i.submission_id}">{i.project_name}</a>
-								<span class="small muted">by <LegalName first={i.owner_first_name} last={i.owner_last_name} /> · {hours(i.new_seconds)} claimed</span>
+								<span class="small muted">by <LegalName first={i.owner_first_name} last={i.owner_last_name} />{i.new_seconds ? ` · ${hours(i.new_seconds)} claimed` : ''}<!-- a JOURNAL.md ship claims none --></span>
 								{#if !i.held}<span class="badge warn small" title="Made before hard reject checks existed, so it already took effect.">Already in effect</span>{/if}
 								{#if i.shipped_again}<span class="badge small">Shipped again since</span>{/if}
 							</div>
