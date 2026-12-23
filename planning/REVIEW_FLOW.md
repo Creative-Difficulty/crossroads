@@ -24,7 +24,7 @@ It borrows from two Hack Club projects: [Sidekick](https://github.com/hackclub/s
 
 A reviewer who can also sign off (an admin, or someone with `can_hq_review`) skips the HQ stage when nothing flags the ship: their approval is the sign-off. A flagged ship always goes through the fraud check first, whoever approved it.
 
-**More than Hackatime tracked.** At the first stage and at HQ, a reviewer can approve more hours than the ship claimed (a "Why more than Hackatime?" box appears once the hours go over), for work Hackatime can't see (soldering, design, testing hardware). They have to say why. An approval over Hackatime **always waits for HQ sign-off**, even from someone who could sign off themselves, and HQ sees the reason first. That sign-off has to be someone else's: the reviewer who approved it can't sign off their own override, and can't raise their own review over Hackatime at sign-off either. The fraud check can only cut. The reason goes on the timeline and into the Unified YSWS justification, but not to the participant. In Sidekick, the same thing is the "Why more hours than Hackatime tracked?" field when approving. Going over doesn't change the time-accounting: the next ship still only claims Hackatime time nobody has claimed yet.
+**More than Hackatime tracked.** At the first stage and at HQ, a reviewer can approve more hours than the ship claimed (a "Why more than Hackatime?" box appears once the hours go over), for work Hackatime can't see (soldering, design, testing hardware). They have to say why. An approval over Hackatime **always waits for HQ sign-off**, even from someone who could sign off themselves, and HQ sees the reason first. That sign-off has to be someone else's: the reviewer who approved it can't sign off their own override, and can't raise their own review over Hackatime at sign-off either. The fraud check can only cut. The reason goes on the timeline and into the Unified YSWS justification, but not to the participant. In Sidekick, the same thing is the "Why more hours than Hackatime tracked?" field when approving. Going over doesn't change the time-accounting: the next ship still only claims Hackatime time nobody has claimed yet. On a ship of journal time it's the same with "its journal" in place of Hackatime ("Why more than the journal?", and "Why more hours than its journal claims?" in Sidekick).
 
 **What each stage writes** (the decision form, in Ari's order):
 
@@ -58,7 +58,8 @@ When the first reviewer approves, any of these sends it to `fraud_check`:
 | Check | Fails when |
 |---|---|
 | `hackatime_flagged` | Hackatime's trust level is red, **or Hackatime couldn't be asked** |
-| `hackatime_dropped` | Hackatime has less time on the ship's projects now than when it was shipped (deleted heartbeats) |
+| `hackatime_dropped` | Hackatime has less time on the ship's projects now than when it was shipped (deleted heartbeats). Not on ships of journal time |
+| `hackatime_account` | A ship of journal time: its maker has no Hackatime account, which is unusual |
 | `shared_links` | Another project, anyone's, uses the same repo or demo link |
 | `large_ship` | It claims more than the large-ship limit (default 20h) |
 | `long_day` | The project had a UTC day over the long-day limit (default 14h) since its last approved ship |
@@ -79,6 +80,7 @@ The other checks are for the reviewer to judge and don't send a ship anywhere. M
 | `full_name` | No first or last name on file, or one that's a placeholder or has digits or symbols | |
 | `unified_ready` | Something the Unified YSWS DB needs is missing (below) | D1 |
 | `identity` | They aren't verified and YSWS-eligible | D5 |
+| `journal_pictures` | A ship of entries on Crossroads: one of those it claims has no picture, which the journaling guide asks for | |
 
 A link that answers 401, 403 or 429, or takes too long, is "couldn't check" rather than broken: plenty of sites block scripts. The checker only ever connects to public addresses: a link at a loopback, private, link-local or cloud-metadata address (or a name or redirect that leads to one) counts as broken and is never fetched, since the links come from participants and the fetch happens from inside the server's network. Check those by hand. The `readme` and `new_commits` checks need the repo on GitHub.
 
@@ -119,7 +121,14 @@ Existing reviewers were given **Review** by the migration, and nothing else. An 
 
 ## Working through a queue
 
-- **Software and hardware.** Makers say whether a project is software or hardware (PCBs, CAD, builds). Hardware ships wait for their first review in a queue of their own, the **Hardware** tab next to Review, which any reviewer can work through; the fraud check and HQ sign-off hold both, with hardware ones tagged. Hardware projects don't have the software categories: a hardware project whose repo is only CAD files (or whose demo is on a CAD site) gets **CAD**, worked out from the repo when it ships, and the hardware queue filters by that instead. A ship in the wrong queue can be moved from its page ("Move to hardware", "Move to software"); the maker sees a note saying so, and a reviewer who moved one carries on in the queue they came from.
+- **Software and hardware.** Makers say whether a project is software or hardware (PCBs, CAD, builds). Hardware ships wait for their first review in a queue of their own, the **Hardware** tab next to Review, which any reviewer can work through. They have no software category: one whose repo is only CAD files (or whose demo is on a CAD site) gets **CAD** when it ships, and the hardware queue filters by that instead. Hardware reviewers check that the decisions make sense, the work is theirs, the time shows up in the project (cutting idle time), and the repo follows the shipping guide.
+- **Where a hardware ship's time comes from** (INTERNALS.md, "Project kinds"):
+  - *Its journal on Crossroads*: the **Journal** tab shows the entries it claims, in place of Hackatime.
+  - *Its JOURNAL.md*: it claims no time. The **Journal** tab shows the file at the commit the ship pinned: **Changes** since the last ship, or the **Whole file**. The reviewer counts the hours for the new work and approves them with the override.
+  - *Lapse / Hackatime*: it claims Hackatime time like software's, on the Hackatime and Lapse tabs.
+
+  Robert can't check journal time, so those ships stay with Crossroads' own fraud reviewers, and the Unified YSWS justification says the hours are journaled hardware design time.
+- **A ship in the wrong queue** can be moved from its page ("Move to hardware", "Move to software") until one of the project's ships has been approved. It moves the whole project, and the ship waiting for its first review goes with it, still reviewed on the hours it claimed. A reviewer who moved one carries on in the queue they came from. The maker sees a note on the timeline saying what it means for them, and can't move it back.
 - **Next** claims the next ship in a queue for 30 minutes: your own claim first, then priority review (Express stamps), then oldest first, skipping ships someone else holds and ones you've skipped in the last 3 hours. Two reviewers pressing Next at once never get the same ship.
 - **Filters.** Every project has a category its maker picks (Website, Webapp, Game, CLI, API or Other), and the language GitHub says its repo is mostly in. Above each queue, pick categories and languages to see only those ships; **Next keeps to them too**, from the queue and from a ship's page, except for your own claim and ships sent back to you. A search box narrows the list by project name, and clicking a column's head sorts by it (a third click goes back to the queue's order); neither changes what Next gives you. Your picks stay in your browser. A wrong category can be fixed from the ship's page, and the maker sees a note saying so.
 - **Claims** can be renewed, released, or skipped. Nobody can decide a ship someone else holds; claims run out on their own.

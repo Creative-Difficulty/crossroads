@@ -23,6 +23,7 @@ The reward is a train journey across Europe with other teen builders, not a priz
 ## Operating Context
 
 - Sign-in is Hack Club Auth only; it also supplies name, Slack ID, birthday, address and identity verification, so the platform never asks for them.
+- A hardware project picks where its time comes from: a journal written on the platform, where each entry says how long it took; the JOURNAL.md in its repo, which a reviewer reads to set the hours; or Lapse / Hackatime, like software.
 - Time comes from Hackatime, counted from midnight UTC Aug 1, 2026 (it was Oct 30, the day the RSVP page first went up, until Nov 19). The move wasn't retroactive: projects that already had a ship approved or in review keep counting from Oct 30. Only approved hours count, totaled across all projects.
 - Reviewers can approve fewer hours than tracked; rejected time can be shipped again, cut time can't. Tickets are paid only once HQ signs a ship off.
 - Help happens on Slack in #crossroads-help.
@@ -30,7 +31,7 @@ The reward is a train journey across Europe with other teen builders, not a priz
 
 ## Capabilities and Constraints
 
-- Projects: name, description, repo, demo and screenshot links, linked Hackatime projects. Shipping needs all of them. One pending submission per project; projects can't be edited while in review.
+- Projects: name, description, repo, demo and screenshot links, linked Hackatime projects. Shipping needs all of them, except that hardware projects have no category, and those with a journal need that instead of Hackatime projects. One pending submission per project; projects can't be edited while in review.
 - Tickets: the currency, 30 per approved hour. The shop sells the rail pass (one per person), physical items and travel stipends. Buying needs a verified, YSWS-eligible Hack Club identity.
 - Boxes: one per approved-hours milestone, and one with each project that passes a per-project milestone (that one takes over Home until it's opened). A special stamp an admin gives takes over Home the same way, in a box of its own. Opening one drops a special stamp; some special stamps have an effect (today only priority review). Boxes are earned, never sold, and their odds are always shown because participants are minors.
 - Terminology to keep: **tickets** (the currency), **rail pass** (the shop item that qualifies you), **boxes**, **special stamps**, **ship / shipping**, **Hackatime**. Never call the currency stamps: "stamps" always means special stamps.

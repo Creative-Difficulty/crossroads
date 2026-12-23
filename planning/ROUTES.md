@@ -62,6 +62,9 @@ interface Me {
   // Whether the review pages show pre-reviews: the fraud check, HQ and
   // admins, and base reviewers when prereviews_for_reviewers is on.
   can_prereview: boolean;
+  // Where new uploads are served from, ending in "/": R2_PUBLIC_URL, or
+  // this site's /uploads/ without R2. Profile boxes let pictures in from here.
+  uploads_url: string;
   // Their settings (PATCH /api/me): Tickets, Please's DMs, on until turned
   // off, and riding the landing page's trains, null until they've answered.
   dms_enabled: boolean;
@@ -86,23 +89,45 @@ interface Project {
   screenshot_url: string | null;
   category: 'website' | 'webapp' | 'game' | 'cli' | 'api' | 'other' | 'cad' | null; // null until its maker picks one; needed to ship software
   repo_language: string | null; // its repo's main language, as GitHub said when it last shipped ("TypeScript"); null if unknown
-  hardware: boolean;            // reviewed in the hardware queue; its category is 'cad' if its repo is only CAD, or else null
+  hardware: boolean;            // reviewed in the hardware queue; its category is 'cad' if its repo is only CAD, or else null. Its time comes from its journal, its JOURNAL.md or Lapse / Hackatime (journal_mode)
+  journal_md: boolean;          // JOURNAL.md mode (hardware only, always false for software): its journal is the JOURNAL.md in its repo, and reviewers set each ship's hours
+  journal_mode: 'crossroads' | 'journal_md' | 'hackatime' | null; // how a hardware project tracks its time ('hackatime': Lapse / Hackatime, from its linked Hackatime projects); its maker can switch it until the project is committed to it (`journal_mode_fixed`); null for a software project that's never been hardware, or a hardware one a reviewer moved whose maker hasn't picked
+  type_fixed: boolean;          // a ship has been approved (or it was hard-rejected), so its type and category can't change anymore
+  moved_by_reviewer_at: string | null; // when a reviewer last moved it between software and hardware; its maker can't move it back
   hackatime_projects: string[]; // linked Hackatime project names, sorted
   approved_seconds: number;     // total approved across its submissions
   created_at: string;
   updated_at: string;
   // Only on GET /api/projects/{id}, and only if it has Hackatime projects linked:
   hackatime_seconds?: number;   // its Hackatime time since the event started, right now
-  unsubmitted_seconds?: number; // how much a submission right now would claim (with a ship in review, the time since it; 0 if hard-rejected)
+  unsubmitted_seconds?: number; // how much a submission right now would claim, from Hackatime or, with its journal on Crossroads, the entries no ship has claimed (with a ship in review, the time since it; 0 if hard-rejected). Left out for a JOURNAL.md project, whose ships claim none
   owner_unsubmitted_seconds?: number; // the most they have unsubmitted across all their projects together
   min_ship_seconds?: number; // the least new time shipping now needs: 3600, or 0 right after a soft reject
   hackatime_error?: string;     // set instead of the three above if Hackatime couldn't be asked
+  // Only on GET /api/projects/{id}:
+  journal?: JournalEntry[];     // oldest first; kept whatever its kind, read-only unless it's hardware with its journal on Crossroads
+  legacy_hackatime_seconds?: number; // its Hackatime time from before journals that no ship claimed (absent if Hackatime couldn't say: hackatime_error)
+  legacy_hackatime_cutoff?: string; // (also in the list) when journals went live, on a project that tracked on Hackatime before then and whose next ship still counts that time once (projectkind.LegacyHackatime, with no JOURNAL.md ship in review); no Hackatime time after it counts
+  kind_locked?: string;         // why only a reviewer can move it between software and hardware now (projectkind.MakerLocked); left out while its maker can
+  journal_mode_fixed?: string;  // why its journal mode can't change anymore, the end of "That's fixed now, since …" (projectkind.ModeFixed); left out while its maker can switch it
   submissions: Submission[];    // newest first
+}
+
+interface JournalEntry {
+  id: number;
+  title: string;
+  body: string;                // Markdown
+  seconds: number;             // how long it took
+  claimed: boolean;            // a ship in review or approved claimed it, so it can't change
+  created_at: string;
 }
 
 interface Submission {
   id: number;
   status: SubmissionStatus;
+  journal: boolean;             // it claimed journal time (a hardware project's): new_seconds is its entries' time, and it has no Hackatime projects
+  journal_md: boolean;          // a JOURNAL.md mode ship (journal is true too): it claims no time. Both are fixed when it's made, whatever its project is now
+  legacy_hackatime_seconds: number | null; // a JOURNAL.md ship of a project that tracked on Hackatime before journals: its Hackatime time from before then that no earlier ship claimed, fixed when it was made, which the reviewer counts too (hackatime_projects are kept on it)
   hackatime_projects: string[]; // what it counted, as of submitting
   hackatime_seconds: number;    // the project's Hackatime total when submitted
   new_seconds: number;          // what this submission claims
@@ -131,6 +156,7 @@ interface HackatimeProject {
   name: string;
   seconds: number;          // since the event started
   project_id: number | null; // the Crossroads project it counts toward, if any
+  locked?: true;            // that project's time doesn't come from Hackatime, so it's locked to it and counts for nothing
 }
 
 interface SpecialStampType {
@@ -278,6 +304,9 @@ Reviewer and admin shapes are listed with their routes below.
 | DELETE | `/api/projects/{id}` | owner | Delete a never-submitted project |
 | POST | `/api/projects/{id}/submissions` | owner | Submit for review |
 | POST | `/api/projects/{id}/submissions/{sid}/recount` | owner | Add the time tracked since shipping to a ship waiting for review |
+| POST | `/api/projects/{id}/journal` | owner | Write a journal entry on a hardware project |
+| PATCH | `/api/projects/{id}/journal/{eid}` | owner | Change an unshipped journal entry |
+| DELETE | `/api/projects/{id}/journal/{eid}` | owner | Delete an unshipped journal entry |
 | POST | `/api/uploads` | signed in | Upload a screenshot image |
 | GET | `/uploads/{file}` | anyone | An uploaded image |
 | GET | `/api/people?q=` | admin | People with projects to show, or those named q (admins only for now) |
@@ -300,6 +329,8 @@ Reviewer and admin shapes are listed with their routes below.
 | GET | `/api/review/queue?stage=` | reviewer | One review queue, and how many are in each |
 | POST | `/api/review/next` | reviewer | Claim the next ship in a queue |
 | GET | `/api/review/submissions/{id}` | reviewer | Everything about one ship |
+| GET | `/api/journal-md/{sha}` | anyone | The JOURNAL.md at a commit a JOURNAL.md mode submission pinned, as text, cached for a year |
+| GET | `/api/journal-md/{sha}/html` | anyone | The same file as GitHub renders it |
 | POST | `/api/review/submissions/{id}` | reviewer | Decide it at its stage: approve, reject or send back |
 | POST | `/api/review/submissions/{id}/claim` | reviewer | Claim it (or keep it longer) |
 | DELETE | `/api/review/submissions/{id}/claim` | reviewer | Let go of it |
@@ -458,7 +489,7 @@ interface Onboarding {
 }
 ```
 
-Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. `category` is one of `website`, `webapp`, `game`, `cli` (a command-line tool), `api` or `other`; the review queue filters by it. `"hardware": true` makes it a hardware project (PCBs, CAD, builds), reviewed in a queue of its own: it ships without a category and can't be given one (`422`). Its category is set when it ships: `cad` if its repo has CAD files (or its demo is on a CAD site like Onshape or Printables) and nothing else besides docs and pictures, and otherwise none (`backend/api/cad.go`). Switching between software and hardware clears the category. `repo_language` can't be set: shipping asks GitHub for it. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
+Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. `category` is one of `website`, `webapp`, `game`, `cli` (a command-line tool), `api` or `other`; the review queue filters by it. `"hardware": true` makes it a hardware project (PCBs, CAD, builds), reviewed in a queue of its own: it ships without a category and can't be given one (`422`). Its category is set when it ships: `cad` if its repo has CAD files (or its demo is on a CAD site like Onshape or Printables) and nothing else besides docs and pictures, and otherwise none (`backend/api/cad.go`). Switching between software and hardware clears the category, and its maker can only do it until the project is committed to one (`409`, with why); once one of its ships has been approved (or it was hard-rejected) nobody can (`409`), nor change its category (`422`). Only software and Lapse / Hackatime projects can link Hackatime projects (`422`); any other's are locked to it and `[]` here. INTERNALS.md, "Project kinds", has the rules. `repo_language` can't be set: shipping asks GitHub for it. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
 
 `201` → `Project`.
 
@@ -469,7 +500,7 @@ Only `name` is required. Everything else can be filled in later, but submitting 
 
 ### `GET /api/projects/{id}`
 
-`200` → `Project`, including `hackatime_seconds`, `unsubmitted_seconds` and `owner_unsubmitted_seconds` (or `hackatime_error`) if it has Hackatime projects linked. `unsubmitted_seconds` is exactly what submitting now would claim, after both double-counting limits (see INTERNALS.md); while a ship is in review, its time isn't in it, and a project that can't be shipped again (a hard reject) has none. `owner_unsubmitted_seconds` is the person's limit on its own. Time that counted toward two projects at once is unsubmitted on both, so a total of every project's `unsubmitted_seconds` should stop at `owner_unsubmitted_seconds`. Asking Hackatime makes this slower than the list.
+`200` → `Project`, including `journal` (any kind), and `unsubmitted_seconds` with `min_ship_seconds` unless it's a JOURNAL.md project. One with Hackatime projects linked that count also has `hackatime_seconds` and `owner_unsubmitted_seconds` (or `hackatime_error` instead of them all). `unsubmitted_seconds` is exactly what submitting now would claim, after both double-counting limits (see INTERNALS.md); while a ship is in review, its time isn't in it, and a project that can't be shipped again (a hard reject) has none. `owner_unsubmitted_seconds` is the person's limit on its own. Time that counted toward two projects at once is unsubmitted on both, so a total of every project's `unsubmitted_seconds` should stop at `owner_unsubmitted_seconds`. Asking Hackatime makes this slower than the list.
 
 `404` if it's not theirs.
 
@@ -477,13 +508,17 @@ Only `name` is required. Everything else can be filled in later, but submitting 
 
 Any of the fields from `POST`. Left-out fields don't change. A URL or `category` set to `""` is cleared. `hackatime_projects` replaces the whole list.
 
+`"journal_mode"` is how a hardware project tracks its time: `"crossroads"` (journal entries, what a maker who sends none gets), `"journal_md"` (see Journals) or `"hackatime"` (Lapse / Hackatime: linked Hackatime projects, like software). `422` on software. Its maker can send another until the project is committed to it (then `409`, and `journal_mode_fixed` on `GET /api/projects/{id}` says why). It's null on a project a reviewer moved to hardware until its maker sends one, which has to wait until nothing's in review; before that, shipping it and writing journal entries are `409`.
+
 `200` → `Project`.
 
 | Status | When |
 |---|---|
+| 403 | It was hard-rejected: nothing about it can change, until HQ or an admin undoes that |
 | 409 | It's waiting for review ("can't be changed until that's done") |
 | 409 | Trying to unlink a Hackatime project that's already been paid out on this project |
 | 409 | A new Hackatime project already counts toward another of their projects |
+| 422 | Hackatime projects on a hardware project with a journal, or a new category once a ship has been approved |
 | 422 | Same validation as `POST` |
 
 ### `DELETE /api/projects/{id}`
@@ -502,13 +537,13 @@ Sends the project for review. The body is optional:
 - `notes_for_reviewers` is anything that helps reviewers try it: a test login, what to look at. Only they and reviewers see it, and the pre-review reads it. It's trimmed, and blank is none.
 - `changes` is what changed since the project was last approved, up to 500 characters. Shipping a project that has an approved ship is a **re-ship**, and needs it; on a first ship it's ignored. Reviewers see it at the top of the ship and as a **Re-ship** tag in the queue (Sidekick too), the pre-review reads it, and the Airtable sync adds it to "Override Duplicate Justification". The queue order is the same as any ship's.
 
-The submission claims the project's Hackatime time that nobody has claimed yet. See INTERNALS.md, "Hours accounting". Shipping also asks GitHub for the repo's main language (`repo_language`), alongside Hackatime; if GitHub can't say, the ship goes ahead and the backend asks again every 30 minutes while it waits in review.
+The submission claims the project's Hackatime time that nobody has claimed yet. See INTERNALS.md, "Hours accounting". A hardware project with its journal on Crossroads claims its entries instead (`journal: true`), and a JOURNAL.md one nothing (`new_seconds` is 0); neither needs a Hackatime project. Hackatime is only asked for a JOURNAL.md project that tracked there before journals (`legacy_hackatime_seconds`). Shipping also asks GitHub for the repo's main language (`repo_language`), alongside Hackatime; if GitHub can't say, the ship goes ahead and the backend asks again every 30 minutes while it waits in review.
 
 `201` → `Submission` (status `pending`).
 
 | Status | When |
 |---|---|
-| 422 | Missing a description, repo link, demo link, screenshot, category (software only) or Hackatime project. The `error` lists them all. |
+| 422 | Missing a description, repo link, demo link, screenshot, category (software only) or Hackatime project (software and Lapse / Hackatime). The `error` lists them all. |
 | 422 | Notes for reviewers over 2,000 characters |
 | 422 | A re-ship without `changes`, or `changes` over 500 characters |
 | 422 | A Hackatime problem (no Slack, no account, private stats, unreachable) |
@@ -516,7 +551,10 @@ The submission claims the project's Hackatime time that nobody has claimed yet. 
 | 409 | It's already waiting for review |
 | 409 | Their Hackatime links changed mid-request; try again |
 | 422 | No new time since its last approval, or its new time was already claimed by another of their projects (the two cases have different messages) |
-| 422 | Less than an hour of new time (`min_ship_seconds` on `GET /projects/{id}`). Shipping again after a soft reject has no minimum |
+| 422 | Less than an hour of new time (`min_ship_seconds` on `GET /projects/{id}`). Shipping again after a soft reject has no minimum, and nor does a JOURNAL.md project, which claims none |
+| 422 | A hardware project with no journal time no ship has claimed; for a JOURNAL.md project, no JOURNAL.md in a public GitHub repo |
+| 429 | A JOURNAL.md project, and GitHub's rate limit ran out; it says when to try again |
+| 502 | A JOURNAL.md project, and GitHub couldn't be read |
 | 404 | The special stamp isn't theirs |
 | 409 | The special stamp has already been used |
 | 422 | The special stamp has no effect (it's only a collectible) |
@@ -536,23 +574,47 @@ Adds the time they've tracked since shipping to their ship waiting for review. N
 | 422 | A Hackatime problem (no Slack, no account, private stats, unreachable) |
 | 403 | Hackatime has flagged them as a cheater |
 
+A ship of entries on Crossroads instead claims the ones added since it shipped, and `422`s if there are none. A JOURNAL.md ship, or one whose kind doesn't match its project's anymore, can't add time (`409`).
+
+### Journals
+
+A hardware project's time comes from its journal (`backend/api/journals.go`). Each entry says how long it took, and a ship claims every entry with time that no ship has claimed yet; an entry a rejected ship claimed is free again. A claimed entry can't change. All of these answer `404` for a project that isn't theirs, `409` for one that isn't hardware with its journal on Crossroads (a software or JOURNAL.md project keeps its entries read-only), and `403` for one that was hard-rejected (its journal stays as reviewers saw it, until HQ or an admin undoes that).
+
+**JOURNAL.md mode** (`journal_mode: "journal_md"`, `backend/api/journalmd.go`). The journal is the JOURNAL.md (in any capitalisation) in the main folder of the project's public GitHub repo, and nothing is written on Crossroads. Shipping pins the default branch's newest commit, which reviewers read it at (`GET /api/journal-md/{sha}`; nothing is copied). The ship claims no time: the reviewer approves the hours it shows with the override (`override_reason`), so HQ signs them off.
+
+#### `POST /api/projects/{id}/journal`
+
+`{"title": "Routing the board", "body": "Markdown…", "seconds": 5400}` → `201 JournalEntry`. `422` without a title (200 characters max) or body (50,000 max), without a picture or video in the body (new entries only), or with `seconds` under 60 or over 36,000 (10 hours: split longer work). `409` on any project but hardware with its journal on Crossroads.
+
+#### `PATCH /api/projects/{id}/journal/{eid}`
+
+The same body, all three fields → `200 JournalEntry`. `409` once a ship has claimed it. Changing an entry a rejected ship claimed lets go of it, so undoing that rejection can tell (see `POST /api/review/submissions/{id}/reopen`).
+
+#### `DELETE /api/projects/{id}/journal/{eid}`
+
+`204`. The same `409`s as `PATCH`. Its pictures and videos stay: the editor's × deletes one.
+
 ## Uploads
 
 ### `POST /api/uploads`
 
-A `multipart/form-data` body with one image in a field called `file`: PNG, JPEG, GIF or WebP, up to 5 MB. The type is judged from the file's bytes, not its name.
+A `multipart/form-data` body with one file in a field called `file`: a PNG, JPEG, GIF or WebP picture, or an MP4 video, up to 20 MB. The type is judged from the file's bytes, not its name, so a `.jpeg` is as good as a `.jpg` (it's stored as `.jpg`). QuickTime (`.mov`) isn't taken: iPhones record it in HEVC, which Chrome and Firefox can't always play, and MP4 plays everywhere. Anything over 1 MB is spooled to a temporary file and streamed on to R2, not held in memory. R2 and the disk server both answer range requests, so videos stream; in journal Markdown, a picture link to an MP4 shows as a video.
 
-`201` → `{"url": "https://…/uploads/<sha256>.png"}`. Put the URL in a project's `screenshot_url`. Uploading the same image twice gives the same URL.
+`201` → `{"url": "https://…/<user id>/<random>.png"}`. Put the URL in a project's `screenshot_url`, or a journal entry (the journal editor does it for pictures pasted or dropped in). With `R2_BUCKET` set, images go to that R2 bucket and the URL is under `R2_PUBLIC_URL` (`backend/uploads`); without one, as in development, they're stored on the backend's disk and the URL is under `/uploads/`. The file is named after its uploader, which is how `DELETE` knows whose it is. To delete everything someone uploaded (a GDPR request), delete the `<user id>/` folder.
 
 | Status | When |
 |---|---|
 | 400 | No `file` field |
-| 413 | Over 5 MB |
-| 422 | Not a PNG, JPEG, GIF or WebP |
+| 413 | Over 20 MB |
+| 422 | Not a PNG, JPEG, GIF, WebP or MP4 |
+
+### `DELETE /api/uploads`
+
+`{"url": "https://…"}` → `204`: deletes a picture or video its uploader uploaded. Uploads are cached for a day (`Cache-Control: public, max-age=86400`), so a CDN or browser can still show a deleted one for up to a day. The journal editor's × does this. `404` if it isn't an upload of theirs (or of anyone's), `409` if it's in shipped work: a journal entry a ship in review or approved claimed, any read-only journal entry (of a hard-rejected project, or one that doesn't keep its journal on Crossroads anymore), or the screenshot of a project that has shipped, searching only the uploader's own projects. Reviewers need those.
 
 ### `GET /uploads/{file}`
 
-Serves an uploaded image, cached for a year (names are content hashes). Mounted outside `/api`, so the frontend's proxy has to route `/uploads` to the backend too. Files live in `UPLOADS_DIR` (default `data/uploads`), and URLs are built from `PUBLIC_URL` (default: the origin of `HCA_REDIRECT_URL`).
+Serves a file uploaded without an R2 bucket, cached for a day. Mounted outside `/api`, so the frontend's proxy has to route `/uploads` to the backend too. Files live in `UPLOADS_DIR` (default `data/uploads`), and URLs are built from `PUBLIC_URL` (default: the origin of `HCA_REDIRECT_URL`).
 
 ## Profiles
 
@@ -903,16 +965,18 @@ interface ReviewDetail {
   checks: Check[];         // run just now
   projects_sharing_links: { id: number; name: string; repo_url: string | null; demo_url: string | null; user_id: number; user_name: string; first_name: string; last_name: string }[];
   hackatime: { seconds: number; projects: { name: string; seconds: number; project_id: null }[]; convicted: boolean; ai_seconds: number | null } | null; // ai_seconds: the part of seconds Hackatime logged as AI coding, null if it couldn't say
-  hackatime_error?: string;
+  hackatime_error?: string; // for a ship of journal time, says Hackatime isn't counted (hackatime is null)
   claim: Claim | null;
   can_decide: boolean;     // whether the viewer can decide it right now
   cant_decide_reason?: string;
+  journal?: JournalEntry[]; // a ship of journal time's entries, oldest first, with or without ?evidence=0
+  journal_md?: { repo: string; commit: string; last: { commit: string; submitted_at: string } | null }; // a JOURNAL.md ship's; see GET /api/journal-md/{sha}
 }
 
 interface ShipEvent {
   id: number;
   submission_id: number;
-  kind: "comment" | "internal_comment" | "flagged" | "approval" | "fraud_pass" | "sent_back" | "final_approval" | "rejection" | "reopened" | "time_updated";
+  kind: "comment" | "internal_comment" | "flagged" | "approval" | "fraud_pass" | "sent_back" | "final_approval" | "rejection" | "reopened" | "time_updated" | "note"; // note: from Crossroads, not a person (what a reviewer's move meant)
   stage: ReviewStatus;     // the ship's status when it happened
   actor: { id: number; name: string } | null; // null for "flagged", which the checks did; the maker for "time_updated"
   seconds: number | null;  // approvals: the hours from then on; time_updated: what the ship claims now
@@ -979,13 +1043,14 @@ interface ReviewResult {
 - **`GET /api/review/prereviews/batch`** (or `GET /api/prereviews` with `Authorization: Bearer $PREREVIEW_TOKEN`) → `200 {instructions, ships: [{id, name, repo_url, demo_url, context}]}`: the same ships, with instructions for one cloned repo, for `scripts/prereview.mjs`.
 - **`POST /api/review/prereviews`** (or `POST /api/prereviews` with the token) `{"text": "<Claude's answer as pasted>"}` or `{"prereviews": [{ship_id, summary, scale, features, ai_usage: {level, evidence}, readme, demo, contributions: [{name, commits, areas}], notes}], "model": "sonnet", "source": "script"}` → `200 {saved: [ids], failed: [{ship_id, error}]}`. Each is saved or refused on its own: no ship_id, a level that isn't none/low/medium/high, a ship that's been decided. `422` if there's no JSON or no pre-reviews in it. The review page's ship detail has it as `prereview` (null without one), with `source`, `model`, `by` and `created_at`. Never a ship event, never paid.
 - **`GET /api/review/projects/{id}`** → `200 {submission_id}`: the project's latest ship, at any stage, so a link to someone else's project (`/projects/{id}`, which only its owner can open) takes a reviewer to its review page. `404` if there's no such project, or it's never been shipped.
-- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://...", "category": "game", "hardware": true}` → `200 Project`: anyone who can review fixes a shipped project's demo link, screenshot or category, or moves it to the other queue (`hardware`), even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and none can be emptied (`422`, and for an unknown category or a category on a hardware project). Moving it clears its category: one moved to hardware gets `cad` if its repo is only CAD, and one moved to software has none until a reviewer picks one (in the same request, or after). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)", "A reviewer changed the category to Game (it was Webapp).", "A reviewer changed the project to Hardware (it was Software)."); comments aren't reviews, so it isn't paid. HQ and admins can also send `first_name`/`last_name` (both) or `reset_legal_name: true` to update the maker's legal name in the same transaction. `403` on their own project or for a non-HQ name change, `409` if it was never shipped.
+- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://...", "category": "game", "hardware": true}` → `200 Project`: anyone who can review fixes a shipped project's demo link, screenshot or category, or moves it to the other queue (`hardware`), even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and none can be emptied (`422`, and for an unknown category or a category on a hardware project). Moving it clears its category: one moved to hardware gets `cad` if its repo is only CAD, and one moved to software has to be given a category in the same request, since software needs one to ship (`422` "Pick a category: a software project needs one to ship." otherwise). Each change but a move is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)", "A reviewer changed the category to Game (it was Webapp)."); a move is a note from Crossroads saying what it means for them ("A reviewer moved this project to hardware (it was software). …"). Neither is a review, so it isn't paid. A move takes the whole project, and the ship waiting for its first review with it, still reviewed on the hours it claimed (INTERNALS.md, "Project kinds"). HQ and admins can also send `first_name`/`last_name` (both) or `reset_legal_name: true` to update the maker's legal name in the same transaction. `403` on their own project or for a non-HQ name change, `409` if it was never shipped, or for `hardware` once one of its ships has been approved or it was hard-rejected, and `422` for a new category then (`projectkind.TypeFixed`).
 - **`PUT /api/review/projects/{id}/resubmit-block`** `{"blocked": false}` or `{"blocked": true, "reason": "..."}` → `200 {resubmit_blocked, resubmit_block}`. HQ and admins only; not on their own project. Blocking takes back the project's tickets like a hard reject, and is `409` while it has a ship in review (hard-reject that ship instead). Allowing it with `"restore_stamps": true` gives back what was taken; without it they stay taken.
 - **`GET /api/review/feedback`** → HQ's feedback on the viewer's own reviews, latest first (at most 200): `{id, submission_id, project_name, by, decision, feedback, technical_features, justification, maker_feedback, created_at, seen}`. The review is as they wrote it, before any edits by HQ. HQ writes it as `reviewer_feedback` with its decision (`POST /api/review/submissions/{id}`), when signing off or rejecting someone else's review; anywhere else that's a `422`.
 - **`POST /api/review/feedback/seen`** `{"up_to": 12}` → `204`. They've seen their feedback up to that id, so it leaves `unseen_feedback` on `/api/me`.
 - **`GET /api/review/hard-rejects`** → hard rejects waiting for their check, the oldest first: `{submission_id, project_id, project_name, owner_name, owner_first_name, owner_last_name, reviewer_name, stage, feedback, reason, new_seconds, rejected_at, held, forfeited_stamps, shipped_again}`. HQ and admins only. `held: false` is one from before checks existed (migration 46), which already took effect.
+- **`GET /api/journal-md/{sha}`** → `200` with the text of the JOURNAL.md in the main folder of the repo (named `journal.md` in any capitalisation, its name in `X-Journal-Path`) a JOURNAL.md mode submission pinned at commit `sha` (40 lowercase hex characters), read from GitHub, as `text/markdown`, with `Cache-Control: public, max-age=31536000, immutable`: a commit never changes, so Cloudflare keeps it once a Cache Rule on the zone makes `/api/journal-md/` eligible for cache. `/html` after it answers the same with GitHub's rendering, as `text/plain`; when GitHub can't (a file over 1 MB), the review page renders the text itself. No sign-in: the repo is public. `404` for a commit no submission pinned (GitHub isn't asked), or a repo, commit or file that's gone; errors are `no-store`. The review page (`GET /api/review/submissions/{id}`) gives a JOURNAL.md mode submission's `journal_md`: `{repo, commit, last}`, `last` being `{commit, submitted_at}` of the project's last ship (approved submission) before it that pinned one, or `null`, so the page reads both and diffs them.
 - **`POST /api/review/submissions/{id}/hard-reject-check`** `{"verdict": "uphold" | "soften" | "requeue", "note": "...", "restore_stamps": false}` → `204`. HQ and admins only; not on their own project. `uphold`: it takes effect (blocked, tickets taken back, the `rejected` DM). `soften`: it goes out as a soft reject. `requeue` (needs `note`): back to the review queue, its owner told nothing. On one that already took effect, `soften` lets the project back in and `requeue` undoes it like `reopen`; letting a project back in or undoing its rejection any other way counts as not upholding. `409` if nothing's waiting. Reviewer pay pays a hard reject in full only once upheld. The review page shows HQ and admins this as **Hard reject check**.
-- **`POST /api/review/submissions/{id}/reopen`** `{"reason": "...", "restore_stamps": false}` → `204`: undoes a rejection. HQ and admins only. `409` if it isn't rejected, the project has been shipped again since, its Hackatime projects have changed, or another of their ships has claimed its time since (see INTERNALS.md, "Hours accounting"). Not a review: it doesn't count toward pay. `restore_stamps: true` gives back the tickets a hard reject took.
+- **`POST /api/review/submissions/{id}/reopen`** `{"reason": "...", "restore_stamps": false}` → `204`: undoes a rejection. HQ and admins only. `409` if it isn't rejected, the project has been shipped again since, its Hackatime projects have changed, or another of their ships has claimed its time since (see INTERNALS.md, "Hours accounting"), or, for a ship of journal time, its entries have changed or gone since. Not a review: it doesn't count toward pay. `restore_stamps: true` gives back the tickets a hard reject took.
 - **`PUT /api/review/users/{id}/note`** `{"note": "Hackatime was broken until Nov 5"}` → `200 {note}`. A note about the person that reviewers see on all their ships. `""` clears it.
 - **`PATCH /api/review/users/{id}/legal-name`** `{"first_name": "Ada", "last_name": "Lovelace"}` → `200 {first_name, last_name, legal_name_customized}`. HQ and admins only. Corrects the maker's legal name for the Unified YSWS DB and fulfilment; Hack Club Auth sign-ins keep the correction. `403` on their own account or without HQ powers, `422` for an empty or too-long name, `404` for an unknown user. **`DELETE /api/review/users/{id}/legal-name`** → `200` with the same shape: undoes the correction and restores the legal names Hack Club Auth last sent.
 - **`GET /api/review/templates`** → `200 FeedbackTemplate[]` (`{id, title, body, created_by, updated_at}`), by title. **`POST`** `{title, body}` → `201`, **`PATCH /{id}`** `{title, body}` → `200`, **`DELETE /{id}`** → `204`. Shared by everyone who reviews. `422` for an empty title or body.

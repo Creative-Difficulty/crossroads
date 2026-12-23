@@ -18,6 +18,9 @@ backend/
     api.go            the routes, decode(), idParam()
     projects.go       projects, Hackatime links, submitting, hours accounting
     cad.go            whether a hardware project's repo is only CAD (its category, cad)
+    journals.go       hardware projects' journals on Crossroads: entries, what a ship claims
+    journalmd.go      JOURNAL.md mode: pinning a repo's commit, reading the file there
+    uploads.go        POST and DELETE /api/uploads: who may delete an image
     stages.go         the review stages: decide (every decision), payouts, automatic checks, comments
     review.go         the review pages' routes: queues, Next and claims, the review page, notes
     templates.go      feedback templates
@@ -37,6 +40,8 @@ backend/
     me.go             PATCH /api/me: their name and settings
   hca/              Hack Club Auth client: OAuth, GET /api/v1/me, the public verification check
   hackatime/        Hackatime client: user stats and heartbeat spans, filtered to some projects
+  projectkind/       a project's kind (software, or hardware by how it tracks its time) and its ships': the only Go code that writes it (see "Project kinds")
+  uploads/          stores uploaded images in R2 (or on disk), named after their uploader
   airtable/         small Airtable REST client: create, update, list
   activity/         the background poll of each project's Hackatime time per day, and recording visits
   audit/            middleware that puts every write request in the audit log
@@ -77,9 +82,10 @@ Responses always use explicit JSON structs with `snake_case` tags. Never return 
 | `users` | Everyone. `can_review`, `can_fraud_review` and `can_hq_review` are a reviewer's stages (admins have all of them whatever these say); `reviewer_note` is the reviewers-only note on a person. `hca_id` (unique) is their Hack Club Auth identity; the profile (Slack ID, names, email, birthday, phone, address as `db.Address` JSON, verification) is refreshed at every sign-in. `role` is `participant`, `reviewer`, `admin` or `superadmin` (an admin who can read the audit log; see "Audit log"). `stamps` is their balance, kept up to date by a trigger. |
 | `sessions` | `token_hash` (SHA-256 of the cookie value) and `expires_at`. |
 | `role_invites` | A role (`reviewer` or `admin`) waiting for whoever first signs in with `email` (stored lowercase). Signing in uses it up (`auth.callback`, query `ClaimRoleInvite`). |
-| `projects` | Name, description, repo, demo and screenshot links. `hardware` (migration 58): reviewed in the hardware queue. `category` (migration 57: `website`, `webapp`, `game`, `cli`, `api` or `other`; null until its maker picks one, and needed to ship software; a check keeps them off hardware projects, whose category is `cad` when the repo is only CAD and otherwise null) and `repo_language`, the repo's main language as GitHub said at shipping (null if not asked yet or GitHub couldn't be asked, `''` if GitHub had nothing to say), both for the review queue's filters. |
+| `projects` | Name, description, repo, demo and screenshot links. `hardware` (migration 58): reviewed in the hardware queue. `journal_mode`, `from_before_journals`, `journal_mode_fixed_at` and `moved_by_reviewer_at` (migration 87): how a hardware project tracks its time, and what can still change it (see "Project kinds"). `category` (migration 57: `website`, `webapp`, `game`, `cli`, `api` or `other`; null until its maker picks one, and needed to ship software; a check keeps them off hardware projects, whose category is `cad` when the repo is only CAD and otherwise null) and `repo_language`, the repo's main language as GitHub said at shipping (null if not asked yet or GitHub couldn't be asked, `''` if GitHub had nothing to say), both for the review queue's filters. |
 | `project_hackatime_projects` | Which Hackatime projects count toward which project. The primary key is `(user_id, hackatime_project)`, so each counts toward at most one of the person's projects. |
-| `submissions` | Each time a project is sent for review: `status` (its stage, see REVIEW_FLOW.md), a snapshot of `hackatime_projects`, `hackatime_seconds` (the project's total then), `new_seconds` (what it claims), `approved_seconds` (what it pays once signed off), `feedback`, `internal_notes`, the first reviewer, `checks` and `fraud_reasons`, the fraud and HQ reviewers, the claim (`claimed_by`, `claim_expires_at`), `airtable_record_id`, `unified_submitted_at`. |
+| `submissions` | Each time a project is sent for review: `status` (its stage, see REVIEW_FLOW.md), a snapshot of `hackatime_projects`, `hackatime_seconds` (the project's total then), `new_seconds` (what it claims), `approved_seconds` (what it pays once signed off), `feedback`, `internal_notes`, the first reviewer, `checks` and `fraud_reasons`, the fraud and HQ reviewers, the claim (`claimed_by`, `claim_expires_at`), `airtable_record_id`, `unified_submitted_at`. Migration 87: `journal` (it claimed journal time, not Hackatime time), a JOURNAL.md ship's pinned `journal_repo` and `journal_commit`, and `legacy_hackatime_seconds`, the Hackatime time from before journals it carries over. |
+| `journal_entries` | A hardware project's journal written on Crossroads (migration 87): `title`, `body` (Markdown), `seconds` (at most 10 hours), and `submission_id`, the ship that claimed it. |
 | `ship_events` | A ship's timeline: comments (public or internal), `flagged`, and every decision (`approval`, `fraud_pass`, `sent_back`, `final_approval`, `rejection`) with its hours, `message` for the participant and `internal` notes. `submissions` is where a ship is now; this is how it got there. |
 | `review_feedback` | HQ's feedback for the reviewer of a ship (migration 84), one per HQ decision event, with the review as they wrote it, and `seen_at` once they've opened their list. |
 | `review_skips` | Who skipped which ship when, so Next leaves it alone for 3 hours. |
@@ -129,6 +135,11 @@ Rules live in the database wherever possible, so a bug in Go can't break them. S
 | Every box type keeps an unlimited stamp type | Go: `adminSetBoxDrops` and `adminUpdateSpecialStampType` (`BoxTypesOnlyUncappedBy`) |
 | Paid-out Hackatime projects can't be unlinked | Go: `setHackatimeLinks`, using the paid set from `accountedFor` |
 | Projects can't change while waiting for review; submitted ones can't be deleted | Go: `updateProject`, `deleteProject` |
+| A project's type and category are fixed once a ship is approved, or it's hard-rejected; its journal mode once it's committed to it; hardware has one unless a reviewer moved it there and its maker hasn't picked | trigger `projects_kind_rules`, check `projects_hardware_has_journal_mode`; Go: `projectkind` |
+| Hackatime links are only added where its time comes from Hackatime, software or Lapse / Hackatime (another hardware project's stay, unused) | trigger `hackatime_links_software_only` |
+| Once a project is committed to software or hardware, only a reviewer moves it | trigger `projects_kind_rules` (`projects_maker_kind_locked`: a reviewer's move sets `moved_by_reviewer_at`); Go: `projectkind.MakerLocked` |
+| Journal entries are written only on a hardware project with its journal on Crossroads, and a project with entries never tracks its time another way | trigger `journal_entries_on_platform_only`; `projects_kind_rules` (`projects_never_both_journals`) |
+| A ship claims its time from where its project's comes from, and only goes back in review if it still does | trigger `submissions_match_kind` |
 | Nobody reviews their own project | Go: `decide`, `addComment`, `claimSubmission`, and Next's query |
 
 ## Hours accounting
@@ -161,12 +172,34 @@ Letting the project ship again, or undoing the rejection, gives the tickets back
 
 To keep this airtight under concurrency, `submit` and `recount` ask Hackatime first (it's slow), then lock the person's `users` row (`lockForShipping`), re-read all their links, and give up with `409` if they changed in the meantime. Creating, editing and deleting projects also lock the `users` row, so links and submissions for one person change one at a time. `api/dupes_test.go` holds two submissions at a barrier to prove the lock matters.
 
+### Journal time (hardware)
+
+A ship of a project that keeps a journal claims journal time instead (`submissions.journal`), and doesn't ask Hackatime. With its journal on Crossroads, its new_seconds is the time in every entry that no ship has claimed: `journal_entries.submission_id` is null, or the ship it names was rejected. Shipping sets it to the new ship, so each entry's time is claimed once, by one ship, and a claimed entry can't be changed or deleted. `recount` claims the entries added since, the same way. Undoing a rejection checks that the entries the ship claimed still add up to its new_seconds: changing an entry a rejected ship claimed clears its `submission_id`.
+
+A JOURNAL.md project's ships claim no time. Shipping checks its repo has a JOURNAL.md in its main folder and pins the commit; the reviewer reads it at that commit (`GET /api/journal-md/{sha}`; nothing is copied), compared with the last ship's, and approves the hours with the override, so HQ signs them off.
+
+Journal ships leave both Hackatime limits alone: `accountedFor` and `ClaimedSecondsForUser` skip them, apart from `legacy_hackatime_seconds` (below), so journal hours never use up Hackatime time on someone's other projects. Whether a ship counts Hackatime or journal time is the ship's, and stays so when its project changes. One that doesn't match its project anymore can't have time added or go back in review.
+
+Shipping, recounting and changing entries all lock the person and the project, like the rest of this section.
+
 Other protections:
 - Each submission records the Hackatime projects it counted. Once one is approved, those links are fixed to that project.
 - Hackatime's trust level `red` (caught cheating) blocks submitting.
 - Reviewers see Hackatime's current numbers, whether the account is flagged, and any other projects sharing the repo or demo link.
 
 `GET /api/projects/{id}` shows `unsubmitted_seconds` using the same function, so the number shown is exactly what a submission would claim.
+
+## Project kinds
+
+A project is software (time from Hackatime), or hardware with its journal on Crossroads, in JOURNAL.md mode, or with Lapse / Hackatime (time from its linked Hackatime projects, like software's: Lapse records timelapses and sends Hackatime heartbeats; its ships are Hackatime ships, reviewed in the hardware queue). `backend/projectkind` changes which (`projectkind.Create` and `projectkind.Save`) and says what a project or ship is (`projectkind.Of`, `projectkind.OfShip`). The triggers in migration 87 hold the rules too, so code that gets around the package fails there.
+
+- **What a switch keeps.** Journal entries stay on any kind, read-only anywhere but a hardware project with its journal on Crossroads, and count again if it goes back. Its Hackatime links stay too: while its time doesn't come from Hackatime (`Kind.Hackatime`) they count for nothing (its JSON, Sidekick and the activity poller skip them) and none can be added (the database refuses), and when it does again they count again. So a moved project's Hackatime projects can't be linked to another project; makers log that time in the journal.
+- **Picking after a reviewer's move.** A software project that never chose a journal mode, moved to hardware by a reviewer, stays unchosen (`HardwareUnchosen`): its maker picks, on the project page, from the same three as when making one. Until then it can't be shipped or journaled and its links count for nothing; picking Lapse / Hackatime counts them again, and anything else locks them. The move's message promises nothing that pick could change.
+- **Software or hardware.** Its maker can switch until the project is committed to one (`MakerLocked`): it has Hackatime projects linked, it's in JOURNAL.md mode, it has journal entries, or a reviewer moved it (`moved_by_reviewer_at`). Then only a reviewer can, until a ship has been approved or it's hard-rejected (`TypeFixed`), when the type and the category are fixed for everyone. The form warns before what commits it.
+- **How hardware tracks its time.** Its maker can switch until the project is committed to its mode (`ModeFixed`, `journal_mode_fixed_at`): its first journal entry, linked Hackatime project (or picking Lapse / Hackatime with projects linked) or ship. That's for good, even once those are deleted or unlinked, or the same time could be counted twice from two places. Hardware projects from before journals (`from_before_journals`) stay in JOURNAL.md mode. Software keeps the mode it had, for if it goes back to hardware. Switching to Lapse / Hackatime counts the links a reviewer's move locked again (`pickedModeMessage`).
+- **What makers are told.** What a reviewer's move meant is written once, as it happens, as a note on the project's latest ship (ship event kind `note`, shown as from Crossroads; `moveMessage`), and a ship that moved and is then rejected gets one too (`rejectedMovedShip`). They're a record, so never edited or rebuilt from the project as it is now.
+- **A ship keeps its kind.** It's fixed when it's made (`submissions.journal`, `journal_commit`; a Lapse / Hackatime ship is a Hackatime ship), and anything about a ship (checks, the AI pre-review, Sidekick, Airtable, the Unified YSWS DB) asks the ship, not the project. A maker's switch takes no time across: it only happens before there's any to take. A reviewer's move (the button moves the whole project) takes the ship waiting for its first review with it: it's reviewed in the other queue with the hours it claimed, so a Hackatime ship moved to hardware is judged on its Hackatime heartbeats. Apart from Lapse / Hackatime projects, that's the one way Hackatime time reaches hardware, and only for that ship. Its Hackatime projects stay linked, so the person's Hackatime total (`hackatimeTotals`) still counts the time that ship claimed. A rejected ship only goes back in review if its project's time still comes from where it claimed it (`Kind.Makes`).
+- **Hackatime from before journals.** Migration 87 put every hardware project in JOURNAL.md mode, and many had tracked on Hackatime. Until one of its JOURNAL.md ships is approved, such a project (`projectkind.LegacyHackatime`: JOURNAL.md mode, Hackatime projects linked, not moved to hardware by a reviewer) carries that time over once: shipping asks Hackatime for the time on its links up to when that migration ran (`journal_mode_fixed_at`), takes off what its earlier ships claimed, and keeps its Hackatime projects and that number on the ship (`submissions.legacy_hackatime_seconds`). The reviewer counts it with its JOURNAL.md, and it's claimed like a Hackatime ship's `new_seconds` (`accountedFor`, `ClaimedSecondsForUser`), so it can't count again. Hackatime time tracked after it never counts on these projects. The project page tells the maker to start a JOURNAL.md, and how much will carry over.
 
 ## Stamps
 
