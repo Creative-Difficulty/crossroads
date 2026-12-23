@@ -441,7 +441,11 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		long.Summary = fmt.Sprintf("Hackatime counted %s on this project on %s (UTC). Check for keep-alive scripts or autotyping.",
 			hoursText(int(busiest.Seconds)), busiest.Day.Format("Jan 2"))
 	}
-	report.Checks = append(report.Checks, long)
+	// Hackatime's days say nothing about a journal's time, unless the ship
+	// carries Hackatime time over from before journals.
+	if !s.Journal || len(s.HackatimeProjects) > 0 {
+		report.Checks = append(report.Checks, long)
+	}
 	report.Days = dailyTotals(days, report.GitHub, since)
 
 	// What the Unified YSWS DB needs.

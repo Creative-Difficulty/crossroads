@@ -494,7 +494,24 @@ func TestLegacyHackatime(t *testing.T) {
 	if claimed := must(e.queries.ClaimedSecondsForUser(ctx, user.ID)); claimed != 5*3600 {
 		t.Errorf("their claimed Hackatime time: %d", claimed)
 	}
-	if third := ship(); len(third.HackatimeProjects) != 0 || third.LegacyHackatimeSeconds != nil {
+	third := ship()
+	if len(third.HackatimeProjects) != 0 || third.LegacyHackatimeSeconds != nil {
 		t.Errorf("the next ship: %+v", third)
+	}
+	// Hackatime's long days are only checked on a ship with Hackatime time.
+	for id, want := range map[int64]bool{first.ID: true, third.ID: false} {
+		var d struct {
+			Checks []struct {
+				ID string `json:"id"`
+			} `json:"checks"`
+		}
+		e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(id), nil, &d)
+		got := false
+		for _, c := range d.Checks {
+			got = got || c.ID == "long_day"
+		}
+		if len(d.Checks) == 0 || got != want {
+			t.Errorf("ship %d has the long day check: %v of %d checks, want %v", id, got, len(d.Checks), want)
+		}
 	}
 }
