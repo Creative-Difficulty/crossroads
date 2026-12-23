@@ -61,7 +61,7 @@
 <div class="kind small">
 	{#if project.hardware}
 		<span>Hardware{#if project.category}{' · '}{CATEGORY_LABELS[project.category] ?? project.category}{/if}</span>
-	{:else if editable && !fixed}
+	{:else if editable && (!fixed || (!project.category && !project.resubmit_blocked))}
 		<label title="Fix the category if it's wrong. They see a note saying what you changed.">
 			<span class="visually-hidden">Category</span>
 			<select value={project.category ?? ''} disabled={busy} onchange={change}>
@@ -88,7 +88,7 @@
 			<button class="link-btn move" disabled={busy} title="If it's the wrong kind of project: moves the whole project, and this ship with it. They see a note saying so." onclick={move}>Move {waitingShip ? 'project and ship' : 'project'} to {other}</button>
 		{/if}
 	{:else if editable}
-		<span class="muted fixed">{project.resubmit_blocked ? "It's hard-rejected" : `It already has an approved ship as ${project.hardware ? 'hardware' : 'software'}`}, so its type and category can't change anymore.</span>
+		<span class="muted fixed">{project.resubmit_blocked ? "It's hard-rejected" : 'A ship of it was approved'}, so its type{project.category || project.resubmit_blocked ? ' and category are' : ' is'} fixed.</span>
 	{/if}
 	{#if error}<span class="error" role="alert">{error}</span>{/if}
 </div>

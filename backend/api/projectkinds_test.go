@@ -139,6 +139,15 @@ func TestMakersCommitToAKind(t *testing.T) {
 		t.Errorf("type_fixed after approval: %+v", p)
 	}
 
+	// Nor its category, except one from before categories existed getting its first.
+	old, _ := k.shipHackatime("old", 3600)
+	if _, err := k.pool.Exec(context.Background(), "update projects set category = null where id = $1", old); err != nil {
+		t.Fatal(err)
+	}
+	k.review(t, old, "approved")
+	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(old), map[string]any{"category": "game"}, nil)
+	k.refuses(t, k.user, http.StatusUnprocessableEntity, "PATCH", path(old), map[string]any{"category": "cli"}, "its category can't change")
+
 	// A hard reject freezes it.
 	cart, _ := k.shipHackatime("cart", 3600)
 	k.review(t, cart, "rejected")

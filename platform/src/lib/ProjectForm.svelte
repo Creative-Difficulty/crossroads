@@ -142,7 +142,7 @@
 				<!-- Stands out until one's picked, so makers know to choose. -->
 				<label class="line" class:unpicked={!category}>
 					<span>Category</span>
-					<select bind:value={category} disabled={typeFixed || (kindLocked && project?.hardware)} title={kindLocked || undefined}>
+					<select bind:value={category} disabled={(typeFixed && !!project.category) || (kindLocked && project?.hardware)} title={kindLocked || undefined}>
 						<option value="">Pick one…</option>
 						<optgroup label="Software">
 							{#each Object.entries(PROJECT_CATEGORIES) as [key, label]}<option value={key}>{label}</option>{/each}

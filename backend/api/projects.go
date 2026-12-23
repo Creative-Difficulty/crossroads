@@ -410,7 +410,7 @@ func (f projectFields) apply(project *db.Project, submissions []db.Submission) (
 	// A type change is refused by the caller, with its own reason.
 	case !typeChanges && deref(before) != deref(project.Category) && projectkind.HardRejected(*project, submissions):
 		return to, http.StatusUnprocessableEntity, "This project was rejected and can't be shipped again, so its category can't change anymore."
-	case !typeChanges && deref(before) != deref(project.Category) && projectkind.TypeFixed(*project, submissions):
+	case !typeChanges && before != nil && *before != deref(project.Category) && projectkind.TypeFixed(*project, submissions):
 		return to, http.StatusUnprocessableEntity, "This project already has an approved ship, so its category can't change anymore."
 	case project.Name == "":
 		return to, http.StatusUnprocessableEntity, "Give the project a name."
