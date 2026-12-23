@@ -66,3 +66,28 @@ func TestRateLimited(t *testing.T) {
 		t.Errorf("got %v after %d requests, want ErrRateLimited after 1", err, calls.Load())
 	}
 }
+
+// Only public repos have a commit to read files at: the token may see
+// private ones.
+func TestHeadCommit(t *testing.T) {
+	repos := map[string]string{"/repos/ada/public": `{"private": false}`, "/repos/ada/public/commits": `[{"sha": "abc"}]`,
+		"/repos/ada/secret": `{"private": true}`, "/repos/ada/secret/commits": `[{"sha": "def"}]`}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if repos[r.URL.Path] == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(repos[r.URL.Path]))
+	}))
+	defer srv.Close()
+
+	c := github.New(github.Config{BaseURL: srv.URL, Token: "sees everything"})
+	if sha, err := c.HeadCommit(context.Background(), "https://github.com/ada/public"); err != nil || sha != "abc" {
+		t.Errorf("a public repo: %q, %v", sha, err)
+	}
+	for _, repo := range []string{"secret", "missing"} {
+		if sha, err := c.HeadCommit(context.Background(), "https://github.com/ada/"+repo); !errors.Is(err, github.ErrNotFound) {
+			t.Errorf("%s: got %q, %v, want ErrNotFound", repo, sha, err)
+		}
+	}
+}

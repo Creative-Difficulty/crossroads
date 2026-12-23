@@ -414,7 +414,9 @@ func main() {
 	}
 	if devMode {
 		r.Get("/dev/login", a.DevLogin)
-		r.Mount("/dev/github", (&devgithub.Fake{Created: hoursStart.AddDate(0, 0, -30), HoursStart: hoursStart}).Routes())
+		// Made-up repos for "dev-…" owners; real ones are read from GitHub.
+		r.Mount("/dev/github", (&devgithub.Fake{Created: hoursStart.AddDate(0, 0, -30), HoursStart: hoursStart,
+			Real: "https://api.github.com", Token: os.Getenv("GITHUB_TOKEN")}).Routes())
 		r.Mount("/dev/hcb", devhcb.New().Routes())
 		r.Mount("/dev/lapse", devlapse.New().Routes())
 		r.Mount("/dev/hackatime", devhackatime.New(cmp.Or(os.Getenv("DEV_HACKATIME_FILE"), "data/devhackatime.json")).Routes())

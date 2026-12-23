@@ -119,7 +119,7 @@ func classifyHardware(files []string) hardwareFilesJSON {
 func (a *API) hardwareEvidence(ctx context.Context, repoURL string) *hardwareReportJSON {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	files, err := a.GitHub.Files(ctx, repoURL)
+	files, err := a.GitHub.Files(ctx, repoURL, "HEAD", true)
 	if err != nil {
 		if !errors.Is(err, github.ErrNotFound) {
 			log.Printf("files in %s: %v", repoURL, err)

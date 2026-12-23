@@ -88,7 +88,7 @@ func (a *API) cadOnly(ctx context.Context, repoURL, demoURL string) *bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	files, err := a.GitHub.Files(ctx, repoURL)
+	files, err := a.GitHub.Files(ctx, repoURL, "HEAD", true)
 	if err != nil {
 		if !errors.Is(err, github.ErrNotFound) {
 			log.Printf("files in %s: %v", repoURL, err)

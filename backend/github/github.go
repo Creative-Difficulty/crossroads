@@ -1,7 +1,8 @@
 // Package github reads public facts about a project's repo from GitHub's API:
 // whether it exists and is public, its commits during a ship, the lines they
-// changed, and its README. Reviewers see these next to Hackatime's numbers,
-// and the review checks use them (see api/stages.go).
+// changed, its README, and a JOURNAL.md mode ship's JOURNAL.md. Reviewers
+// see these next to Hackatime's numbers, and the review checks use them (see
+// api/stages.go).
 //
 // With a gh-proxy key, requests go through gh-proxy.hackclub.com, Hack Club's
 // pool of donated GitHub tokens. Without one it asks GitHub directly, with or
@@ -168,22 +169,28 @@ func (c *Client) Language(ctx context.Context, repoURL string) (string, error) {
 	return *info.Language, nil
 }
 
-// Files lists the paths of every file in the repo at repoURL, on its default
-// branch: none for a repo with no commits, and only the first many thousand
-// of a huge one. It returns ErrNotFound for a repo that doesn't exist or is
+// Files lists the paths of the files in the repo at repoURL at ref (a commit,
+// or HEAD for its default branch): in its main folder, or with recursive in
+// every folder, and only the first many thousand of a huge one. It's none for
+// a repo with no commits, and ErrNotFound for one that doesn't exist or is
 // private.
-func (c *Client) Files(ctx context.Context, repoURL string) ([]string, error) {
-	owner, repo, ok := ParseRepo(repoURL)
-	if !ok {
-		return nil, fmt.Errorf("%q isn't a GitHub repo link", repoURL)
+func (c *Client) Files(ctx context.Context, repoURL, ref string, recursive bool) ([]string, error) {
+	repo, err := repoPath(repoURL)
+	if err != nil {
+		return nil, err
 	}
 	var tree struct {
 		Tree []struct {
 			Path string `json:"path"`
-			Type string `json:"type"` // blob for a file
+			Type string `json:"type"` // blob for a file or a symlink
+			Mode string `json:"mode"` // 120000 for a symlink
 		} `json:"tree"`
 	}
-	_, err := c.get(ctx, "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+"/git/trees/HEAD", url.Values{"recursive": {"1"}}, &tree)
+	query := url.Values{}
+	if recursive {
+		query.Set("recursive", "1")
+	}
+	_, err = c.get(ctx, repo+"/git/trees/"+ref, query, &tree)
 	if errors.Is(err, errEmptyRepo) {
 		return nil, nil
 	}
@@ -192,11 +199,69 @@ func (c *Client) Files(ctx context.Context, repoURL string) ([]string, error) {
 	}
 	var files []string
 	for _, entry := range tree.Tree {
-		if entry.Type == "blob" {
+		if entry.Type == "blob" && entry.Mode != "120000" {
 			files = append(files, entry.Path)
 		}
 	}
 	return files, nil
+}
+
+// HeadCommit is the SHA of the newest commit on the default branch of the
+// repo at repoURL. It returns ErrNotFound for a repo that doesn't exist, is
+// private or has no commits.
+func (c *Client) HeadCommit(ctx context.Context, repoURL string) (string, error) {
+	path, err := repoPath(repoURL)
+	if err != nil {
+		return "", err
+	}
+	// The token can see some private repos, whose files must not get out.
+	var info struct {
+		Private bool `json:"private"`
+	}
+	if _, err := c.get(ctx, path, nil, &info); err != nil {
+		return "", err
+	}
+	if info.Private {
+		return "", ErrNotFound
+	}
+	var commits []struct {
+		SHA string `json:"sha"`
+	}
+	_, err = c.get(ctx, path+"/commits", url.Values{"per_page": {"1"}}, &commits)
+	switch {
+	case errors.Is(err, errEmptyRepo) || err == nil && len(commits) == 0:
+		return "", ErrNotFound
+	case err != nil:
+		return "", err
+	}
+	return commits[0].SHA, nil
+}
+
+// File is the file at path, as cased in the repo, in the repo at repoURL at
+// commit ref: as it is, or with html, as GitHub shows it in the repo (a
+// Markdown file as HTML, with GitHub's sanitising, and links relative to the
+// repo as they are written). It returns ErrNotFound if the repo or the file
+// isn't there.
+func (c *Client) File(ctx context.Context, repoURL, ref, path string, html bool) ([]byte, error) {
+	repo, err := repoPath(repoURL)
+	if err != nil {
+		return nil, err
+	}
+	file := rawBody{accept: "application/vnd.github.raw+json"}
+	if html {
+		file.accept = "application/vnd.github.html+json"
+	}
+	_, err = c.get(ctx, repo+"/contents/"+path, url.Values{"ref": {ref}}, &file)
+	return file.body, err
+}
+
+// repoPath is the API path of the repo at repoURL, /repos/<owner>/<repo>.
+func repoPath(repoURL string) (string, error) {
+	owner, repo, ok := ParseRepo(repoURL)
+	if !ok {
+		return "", fmt.Errorf("%q isn't a GitHub repo link", repoURL)
+	}
+	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo), nil
 }
 
 const (
@@ -440,6 +505,13 @@ func (c *Client) countLines(ctx context.Context, path string, r *Report) error {
 
 var errEmptyRepo = errors.New("the repo has no commits")
 
+// rawBody is an out for get that takes the response as it is, up to a few MB,
+// asking for the media type accept, rather than decoding JSON.
+type rawBody struct {
+	accept string
+	body   []byte
+}
+
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) (http.Header, error) {
 	u := c.baseURL + path
 	if len(query) > 0 {
@@ -449,7 +521,12 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	raw, isRaw := out.(*rawBody)
+	if isRaw {
+		req.Header.Set("Accept", raw.accept)
+	} else {
+		req.Header.Set("Accept", "application/vnd.github+json")
+	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "crossroads-review")
 	if c.token != "" {
@@ -490,6 +567,10 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 	default:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return nil, fmt.Errorf("GitHub %s: %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
+	}
+	if isRaw {
+		raw.body, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		return resp.Header, err
 	}
 	return resp.Header, json.NewDecoder(resp.Body).Decode(out)
 }
