@@ -113,9 +113,10 @@
 	let editing = $state(false);
 	let editFeatures = $state('');
 	let editJustification = $state('');
-	// The ship whose form was filled in from its returned review, so reloads
-	// (after a claim, say) don't overwrite what's been typed since.
-	let prefilled = null;
+	// What the form was last filled in for, and the hours it started from, so
+	// reloads (after a claim, say) don't overwrite what's been typed since.
+	let filledFor = null;
+	let filledHours = null;
 	let busy = $state(false);
 	let formError = $state('');
 	let result = $state(null);
@@ -215,6 +216,9 @@
 	const incoming = $derived(!sub ? 0 : stage === 'review' ? sub.new_seconds : (sub.approved_seconds ?? sub.new_seconds));
 	const askedSeconds = $derived(!sub ? 0 : fromHours(approvedHours, incoming, sub.new_seconds));
 	const goingOver = $derived(canOverride && !!sub && askedSeconds > sub.new_seconds);
+	// A JOURNAL.md ship claims nothing, so its reviewer always says how they
+	// counted, 0h too.
+	const needsReason = $derived(goingOver || (stage === 'review' && journalMdShip));
 	// How many hours this approval cuts from what came in.
 	const deflatedBy = $derived.by(() => {
 		if (!sub || action !== 'approve') return 0;
@@ -230,16 +234,23 @@
 			core = got;
 			if (openedAs?.ship !== core.submission.id) openedAs = { ship: core.submission.id, hardware: core.project.hardware };
 			const start = core.stage === 'review' ? core.submission.new_seconds : (core.submission.approved_seconds ?? core.submission.new_seconds);
-			approvedHours = toHours(start);
-			// At HQ, a reviewer's override carries over until HQ changes it.
-			overrideReason = core.stage === 'hq' && core.submission.override_reason ? core.submission.override_reason : '';
+			const back = core.events.findLast((e) => e.submission_id === core.submission.id && e.kind === 'sent_back');
+			const decided = core.events.findLast((e) => e.submission_id === core.submission.id && !['comment', 'internal_comment', 'note', 'time_updated'].includes(e.kind));
+			const now = `${core.submission.id} ${core.stage} ${decided?.id}`;
+			// Time its maker added meanwhile only changes the hours.
+			if (filledFor !== now || filledHours !== start) approvedHours = toHours(start);
+			filledHours = start;
+			if (filledFor === now) return;
+			filledFor = now;
+			// At HQ, a reviewer's override carries over until HQ changes it. Why a
+			// JOURNAL.md shows 0h doesn't: more needs a reason of its own.
+			overrideReason = core.stage === 'hq' && core.submission.approved_seconds > core.submission.new_seconds ? (core.submission.override_reason ?? '') : '';
 			// Sent back to change: start from the review it was.
-			if (core.stage === 'review' && core.submission.returned_to && prefilled !== core.submission.id) {
-				prefilled = core.submission.id;
-				const back = core.events.findLast((e) => e.submission_id === core.submission.id && e.kind === 'sent_back');
+			if (core.stage === 'review' && core.submission.returned_to) {
 				const before = core.events.findLast((e) => e.submission_id === core.submission.id && e.kind === 'approval' && (!back || e.id < back.id));
 				technicalFeatures = core.submission.technical_features ?? '';
 				notes = core.submission.internal_notes ?? '';
+				overrideReason = core.submission.override_reason ?? '';
 				if (before) {
 					if (before.seconds != null) approvedHours = toHours(before.seconds);
 					feedback = before.message ?? '';
@@ -281,7 +292,7 @@
 		overrideReason = technicalFeatures = deflationReason = '';
 		lapseCuts = [];
 		editing = false;
-		prefilled = null;
+		filledFor = null;
 		tab = 'checks';
 		// What's known about this ship already, then both halves afresh.
 		const before = peek(fullPath(id));
@@ -439,12 +450,12 @@
 				formError = `Say why you're cutting ${cutText(deflatedBy)}.`;
 				return;
 			}
-			if (overriding && asked > sub.new_seconds && !overrideReason.trim()) {
+			if (needsReason && !overrideReason.trim()) {
 				formError = journalMdShip ? 'Say how you counted the hours in its JOURNAL.md.' : `Say why you're approving more than ${claimedBy}.`;
 				return;
 			}
 			body.approved_seconds = overriding ? Math.max(0, asked) : toSeconds(approvedHours, maxSeconds);
-			if (overriding && body.approved_seconds > sub.new_seconds) body.override_reason = overrideReason.trim();
+			if (needsReason) body.override_reason = overrideReason.trim();
 			const before = stage === 'review' ? sub.new_seconds : sub.approved_seconds;
 			const cut = before - body.approved_seconds;
 			// Cut time is gone for good, so make sure it's on purpose.
@@ -1053,11 +1064,11 @@
 										</label>
 									{/if}
 									{#if canOverride}
-										{#if goingOver}
+										{#if needsReason}
 											<label class="field grow">
 												<span>{journalMdShip ? 'How did you count the hours?' : `Why more than ${journalShip ? 'the journal' : 'Hackatime'}?`}</span>
 												<textarea bind:value={overrideReason} data-track="override-reason" required placeholder={journalMdShip
-													? 'For example: 5 entries since the last ship, 12 hours in all; the soldering entry looks generous, so I counted 2 of its 3 hours.'
+													? 'For example: 5 entries since the last ship, 12 hours in all; the soldering entry looks generous, so I counted 2 of its 3 hours. For 0h, why nothing counts.'
 													: journalShip
 													? 'For example: 3 hours testing the board that they did but never wrote an entry for.'
 													: "For example: 3 hours soldering and testing the board, which Hackatime can't track."}></textarea>
