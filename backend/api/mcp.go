@@ -348,8 +348,10 @@ var projectProperties = map[string]any{
 	"category": map[string]any{"type": "string", "enum": append(slices.Clone(projectCategories), ""),
 		"description": "What kind of software it is. Leave it out for hardware. \"\" clears it."},
 	"hardware": map[string]any{"type": "boolean", "description": "True for hardware (PCBs, CAD, builds), which is reviewed separately and has no category."},
+	"journal_mode": map[string]any{"type": "string", "enum": []string{"crossroads", "journal_md", "hackatime"},
+		"description": "Only for hardware: how it tracks its time. crossroads: journal entries written on the site (the default). journal_md: a JOURNAL.md in its repo, whose hours a reviewer sets. hackatime: Lapse or Hackatime, through its hackatime_projects. It's fixed for good after its first journal entry, linked Hackatime project or ship, so ask the person."},
 	"hackatime_projects": map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{"type": "string", "maxLength": 200},
-		"description": "The Hackatime projects whose time counts toward it, by name, from list_hackatime_projects. Replaces the whole list. Each can only count toward one project."},
+		"description": "The Hackatime projects whose time counts toward it, by name, from list_hackatime_projects. For software, and hardware whose journal_mode is hackatime. Replaces the whole list. Each can only count toward one project."},
 }
 
 func withProjectID(properties map[string]any) map[string]any {
@@ -405,7 +407,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		name: "get_project", title: "Get a project", scope: auth.ScopeRead, readOnly: true,
-		description: "One project, with fresh Hackatime time: unsubmitted_seconds is the new time a ship would send to review. ship_check says whether it can ship now and, if not, what's missing.",
+		description: "One project, with fresh Hackatime time: unsubmitted_seconds is the new time a ship would send to review, from Hackatime or its journal (left out for a JOURNAL.md project, whose reviewer sets the hours). ship_check says whether it can ship now and, if not, what's missing.",
 		schema:      objectSchema(map[string]any{"project_id": projectIDProperty}, "project_id"),
 		run: func(ctx context.Context, a *API, args json.RawMessage) map[string]any {
 			var in struct {
@@ -431,7 +433,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		name: "create_project", title: "Create a project", scope: auth.ScopeWrite,
-		description: "Creates a Crossroads project. Only name is needed to create it; shipping later needs a description, repo_url, demo_url, screenshot_url, a category (or hardware) and at least one Hackatime project. Show the person what you'll send and get their OK first.",
+		description: "Creates a Crossroads project. Only name is needed to create it; shipping later needs a description, repo_url, demo_url, screenshot_url, a category (or hardware) and at least one Hackatime project (or, for hardware, a journal). Show the person what you'll send and get their OK first.",
 		schema:      objectSchema(projectProperties, "name"),
 		run: func(ctx context.Context, a *API, args json.RawMessage) map[string]any {
 			var in projectFields
@@ -458,7 +460,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		name: "ship_project", title: "Ship a project for review", scope: auth.ScopeShip, destructive: true,
-		description: "Ships a project: sends its new Hackatime time to a human reviewer. It can't be undone, and the project can't change until it's reviewed. Only call this after showing the person a summary (the project, its links, the hours from get_project, your notes) and them saying yes in this conversation; then set confirmed_by_user to true.",
+		description: "Ships a project: sends its new time to a human reviewer. It can't be undone, and the project can't change until it's reviewed. Only call this after showing the person a summary (the project, its links, the hours from get_project, your notes) and them saying yes in this conversation; then set confirmed_by_user to true.",
 		schema: objectSchema(map[string]any{
 			"project_id":          projectIDProperty,
 			"notes_for_reviewers": map[string]any{"type": "string", "maxLength": 2000, "description": "Optional. Anything that helps the reviewer try it: how to run it, a test login, what to look at."},
@@ -523,7 +525,11 @@ func checkShip(p projectJSON) shipCheck {
 	if p.Category == nil && !p.Hardware {
 		missing = append(missing, "category")
 	}
-	if len(p.HackatimeProjects) == 0 {
+	mode := deref(p.JournalMode) // hardware only: software keeps the one it had
+	if p.Hardware && mode == "" {
+		missing = append(missing, "journal_mode")
+	}
+	if len(p.HackatimeProjects) == 0 && (!p.Hardware || mode == "hackatime") {
 		missing = append(missing, "hackatime_projects")
 	}
 	switch {
@@ -535,6 +541,8 @@ func checkShip(p projectJSON) shipCheck {
 		return shipCheck{Missing: missing, Reason: "Fill in the missing fields with update_project first."}
 	case p.HackatimeError != "":
 		return shipCheck{Reason: p.HackatimeError}
+	case p.UnsubmittedSeconds != nil && *p.UnsubmittedSeconds == 0 && p.Hardware && mode == "crossroads":
+		return shipCheck{Reason: "There's no journal time on it that hasn't been shipped yet. They write journal entries on the project's page."}
 	case p.UnsubmittedSeconds != nil && *p.UnsubmittedSeconds == 0:
 		return shipCheck{Reason: "There's no new Hackatime time on it since it was last shipped."}
 	case p.UnsubmittedSeconds != nil && p.MinShipSeconds != nil && *p.UnsubmittedSeconds < *p.MinShipSeconds:

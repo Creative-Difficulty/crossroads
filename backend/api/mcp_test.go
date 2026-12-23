@@ -384,6 +384,28 @@ func TestMCPTools(t *testing.T) {
 		t.Errorf("ship_check after: %s", text)
 	}
 
+	// Hardware is asked for its own way of tracking time: a journal project
+	// needs entries, not a Hackatime project, and a JOURNAL.md one neither.
+	for mode, want := range map[string]string{
+		"crossroads": "There's no journal time on it",
+		"journal_md": `"ready": true`,
+		"hackatime": `"missing": [
+      "hackatime_projects"
+    ]`,
+	} {
+		text, isErr := e.tool(t, writer, "create_project", map[string]any{"name": "Kart " + mode, "hardware": true, "journal_mode": mode, "description": "A kart.",
+			"repo_url": "https://github.com/ada/kart", "demo_url": "https://ada.dev/kart", "screenshot_url": "https://ada.dev/kart.png"})
+		var kart struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(text), &kart); isErr || err != nil {
+			t.Fatalf("create_project, %s: %s", mode, text)
+		}
+		if text, _ = e.tool(t, readOnly, "get_project", map[string]any{"project_id": kart.ID}); !strings.Contains(text, want) {
+			t.Errorf("ship_check of %s hardware: %s", mode, text)
+		}
+	}
+
 	// Leaving hackatime_projects out keeps them; an empty list clears them.
 	scratch, _ := e.tool(t, writer, "create_project", map[string]any{"name": "Scratch", "hackatime_projects": []string{"other"}})
 	var sp struct {

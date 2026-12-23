@@ -334,11 +334,12 @@ Task: add the project in this repository to Crossroads.
 4. Draft the details:
    - name: short, under 100 characters.
    - category: one of website, webapp, game, cli, api, other; or hardware: true for PCBs, CAD and builds (then no category).
+   - journal_mode: only for hardware, how it tracks its time. Ask me: a journal on Crossroads, a JOURNAL.md in the repo, or Lapse / Hackatime.
    - description: what it does, who it's for, and what it's built with, in a few short paragraphs.
    - repo_url: the public https URL of the repo (turn an SSH remote into https).
    - demo_url: where a reviewer can try it: the deployed site, a release download, an itch.io page, or a video for hardware. If there isn't one, leave it out and tell me it's needed to ship.
    - screenshot_url: a public https image of the project, like one committed to the repo, linked through raw.githubusercontent.com. If there isn't one, leave it out and tell me it's needed to ship.
-   - hackatime_projects: the names from step 3.
+   - hackatime_projects: the names from step 3. Leave it out for hardware, unless journal_mode is hackatime.
 5. Show me the draft and ask me to confirm or change it. Then call create_project (or update_project for an existing one).
 6. Call get_project and tell me the link to the project and, from ship_check, what's still missing before it can ship. Don't ship it: that's a separate step I'll ask for.
 `
@@ -360,7 +361,7 @@ Task: get my Crossroads project ready and ship it for review.
 2. If ship_check lists missing fields, fill them in from this repository the way a careful maker would (see the tool descriptions), show me, and after my OK call update_project. If it can't ship for another reason, tell me the reason and stop.
 3. Check the demo_url and repo_url: the repo should be public, and the demo should be something a reviewer can try without help. If you can't open them, tell me rather than guess.
 4. Draft notes_for_reviewers: how to try it (what to click, a test login if it needs one, how to run it if it isn't hosted), and anything unusual. Keep it short. If it was approved before (any ship with status approved), also draft changes: what's new since then, under 500 characters.
-5. Show me a summary: the project's name, its links, the new time from unsubmitted_seconds (as hours and minutes), and your notes. Ask me plainly: "Ship it?" Shipping sends it to a human reviewer and can't be undone.
+5. Show me a summary: the project's name, its links, the new time from unsubmitted_seconds (as hours and minutes; a JOURNAL.md project has none, since a reviewer sets its hours), and your notes. Ask me plainly: "Ship it?" Shipping sends it to a human reviewer and can't be undone.
 6. Only if I say yes, call ship_project with confirmed_by_user set to true. Then tell me what happens next and give me the project's link.
 `
 		},
