@@ -10,13 +10,18 @@
 		"prepare": "svelte-kit sync || echo ''"
 	},
 	"devDependencies": {
+		"@lucide/svelte": "^1.89.0",
 		"@sveltejs/adapter-node": "^6.0.1",
 		"@sveltejs/kit": "^3.1.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@tiptap/core": "3.32.2",
 		"@tiptap/pm": "3.32.2",
 		"@tiptap/starter-kit": "3.32.2",
+		"diff": "^9.0.0",
+		"dompurify": "^3.5.1",
+		"github-markdown-css": "^5.9.0",
 		"marked": "^18.4.0",
+		"mermaid": "^13.0.0",
 		"svelte": "^5.57.3",
 		"vite": "^8.3.5"
 	},

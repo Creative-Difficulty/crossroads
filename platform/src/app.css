@@ -375,6 +375,24 @@ img { max-width: 100%; }
 .callout.warn { background: var(--warn-bg); border-color: #6e3a24; }
 .callout.info { background: var(--info-bg); border-color: #2f4566; }
 
+/* A small spinner, for a button waiting on the server. */
+.spinner {
+	display: inline-block;
+	flex: none;
+	width: 0.9em;
+	height: 0.9em;
+	margin-right: 0.5em;
+	vertical-align: -0.1em;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) {
+	.spinner { animation-duration: 2s; }
+}
+
 /* ---------- Lists ---------- */
 
 .list { list-style: none; padding: 0; display: flex; flex-direction: column; }
@@ -463,7 +481,7 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; margin:
 	background: var(--navy);
 	font-size: 30px;
 }
-.field em { font-style: normal; color: var(--text); font-size: 20px; align-self: center; padding: 0 10px; background: var(--navy-deep); border-radius: 999px; }
+.field > span em { font-style: normal; color: var(--text); font-size: 20px; align-self: center; padding: 0 10px; background: var(--navy-deep); border-radius: 999px; }
 .field input, .field select, .field textarea { border-radius: 0; padding: 14px 24px; }
 .field small, fieldset > small { color: var(--muted); font-size: 21px; padding: 6px 4px 0; }
 /* Compact fields (admin, review): rounded, smaller label bar. */
