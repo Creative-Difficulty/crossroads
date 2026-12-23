@@ -8,7 +8,7 @@
 	// shape as the train starts to move.
 	import { session } from '../session.svelte.js';
 	import StampIcon from '../StampIcon.svelte';
-	import { approvedSeconds, inReview, GOAL_HOURS } from '../format.js';
+	import { approvedSeconds, inReview, tracksTime, GOAL_HOURS } from '../format.js';
 
 	// null (or nothing for details) means not loaded yet. live: Home is open,
 	// so this is the page's heading.
@@ -25,17 +25,20 @@
 	const reviewH = $derived(
 		projects ? projects.reduce((t, p) => t + (inReview(p.submissions[0]?.status) ? (p.submissions[0].approved_seconds ?? p.submissions[0].new_seconds) : 0), 0) / 3600 : 0
 	);
-	// Time that counted toward two projects at once is unshipped on both, so
-	// the sum stops at what they have unshipped overall.
+	// Hackatime time that counted toward two projects at once is unshipped on
+	// both, so its sum stops at what they have unshipped overall. Hardware
+	// projects' journal time adds to that.
 	const unshippedH = $derived.by(() => {
 		const ds = Object.values(details).filter(Boolean);
-		const sum = ds.reduce((t, d) => t + (d.unsubmitted_seconds ?? 0), 0);
-		return Math.min(sum, ...ds.map((d) => d.owner_unsubmitted_seconds ?? Infinity)) / 3600;
+		const sum = (list) => list.reduce((t, d) => t + (d.unsubmitted_seconds ?? 0), 0);
+		const tracked = ds.filter((d) => d.owner_unsubmitted_seconds != null);
+		const journaled = ds.filter((d) => d.owner_unsubmitted_seconds == null);
+		return (Math.min(sum(tracked), ...tracked.map((d) => d.owner_unsubmitted_seconds)) + sum(journaled)) / 3600;
 	});
 
-	// Known once every project with Hackatime linked has its details: until
-	// then the sum is short, and a short number looks as real as a right one.
-	const unshippedKnown = $derived(!!projects && projects.every((p) => !p.hackatime_projects?.length || details[p.id]));
+	// Known once every project that tracks time has its details: until then the sum is short, and a short
+	// number looks as real as a right one.
+	const unshippedKnown = $derived(!!projects && projects.every((p) => !tracksTime(p) || details[p.id]));
 
 	const goal = $derived(ticket && session.me ? ticket.price / session.me.stamps_per_hour : GOAL_HOURS);
 	const pct = (h) => Math.min((h / goal) * 100, 100);

@@ -9,7 +9,7 @@
 	import DerbyHorseshoe from '#lib/DerbyHorseshoe.svelte';
 	import SetupCard from '#lib/start/SetupCard.svelte';
 	import FeaturedTrain from '#lib/FeaturedTrain.svelte';
-	import { hours, projectStatus } from '#lib/format.js';
+	import { hours, projectStatus, tracksTime } from '#lib/format.js';
 	import { session } from '#lib/session.svelte.js';
 
 	// Everything starts from what the last visit showed (null the first time),
@@ -44,9 +44,10 @@
 			.catch(() => {}); // Home works without it
 		// Check Hackatime early: nothing else works until it can be read.
 		get('/hackatime/projects').catch((e) => (hackatimeError = e.message));
-		// Unshipped time needs each project's live Hackatime numbers.
+		// Unshipped time needs each project's live Hackatime numbers, or a
+		// hardware project's journal.
 		for (const p of projects) {
-			if (p.hackatime_projects.length) get(`/projects/${p.id}`).then((d) => (details[p.id] = d)).catch(() => {});
+			if (tracksTime(p)) get(`/projects/${p.id}`).then((d) => (details[p.id] = d)).catch(() => {});
 		}
 	});
 
@@ -109,7 +110,7 @@
 				<a class="project-row" href="/projects/{p.id}">
 					<span class="stack-sm">
 						<span class="name">{p.name}</span>
-						<span class="meta">{hours(p.approved_seconds)} {p.resubmit_blocked ? 'forfeited' : 'approved'}{#if details[p.id]?.unsubmitted_seconds} · {hours(details[p.id].unsubmitted_seconds)} not shipped{/if}</span>
+						<span class="meta">{hours(p.approved_seconds)} {p.resubmit_blocked ? 'forfeited' : 'approved'}{#if details[p.id]?.unsubmitted_seconds}{' · '}{hours(details[p.id].unsubmitted_seconds)} not shipped{/if}</span>
 					</span>
 					<span class="badge {s.tone}">{s.label}</span>
 				</a>

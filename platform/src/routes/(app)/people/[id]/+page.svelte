@@ -578,7 +578,7 @@
 			<p class="note">Approved: {hours(s.approved_seconds)} of building.</p>
 			<span class="sign">A Crossroads reviewer</span>
 		{:else}
-			<p class="note">Shipped, and waiting for a reviewer to try it.</p>
+			<p class="note">Shipped, and waiting for review.</p>
 		{/if}
 		{#snippet lines()}
 			<div><dt>Status</dt><dd>{SHIP_LABELS[s.status]}</dd></div>

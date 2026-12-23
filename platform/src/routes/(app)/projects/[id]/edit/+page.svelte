@@ -17,6 +17,8 @@
 
 {#if error}
 	<p class="callout warn">{error}</p>
+{:else if project?.resubmit_blocked}
+	<p class="callout warn">This project was rejected and can't be shipped again, so it can't be changed. If you think that's a mistake, ask an organizer. <a href="/projects/{project.id}">Back to the project</a></p>
 {:else if project}
 	<ProjectForm {project} />
 {:else}

@@ -1,6 +1,8 @@
 // Time is seconds everywhere in the API; show hours.
 export function hours(seconds) {
 	if (seconds == null) return '–';
+	// Under 3 minutes would show as 0.0h.
+	if (seconds > 0 && seconds < 180) return `${Math.max(1, Math.round(seconds / 60))}m`;
 	const h = seconds / 3600;
 	return (Number.isInteger(h) ? h : h.toFixed(1)) + 'h';
 }
@@ -14,6 +16,23 @@ export function clock(seconds) {
 // How much a Lapse cut takes off (review/LapsePlayer.svelte): a stretch
 // from–to, or an overall deflation of seconds estimated for the timelapse.
 export const cutSeconds = (c) => (c.estimate ? c.seconds : c.to - c.from);
+
+// How a hardware project tracks its time (journal_mode), by one name each,
+// to its maker, and until when they can change it (projectkind.ModeFixed).
+export const MODE_NAMES = { crossroads: 'your journal on Crossroads', journal_md: 'your JOURNAL.md', hackatime: 'Lapse / Hackatime' };
+export const modeLock = (mode) =>
+	`You can change it until ${{ crossroads: 'you write your first journal entry', hackatime: 'you link a Hackatime project', journal_md: 'your first ship' }[mode]}.`;
+
+// Whether GET /projects/{id} has time that isn't shipped yet for it: a
+// JOURNAL.md project's hours are only known once a reviewer sets them.
+export const tracksTime = (p) => p.hackatime_projects.length > 0 || (p.hardware && p.journal_mode === 'crossroads');
+
+// Where a ship's time comes from, to reviewers.
+export const timeSource = (s) => (s.journal_md ? 'its JOURNAL.md' : s.journal ? 'its journal' : 'Hackatime');
+// A project a reviewer moved to hardware keeps its Hackatime projects, which
+// count for nothing there unless it tracks time with Lapse / Hackatime.
+export const lockedNote = (names, one = names.length === 1) =>
+	`${names.join(', ')} ${one ? 'stays' : 'stay'} locked to this project: no other project can use ${one ? 'it' : 'them'}, and ${one ? 'its' : 'their'} time doesn't count on this project.`;
 
 export function date(iso) {
 	if (!iso) return '–';

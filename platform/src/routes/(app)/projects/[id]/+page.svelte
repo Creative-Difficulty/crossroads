@@ -5,13 +5,15 @@
 	import ShipPostcard from '#lib/ShipPostcard.svelte';
 	import AssistantPrompt from '#lib/AssistantPrompt.svelte';
 	import ProjectTimelapses from '#lib/ProjectTimelapses.svelte';
+	import Journal from '#lib/Journal.svelte';
+	import JournalModePicker from '#lib/JournalModePicker.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
 	import { event } from '#lib/analytics.js';
 	import { session, refresh, isReviewer } from '#lib/session.svelte.js';
-	import { hours, date, projectStatus, inReview, EFFECTS } from '#lib/format.js';
+	import { hours, date, projectStatus, inReview, EFFECTS, MODE_NAMES, modeLock } from '#lib/format.js';
 
 	// "NOV 4" for the postmark.
 
@@ -62,13 +64,13 @@
 	const isPending = $derived(inReview(latest?.status));
 	// Approved before, so shipping it again is a re-ship, which says what changed.
 	const reship = $derived(!!project?.submissions.some((sub) => sub.status === 'approved'));
-	// Its time was counted again after it shipped (POST .../recount).
 	// Under an hour in minutes, since "0.7h" reads oddly: "40m", "1h". Rounded
 	// down, or up for what's still to go, so the two never add up to the hour.
 	const shortTime = (seconds, up = false) => (seconds < 3600 ? `${(up ? Math.ceil : Math.floor)(seconds / 60)}m` : hours(seconds));
+	// Its time was counted again after it shipped (POST .../recount).
 	const recounted = (sub) => new Date(sub.counted_at).getTime() !== new Date(sub.submitted_at).getTime();
 	const shipLabels = { pending: 'In review', final_check: 'Final check', approved: 'Approved', rejected: 'Not approved' };
-	const messageFrom = { comment: 'Comment', approval: 'Reviewer', final_check: 'Final check', rejection: 'Reviewer' };
+	const messageFrom = { note: 'Crossroads', comment: 'Comment', approval: 'Reviewer', final_check: 'Final check', rejection: 'Reviewer' };
 	// ---- Stamps on the project ----
 	// Stamps stuck on this project are part of it, so they're drawn for anyone
 	// viewing it: profiles (/people/{id}) draw the same postcard without
@@ -237,6 +239,57 @@
 			actionError = `Couldn't move the stamp: ${err.message}`;
 		}
 	}
+	// Where its time comes from now: Hackatime for software and Lapse /
+	// Hackatime, otherwise its journal. A project a reviewer moved to hardware
+	// has no way yet: its maker picks one here. Until the project's committed
+	// to it (journal_mode_fixed), they can switch it here too.
+	const fromHackatime = $derived(!project?.hardware || project.journal_mode === 'hackatime');
+	const unchosen = $derived(!!project?.hardware && !project.journal_mode);
+	const switchable = $derived(!!project?.hardware && !!project.journal_mode && !project.journal_mode_fixed && !project.resubmit_blocked && !isPending);
+	// Nothing picked for them: they choose, and confirm, themselves. null
+	// shows the mode it has.
+	let mode = $state(null);
+	async function pickMode() {
+		// JOURNAL.md mode also means only a reviewer can move it to software.
+		const kind = mode === 'journal_md' && !project.kind_locked ? " While it's in JOURNAL.md mode, only a reviewer can move it to software." : '';
+		// A moved project keeps its Hackatime projects linked, so picking Lapse
+		// fixes the mode at once rather than at a first link.
+		const linked = [...new Set(project.submissions.flatMap((s) => s.hackatime_projects ?? []))];
+		const lock = mode === 'hackatime' && linked.length
+			? `That fixes it right away, since ${linked.join(' and ')} ${linked.length === 1 ? 'is' : 'are'} linked.`
+			: modeLock(mode);
+		if (!confirm(`Track this project's time with ${MODE_NAMES[mode]}? ${lock}${kind}`)) return;
+		actionError = '';
+		busy = true;
+		try {
+			await api('PATCH', `/projects/${project.id}`, { journal_mode: mode });
+			mode = null;
+			await load();
+		} catch (e) {
+			actionError = e.message;
+		} finally {
+			busy = false;
+		}
+	}
+	// Time not shipped yet: on Hackatime, or in its journal.
+	const unshipped = $derived(project?.unsubmitted_seconds);
+	// "Ship #N", as the ship postcards below number them (the first is #1).
+	const shipNo = (s) => `Ship #${project.submissions.length - project.submissions.indexOf(s)}`;
+	// A ship whose time came the other way: from Hackatime on a project whose
+	// time comes from its journal, or the other way round. Only a reviewer's
+	// move makes one, or an old hardware project's Hackatime ships.
+	const otherWay = (s) => s.journal === fromHackatime;
+	// Time spent on it: what its way of tracking counts now (Hackatime, or its
+	// journal), plus what its ships from before a reviewer moved it (or from
+	// before journals) claimed the other way, which still count on those
+	// ships. A JOURNAL.md claims none.
+	const spent = $derived.by(() => {
+		if (!project) return null;
+		const now = fromHackatime ? (project.hackatime_seconds ?? 0) : (project.journal ?? []).reduce((t, e) => t + e.seconds, 0);
+		const ships = project.submissions.filter((s) => otherWay(s) && !s.journal_md && s.status !== 'rejected');
+		const before = ships.reduce((t, s) => t + s.new_seconds, 0);
+		return { now, before, from: fromHackatime ? 'your journal' : 'Hackatime', by: ships.map(shipNo).join(' and ') };
+	});
 	const missing = $derived(
 		project
 			? [
@@ -245,7 +298,7 @@
 					!project.demo_url && 'a demo link',
 					!project.screenshot_url && 'a screenshot',
 					!project.category && !project.hardware && 'a category',
-					!project.hackatime_projects.length && 'a Hackatime project'
+					!project.hackatime_projects.length && fromHackatime && 'a Hackatime project'
 				].filter(Boolean)
 			: []
 	);
@@ -324,35 +377,59 @@
 			/>
 			<div class="row card-actions">
 				{#if award}<button class="btn ghost" disabled={peeling} onclick={() => takeOff(award)}>Take off the {award.type.name}</button>{/if}
-				<a class="btn ghost" href="/projects/{project.id}/edit">Edit project</a>
+				{#if !project.resubmit_blocked}<a class="btn ghost" href="/projects/{project.id}/edit">Edit project</a>{/if}
 				{#if !project.submissions.length}<button class="btn danger" onclick={remove}>Delete</button>{/if}
 			</div>
+			<!-- It tracked on Hackatime before journals: its next ship counts what's left of that, once. -->
+			{#if project.legacy_hackatime_cutoff}
+				{@const cutoff = new Date(project.legacy_hackatime_cutoff).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+				<p class="callout info">Your time on this project comes from a JOURNAL.md in your repo now, so start one and write down your work as you go.{project.legacy_hackatime_seconds ? ` Your ${hours(project.legacy_hackatime_seconds)} on Hackatime from before ${cutoff} counts once, on your next ship. After it, Hackatime doesn't count on this hardware project.` : ` Hackatime doesn't count on this hardware project.`}</p>
+			{/if}
 
 			<div class="grid-halves">
 				<section class="panel">
 					<div class="panel-head">Ship it</div>
 					<div class="panel-body compact">
-						<span class="small muted">A reviewer tries your project and approves the new hours you tracked on it. Approved hours pay tickets.</span>
+						<span class="small muted">{project.journal_md
+								? 'A reviewer reads the JOURNAL.md in your repo, checks your design and sets the hours for your new work. Approved hours pay tickets.'
+								: project.hardware && fromHackatime
+								? 'A reviewer checks your design and approves the new hours you tracked on Hackatime. Approved hours pay tickets.'
+								: unchosen
+								? 'A reviewer checks your design and approves your new hours. Approved hours pay tickets.'
+								: project.hardware
+								? 'A reviewer reads your journal, checks your design and approves the hours you journaled. Approved hours pay tickets.'
+								: 'A reviewer tries your project and approves the new hours you tracked on it. Approved hours pay tickets.'}</span>
 						{#if latest?.status === 'final_check'}
 							<p class="callout info small">A reviewer approved {hours(latest.approved_seconds)}. It's waiting for a final check; your tickets are paid once it's signed off. You can ship again after that.</p>
 						{:else if isPending}
 							<p class="callout info small">Waiting for review since {date(latest.submitted_at)}{priority ? ', with priority review from your Express stamp' : ''}. The result shows up below.</p>
-							{#if latest.status === 'pending' && project.unsubmitted_seconds}
-								<p>You've tracked <span class="big">{hours(project.unsubmitted_seconds)}</span> more since you shipped. Add it to this ship and it keeps its place in the queue.</p>
-								<div class="row"><button class="btn primary" disabled={busy} onclick={recount}>{busy ? 'Adding…' : `Add ${hours(project.unsubmitted_seconds)}`}</button></div>
+							<!-- Only time from where this ship's came from: a ship a reviewer
+							     moved keeps what it claimed. -->
+							{#if latest.status === 'pending' && unshipped && !otherWay(latest)}
+								<p>You've {fromHackatime ? 'tracked' : 'journaled'} <span class="big">{hours(unshipped)}</span> more since you shipped. Add it to this ship and it keeps its place in the queue.</p>
+								<div class="row"><button class="btn primary" disabled={busy} onclick={recount}>{busy ? 'Adding…' : `Add ${hours(unshipped)}`}</button></div>
 							{/if}
 						{:else if project.resubmit_blocked}
-							<p class="callout warn small">Sorry, this project was rejected and can't be shipped again :( The reason is on its last ship below. If you think that's a mistake, ask an organizer.</p>
+							<p class="callout warn small">Sorry, this project was rejected and can't be shipped again or changed :( The reason is on its last ship below. If you think that's a mistake, ask an organizer.</p>
+						{:else if unchosen}
+							<p class="callout info small">A reviewer moved this project to hardware. Pick how it tracks its time before you ship it again.</p>
+							<JournalModePicker bind:mode />
+							<div class="row"><button class="btn primary" disabled={busy || !mode} onclick={pickMode}>{busy ? 'Saving…' : 'Pick this'}</button></div>
 						{:else if missing.length}
-							<p class="callout warn small">Before you can ship, add {missing.join(', ')}. <a href="/projects/{project.id}/edit">Edit project</a></p>
+							<p class="callout warn small">Before you can ship, add {missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}. <a href="/projects/{project.id}/edit">Edit project</a></p>
 						{:else if project.hackatime_error}
 							<p class="callout warn small">{project.hackatime_error}</p>
-						{:else if !project.unsubmitted_seconds}
+						{:else if !unshipped && project.hardware && project.journal_mode === 'crossroads'}
+							<p class="callout info small">No new journal time to ship. Write a journal entry about what you did below, then ship.</p>
+						{:else if !unshipped && !project.journal_md}
 							<p class="callout info small">No new time to ship. Keep building, then ship again.</p>
-						{:else if project.unsubmitted_seconds < (project.min_ship_seconds ?? 0)}
-							<p class="callout info small">A ship needs at least {shortTime(project.min_ship_seconds)} of new time. You've tracked {shortTime(project.unsubmitted_seconds)} so far: {shortTime(project.min_ship_seconds - project.unsubmitted_seconds, true)} to go. Keep building, then ship it.</p>
+						{:else if unshipped < (project.min_ship_seconds ?? 0)}
+							<p class="callout info small">A ship needs at least {shortTime(project.min_ship_seconds)} of new time. You've {fromHackatime ? 'tracked' : 'journaled'} {shortTime(unshipped)} so far: {shortTime(project.min_ship_seconds - unshipped, true)} to go. Keep building, then ship it.</p>
 						{:else}
-							<p><span class="big">{hours(project.unsubmitted_seconds)}</span> of new time goes to review.</p>
+							{#if !project.journal_md}
+								<p><span class="big">{hours(unshipped)}</span> of new {fromHackatime ? 'time' : 'journal time'} goes to review.</p>
+							{/if}
+							{#if project.hardware}<p class="small">Before you ship, check your repo against the <a href="/guides/hardware/shipping-design">shipping guide</a>.</p>{/if}
 							{#if waitingExpress}<p class="small">Your Express stamp gives this ship priority review.</p>{/if}
 							{#if reship}
 								<label class="field notes">
@@ -364,7 +441,7 @@
 								<span>Notes for reviewers <em>optional</em></span>
 								<textarea maxlength="2000" bind:value={notes} placeholder="Anything that helps them try it: a test login, what to look at."></textarea>
 							</label>
-							<div class="row"><button class="btn primary" disabled={busy || (reship && !changes.trim())} onclick={ship}>{busy ? 'Shipping…' : reship ? 'Re-ship' : project.submissions.length ? 'Ship again' : 'Ship'}</button></div>
+							<div class="row"><button class="btn primary" disabled={busy || (reship && !changes.trim())} onclick={ship}>{#if busy}<span class="spinner" aria-hidden="true"></span>Shipping…{:else}{reship ? 'Re-ship' : project.submissions.length ? 'Ship again' : 'Ship'}{/if}</button></div>
 						{/if}
 						{#if !isPending && !project.resubmit_blocked && session.me?.assistants}<AssistantPrompt kind="ship_project" projectId={project.id} compact />{/if}
 						{#if spiked}<p class="small">Golden Spike: approved ships of this project earn 10% more tickets.</p>{/if}
@@ -376,26 +453,52 @@
 					<div class="panel-head">Hours</div>
 					<div class="panel-body">
 						<div class="grid-halves" style="gap: 12px">
-							<div class="tile"><span class="label">Tracked</span><span class="value">{hours(project.hackatime_seconds ?? 0)}</span></div>
-							<div class="tile"><span class="label">Approved</span><span class="value">{hours(project.approved_seconds)}</span></div>
+							<!-- "Time" when it adds up both kinds, so "Journaled" is only ever
+							     journal time and "Tracked" only Hackatime's. -->
+							{#if !project.journal_md || spent.before}<div class="tile"><span class="label">{spent.before ? 'Time' : fromHackatime ? 'Tracked' : unchosen ? 'Time' : 'Journaled'}</span><span class="value">{hours(spent.now + spent.before)}</span></div>{/if}
+							<div class="tile" class:whole={project.journal_md && !spent.before}><span class="label">Approved</span><span class="value">{hours(project.approved_seconds)}</span></div>
 						</div>
-						{#if project.unsubmitted_seconds != null && !project.resubmit_blocked}<span class="small">{hours(project.unsubmitted_seconds)} not shipped yet.</span>{/if}
-						<div class="pill-row">
-							{#each project.hackatime_projects as h}<span class="badge">{h}</span>{:else}<span class="small muted">No Hackatime projects linked. <a href="/projects/{project.id}/edit">Link some</a></span>{/each}
-						</div>
-						<button class="link-btn small muted" onclick={load}>Refresh from Hackatime</button>
+						{#if spent.before}<span class="small muted">{project.journal_md ? 'From' : `Including ${hours(spent.before)} from`} {spent.from}, claimed by {spent.by} {project.moved_by_reviewer_at ? 'before a reviewer moved it' : 'before journals'}.</span>{/if}
+						{#if unshipped != null && !project.resubmit_blocked}<span class="small">{hours(unshipped)} not shipped yet.</span>{/if}
+						{#if project.journal_md}
+							<span class="small muted">Your reviewer sets the hours from your JOURNAL.md.</span>
+						{:else if unchosen && isPending}
+							<span class="small muted">You can pick how this project tracks its time once {shipNo(latest)} has been reviewed.</span>
+						{:else if unchosen}
+							<span class="small muted">Pick how this project tracks its time first.</span>
+						{:else if !fromHackatime}
+							<span class="small muted">This project's time comes from your journal, not Hackatime.</span>
+						{:else}
+							<div class="pill-row">
+								{#each project.hackatime_projects as h}<span class="badge">{h}</span>{:else}<span class="small muted">No Hackatime projects linked.{#if !isPending}{' '}<a href="/projects/{project.id}/edit">Link some</a>{/if}</span>{/each}
+							</div>
+							<button class="link-btn small muted" onclick={load}>Refresh from Hackatime</button>
+						{/if}
 					</div>
 				</section>
 			</div>
-			{#if project.hardware}<ProjectTimelapses {project} locked={isPending} />{/if}
+			{#if switchable}
+				<section class="panel">
+					<div class="panel-head">Time tracking</div>
+					<div class="panel-body compact">
+						<span class="small muted">{modeLock(project.journal_mode)}</span>
+						<JournalModePicker bind:mode={() => mode ?? project.journal_mode, (m) => (mode = m)} />
+						<div class="row"><button class="btn primary" disabled={busy || !mode || mode === project.journal_mode} onclick={pickMode}>{busy ? 'Saving…' : 'Switch to this'}</button></div>
+					</div>
+				</section>
+			{/if}
+			{#if project.hardware && fromHackatime}<ProjectTimelapses {project} locked={isPending} />{/if}
 		</div>
+
+		<!-- Any other project shows a journal from when it kept one, read-only. -->
+		{#if (project.hardware && ['crossroads', 'journal_md'].includes(project.journal_mode)) || project.journal?.length}<Journal {project} onchange={load} />{/if}
 
 		<section class="stack ships">
 			<h2>Ships</h2>
 			{#each project.submissions as sub, i}
 				{@const label = shipLabels[sub.status] ?? sub.status}
 				<!-- The reviewer's note on the message side. -->
-				<ShipPostcard id={sub.id} number={project.submissions.length - i} status={sub.status} {label} hours={hours(sub.approved_seconds ?? sub.new_seconds)} when={sub.reviewed_at ?? sub.submitted_at} stuck={!!(sub.notes_for_reviewers || sub.changes)}>
+				<ShipPostcard id={sub.id} number={project.submissions.length - i} status={sub.status} {label} hours={hours(sub.approved_seconds ?? (sub.journal_md ? null : sub.new_seconds))} when={sub.reviewed_at ?? sub.submitted_at} stuck={!!(sub.notes_for_reviewers || sub.changes)}>
 					{#if sub.status === 'final_check'}
 						<p class="note">A reviewer approved {hours(sub.approved_seconds)}. A final check comes next, then your tickets are paid.</p>
 					{/if}
@@ -410,7 +513,7 @@
 					{:else if sub.status === 'final_check'}
 						<!-- said above -->
 					{:else if sub.status === 'pending'}
-						<p class="note">A reviewer will try your project soon. Keep building while you wait.</p>
+						<p class="note">{sub.journal_md ? 'A reviewer will read your JOURNAL.md soon.' : sub.journal ? 'A reviewer will read your journal and check your design soon.' : 'A reviewer will try your project soon.'} Keep building while you wait.</p>
 					{:else if sub.status === 'approved'}
 						<p class="note">Approved. The reviewer left no notes.</p>
 					{:else}
@@ -418,9 +521,17 @@
 					{/if}
 					{#snippet lines()}
 						<div><dt>Status</dt><dd>{label}</dd></div>
-						<div><dt>Claimed</dt><dd>{hours(sub.new_seconds)}</dd></div>
+						{#if sub.journal_md && sub.status !== 'rejected'}
+							<div><dt>Hours</dt><dd>Set by your reviewer</dd></div>
+						{:else if !sub.journal_md}
+							<div><dt>Claimed</dt><dd>{hours(sub.new_seconds)}</dd></div>
+						{/if}
 						{#if sub.approved_seconds != null}<div><dt>Approved</dt><dd>{hours(sub.approved_seconds)}</dd></div>{/if}
-						<div><dt>Hackatime</dt><dd>{sub.hackatime_projects.join(', ')}</dd></div>
+						{#if sub.journal}
+							<div><dt>From</dt><dd>{sub.journal_md ? 'JOURNAL.md' : 'Journal'}{sub.legacy_hackatime_seconds ? ` + ${hours(sub.legacy_hackatime_seconds)} on Hackatime from before journals` : ''}</dd></div>
+						{:else}
+							<div><dt>Hackatime</dt><dd>{sub.hackatime_projects.join(', ')}</dd></div>
+						{/if}
 						<div><dt>Shipped</dt><dd>{date(sub.submitted_at)}</dd></div>
 						{#if recounted(sub)}<div><dt>Time added</dt><dd>{date(sub.counted_at)}</dd></div>{/if}
 					{/snippet}
@@ -480,6 +591,7 @@
 	.ghost-card { display: grid; place-items: center; aspect-ratio: var(--postcard-ratio); border-radius: 4px; background: rgb(240 232 215 / 0.14); color: var(--muted); }
 
 	.card-actions { justify-content: flex-end; }
+	.tile.whole { grid-column: 1 / -1; }
 	.card-actions .btn.ghost { box-shadow: inset 0 0 0 2px var(--head); }
 
 	/* ---- Ships as postcards ---- */

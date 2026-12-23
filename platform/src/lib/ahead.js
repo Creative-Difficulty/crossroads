@@ -12,6 +12,7 @@
 //   ship or open something are buttons, not links, and still wait for a click.
 import { goto } from '$app/navigation';
 import { peek, warm } from './api.js';
+import { tracksTime } from './format.js';
 
 // What each page asks for when it opens (its GETs, as paths under /api).
 const NEEDS = [
@@ -23,7 +24,7 @@ const NEEDS = [
 			'/special-stamps',
 			'/shop/items',
 			// Unshipped time, once the projects are known.
-			...(peek('/projects') ?? []).filter((p) => p.hackatime_projects.length).map((p) => `/projects/${p.id}`)
+			...(peek('/projects') ?? []).filter(tracksTime).map((p) => `/projects/${p.id}`)
 		]
 	],
 	[/^\/shop$/, () => ['/shop/items', '/boxes']],
