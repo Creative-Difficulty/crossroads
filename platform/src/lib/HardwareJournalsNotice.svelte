@@ -1,14 +1,16 @@
 <script>
-	// Tells makers of hardware projects from before journals, once, to pick how
-	// each tracks its time on its page (INTERNALS.md, "Project kinds"). Nothing
-	// to answer here, so it's only remembered in this browser.
+	// Tells makers of hardware projects from before journals to pick how each
+	// tracks its time on its page (INTERNALS.md, "Project kinds"). It's back on
+	// the next page until they press Got it or one of the projects, which this
+	// browser remembers. Not on the guides, which it links to.
+	import { page } from '$app/state';
 	import { get } from './api.js';
 	import { session } from './session.svelte.js';
 	import { inReview } from './format.js';
 
 	let dialog;
 	let projects = $state([]);
-	let asked = 0; // the user whose projects were looked at
+	let nothing = 0; // the user who has none to pick for
 
 	const key = (id) => `crossroads.hardware-journals-notice.${id}`;
 	function seen(id) {
@@ -19,30 +21,35 @@
 		}
 	}
 
+	const reading = $derived(page.url.pathname.startsWith('/guides'));
+
 	$effect(() => {
 		const me = session.me;
+		page.url.pathname; // again on every page
+		if (reading) return void dialog.close();
 		// After the public profiles and landing page prompts, not on top of them.
-		if (!me || !me.profile_public || me.on_landing_page === null || asked === me.id || seen(me.id)) return;
-		asked = me.id;
+		if (!me || !me.profile_public || me.on_landing_page === null || nothing === me.id || seen(me.id)) return;
 		show(me.id).catch(() => {}); // it can say so next time
 	});
 
 	async function show(id) {
 		projects = (await get('/projects')).filter((p) => p.hardware && !p.journal_mode && !p.moved_by_reviewer_at && !p.resubmit_blocked);
-		// Never on top of another prompt: it waits for a later visit.
-		if (projects.length && session.me?.id === id && !document.querySelector('dialog[open]')) dialog.showModal();
+		if (!projects.length) nothing = id;
+		// Never on top of another prompt: it waits for a later page.
+		else if (session.me?.id === id && !reading && !seen(id) && !document.querySelector('dialog[open]')) dialog.showModal();
 	}
 
-	function close() {
+	function answered() {
+		dialog.close();
 		try {
-			localStorage.setItem(key(asked), new Date().toISOString());
+			localStorage.setItem(key(session.me.id), new Date().toISOString());
 		} catch {
 			// it shows again next time, which is fine
 		}
 	}
 </script>
 
-<dialog class="prompt" bind:this={dialog} onclose={close} aria-labelledby="journals-title" aria-describedby="journals-about">
+<dialog class="prompt" bind:this={dialog} aria-labelledby="journals-title" aria-describedby="journals-about">
 	<form method="dialog">
 		<div class="body stack">
 			<h2 id="journals-title">Pick how your hardware projects track time</h2>
@@ -56,7 +63,7 @@
 			<ul class="projects">
 				{#each projects as p (p.id)}
 					<li class="stack-sm">
-						<a class="name" href="/projects/{p.id}" onclick={() => dialog.close()}>{p.name}</a>
+						<a class="name" href="/projects/{p.id}" onclick={answered}>{p.name}</a>
 						{#if inReview(p.submissions[0]?.status)}<span class="muted">It's in review, so you can pick once that's done.</span>{/if}
 					</li>
 				{/each}
@@ -68,7 +75,7 @@
 		</div>
 		<div class="row actions">
 			<!-- svelte-ignore a11y_autofocus -->
-			<button class="btn primary" autofocus>Got it</button>
+			<button type="button" class="btn primary" autofocus onclick={answered}>Got it</button>
 		</div>
 	</form>
 </dialog>
