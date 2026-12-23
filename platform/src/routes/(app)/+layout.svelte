@@ -6,6 +6,7 @@
 	import { session, refresh } from '#lib/session.svelte.js';
 	import TopBar from '#lib/TopBar.svelte';
 	import DevPanel from '#lib/DevPanel.svelte';
+	import HardwareJournalsNotice from '#lib/HardwareJournalsNotice.svelte';
 	import LandingPagePrompt from '#lib/LandingPagePrompt.svelte';
 	import PublicProfilesPrompt from '#lib/PublicProfilesPrompt.svelte';
 	import RailTrain from '#lib/RailTrain.svelte';
@@ -66,6 +67,7 @@
 			{#if settled}
 				<PublicProfilesPrompt />
 				<LandingPagePrompt />
+				<HardwareJournalsNotice />
 			{/if}
 			<DevPanel onchange={refresh} />
 		{/if}
