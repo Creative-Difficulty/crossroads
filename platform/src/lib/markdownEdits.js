@@ -76,19 +76,29 @@ export function link(value, start, end) {
 	return caret(next, start + 1);
 }
 
-// Tab in a list item nests it: two spaces at the start of its line. Shift+Tab
-// takes up to two off.
+// Tab in a list item nests it in the item above, as far in as that one's
+// writing starts; a numbered one starts its own list at 1. Shift+Tab brings it
+// back out to the item it's in, numbered after it. null when there's nowhere to
+// go, so Tab leaves the writing and nobody using the keyboard gets stuck in it.
 export function indent(value, start, end, outdent) {
 	const lineStart = value.lastIndexOf('\n', start - 1) + 1;
-	const n = !outdent ? -2 : value.startsWith('  ', lineStart) ? 2 : value.startsWith(' ', lineStart) ? 1 : 0;
-	const next = value.slice(0, lineStart) + (n < 0 ? '  ' : '') + value.slice(lineStart + Math.max(n, 0));
-	return { value: next, start: Math.max(lineStart, start - n), end: Math.max(lineStart, end - n) };
+	const [head, spaces, mark] = value.slice(lineStart).match(/^( *)([-*+]|\d+\.) /);
+	const above = value.slice(0, lineStart).split('\n').reverse()
+		.map((line) => line.match(/^( *)([-*+]|\d+\.) /))
+		.find((item) => item && (outdent ? item[1].length < spaces.length : item[1].length <= spaces.length));
+	const to = outdent ? (above?.[1] ?? '') : ' '.repeat(Math.max(above?.[0].length ?? 0, spaces.length));
+	if (to === spaces) return null;
+	let as = mark;
+	if (above && /\d/.test(mark)) as = !outdent ? '1.' : /\d/.test(above[2]) ? `${parseInt(above[2]) + 1}.` : mark;
+	const next = `${to}${as} `;
+	const by = next.length - head.length;
+	return { value: value.slice(0, lineStart) + next + value.slice(lineStart + head.length), start: Math.max(lineStart, start + by), end: Math.max(lineStart, end + by) };
 }
 
 // Whether the line pos is on is a list item ("- ", "* ", "1. ").
 export function inListItem(value, pos) {
 	const lineStart = value.lastIndexOf('\n', pos - 1) + 1;
-	return /^\s*([-*+]|\d+\.) /.test(value.slice(lineStart));
+	return /^ *([-*+]|\d+\.) /.test(value.slice(lineStart));
 }
 
 // Enter in a list item starts the next one ("- ", or "3. " after "2. "); in an

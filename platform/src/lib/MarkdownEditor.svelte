@@ -68,8 +68,9 @@
 
 	function onKeydown(e) {
 		if (e.isComposing) return;
-		// Tab indents only in a list item; elsewhere it moves on, as it should.
-		if (e.key === 'Tab' && edit.inListItem(value, textarea.selectionStart)) {
+		// Tab indents only in a list item that can go further in (or out, with
+		// Shift); elsewhere it moves on, as it should.
+		if (e.key === 'Tab' && edit.inListItem(value, textarea.selectionStart) && edit.indent(value, textarea.selectionStart, textarea.selectionEnd, e.shiftKey)) {
 			e.preventDefault();
 			return apply(edit.indent, e.shiftKey);
 		}
@@ -101,8 +102,10 @@
 	// once it's up. One that can't be added gets a line there saying why.
 	async function addFiles(files) {
 		for (const file of files) {
+			// Without what would end the picture's alt text or its line's comment early.
+			const name = file.name.replace(/[[\]`<>]/g, '');
 			const why = !TYPES.includes(file.type) ? 'is not a supported file' : file.size > MAX_BYTES ? 'is too big: the limit is 20 MB' : '';
-			const mark = `<!-- ${why ? `${file.name} ${why}` : `Uploading ${file.name} (${edit.fileSize(file.size)})...`}`;
+			const mark = `<!-- ${why ? `${name} ${why}` : `Uploading ${name} (${edit.fileSize(file.size)})...`}`;
 			const { selectionStart: s, selectionEnd: e } = textarea;
 			value += `${value && !value.endsWith('\n') ? '\n' : ''}${mark} -->\n`;
 			await tick();
@@ -110,10 +113,9 @@
 			if (why) continue;
 			uploading += 1;
 			uploadImage(file)
-				// Brackets in its name would end the alt text early.
-				.then((url) => swap(mark, `![${file.name.replace(/[[\]]/g, '')}](${url})`))
+				.then((url) => swap(mark, `![${name}](${url})`))
 				.catch((error) => {
-					swap(mark, `<!-- Upload failed: ${file.name} -->`);
+					swap(mark, `<!-- Upload failed: ${name} -->`);
 					onError?.(error.message);
 				})
 				.finally(() => (uploading -= 1));
@@ -127,13 +129,16 @@
 			.filter((item) => item.kind === 'file')
 			.map((item) => item.getAsFile())
 			.filter(Boolean);
-		if (files.length) {
+		// Word and Excel put a picture of the text next to it: that's text.
+		const written = ['text/html', 'text/plain'].every((type) => e.clipboardData?.getData(type).trim());
+		if (files.length && !written) {
 			e.preventDefault();
 			return addFiles(files);
 		}
-		// A link pasted over selected text links it.
+		// A link pasted over selected text links it, but not over the "url" the
+		// Link button left selected.
 		const url = e.clipboardData?.getData('text/plain').trim();
-		if (textarea.selectionStart !== textarea.selectionEnd && /^https?:\/\/\S+$/.test(url)) {
+		if (textarea.selectionStart !== textarea.selectionEnd && !value.slice(0, textarea.selectionStart).endsWith('](') && /^https?:\/\/\S+$/.test(url)) {
 			e.preventDefault();
 			apply((v, s, end) => ({ value: `${v.slice(0, s)}[${v.slice(s, end)}](${url})${v.slice(end)}`, start: s + 1, end: end + 1 }));
 		}
@@ -165,6 +170,10 @@
 	role="presentation"
 	class="editor"
 	class:fullscreen
+	onfocusout={(e) => {
+		// Tabbed out of it: don't leave them in the form it covers.
+		if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) fullscreen = false;
+	}}
 	ondragover={(e) => {
 		if (tab !== 'write' || !e.dataTransfer?.types.includes('Files')) return;
 		e.preventDefault();
@@ -200,7 +209,6 @@
 		bind:this={textarea}
 		bind:value
 		aria-labelledby={labelledby}
-		maxlength="50000"
 		{placeholder}
 		hidden={tab !== 'write'}
 		onkeydown={onKeydown}
@@ -251,7 +259,7 @@
 	   preview), its attachments, and a footer. --pad lines the writing, and the
 	   icons 8px inside their buttons, up with the form's fields (app.css .field). */
 	.editor { --pad: 24px; position: relative; display: flex; flex-direction: column; background: var(--navy-deep); box-shadow: inset 0 0 0 1px var(--navy); }
-	.editor.fullscreen { position: fixed; inset: 0; z-index: 60; }
+	.editor.fullscreen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; } /* a phone held sideways is shorter than it */
 	@media (max-width: 820px) { .editor { --pad: 16px; } }
 
 	/* On a phone each row wraps rather than squeezing its buttons. */
