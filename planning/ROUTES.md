@@ -584,7 +584,7 @@ A hardware project's time comes from its journal (`backend/api/journals.go`). Ea
 
 #### `POST /api/projects/{id}/journal`
 
-`{"title": "Routing the board", "body": "Markdown…", "seconds": 5400}` → `201 JournalEntry`. `422` without a title (200 characters max) or body (50,000 max), without a picture or video in the body (new entries only), or with `seconds` under 60 or over 36,000 (10 hours: split longer work). `409` on any project but hardware with its journal on Crossroads.
+`{"title": "Routing the board", "body": "Markdown…", "seconds": 5400}` → `201 JournalEntry`. `422` without a title (200 characters max) or body (50,000 max), without a picture or video in the body, or with `seconds` under 60 or over 36,000 (10 hours: split longer work). `409` on any project but hardware with its journal on Crossroads.
 
 #### `PATCH /api/projects/{id}/journal/{eid}`
 

@@ -17,9 +17,13 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
@@ -84,13 +88,26 @@ func (a *API) lockJournal(w http.ResponseWriter, r *http.Request, q *db.Queries,
 	return project, false
 }
 
-// shownWork is a picture or video in an entry's Markdown: ![…](…), which the
-// editor writes for both, or an <img> or <video> tag.
-var shownWork = regexp.MustCompile(`!\[[^\]]*\]\(\s*\S+|<(?i:img|video)\b`)
+// mediaTag is a picture or video written as HTML.
+var mediaTag = regexp.MustCompile(`(?i)<(img|video)\b`)
 
-// inCode is Markdown code (fenced blocks and inline spans), where a picture's
-// syntax is only text, so it doesn't count as one.
-var inCode = regexp.MustCompile("(?s)```.*?```|`[^`]*`")
+// showsWork is whether an entry's Markdown has a picture or video in it, which
+// the editor writes as ![…](…) for both. One in code is only text.
+func showsWork(body string) (found bool) {
+	src := []byte(body)
+	ast.Walk(goldmark.DefaultParser().Parse(text.NewReader(src)), func(n ast.Node, _ bool) (ast.WalkStatus, error) {
+		switch n := n.(type) {
+		case *ast.Image:
+			found = found || len(n.Destination) > 0
+		case *ast.RawHTML:
+			found = found || mediaTag.Match(n.Segments.Value(src))
+		case *ast.HTMLBlock:
+			found = found || mediaTag.Match(n.Lines().Value(src))
+		}
+		return ast.WalkContinue, nil
+	})
+	return found
+}
 
 // saveJournalEntry is POST /projects/{projectID}/journal, which writes an
 // entry, and PATCH /projects/{projectID}/journal/{entryID}, which changes one.
@@ -122,18 +139,17 @@ func (a *API) saveJournalEntry(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case f.Title == "":
 		problem = "Give the entry a title."
-	case len(f.Title) > 200:
+	case utf8.RuneCountInString(f.Title) > 200:
 		problem = "Keep the title under 200 characters."
 	case f.Body == "":
 		problem = "Write what you did, why, and what went wrong."
-	case len(f.Body) > 50_000:
+	case utf8.RuneCountInString(f.Body) > 50_000:
 		problem = "Keep an entry under 50,000 characters. Split it into two."
 	case f.Seconds < 60:
 		problem = "Say how long you worked on this: at least a minute."
 	case f.Seconds > maxEntrySeconds:
 		problem = "One entry can claim at most 10 hours. Split longer work into several entries."
-	case chi.URLParam(r, "entryID") == "" && !shownWork.MatchString(inCode.ReplaceAllString(f.Body, "")):
-		// Only new entries: ones written before this rule keep counting.
+	case !showsWork(f.Body):
 		problem = "Add at least one picture or video of your work."
 	}
 	if problem != "" {
@@ -142,6 +158,19 @@ func (a *API) saveJournalEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	entry, status := db.JournalEntry{}, http.StatusCreated
 	if chi.URLParam(r, "entryID") == "" {
+		// Sent again because the answer got lost on the way: it's saved already.
+		var rows []db.ListJournalEntriesRow
+		if rows, err = q.ListJournalEntries(r.Context(), project.ID); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		if len(rows) > 0 {
+			last := rows[len(rows)-1]
+			if e := last.JournalEntry; !last.Claimed && e.Title == f.Title && e.Body == f.Body && e.Seconds == int32(f.Seconds) {
+				respond.JSON(w, http.StatusOK, toJournalEntryJSON(e, false))
+				return
+			}
+		}
 		entry, err = q.CreateJournalEntry(r.Context(), db.CreateJournalEntryParams{
 			ProjectID: project.ID, Title: f.Title, Body: f.Body, Seconds: int32(f.Seconds),
 		})

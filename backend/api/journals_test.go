@@ -116,15 +116,25 @@ func TestJournals(t *testing.T) {
 	// An entry written while it waits can be added to the ship.
 	recount := path + "/submissions/" + itoa(ship.ID) + "/recount"
 	e.refuses(t, user, http.StatusUnprocessableEntity, "POST", recount, nil, "no new journal time")
-	// A new entry needs a picture or video; changing one doesn't.
+	// An entry needs a picture or video, when it's written and when it's changed.
 	e.refuses(t, user, http.StatusUnprocessableEntity, "POST", path+"/journal",
 		map[string]any{"title": "Routing", "body": "No pictures.", "seconds": 3600}, "at least one picture or video")
 	e.refuses(t, user, http.StatusUnprocessableEntity, "POST", path+"/journal",
 		map[string]any{"title": "Routing", "body": "Only code: `![x](y.png)` and `<img>`.", "seconds": 3600}, "at least one picture or video")
 	var second journalEntry
 	e.mustCall(t, user, http.StatusCreated, "POST", path+"/journal", entryBody("Routing", 3600), &second)
-	e.mustCall(t, user, http.StatusOK, "PATCH", path+"/journal/"+itoa(second.ID),
-		map[string]any{"title": "Routing", "body": "Picture taken out.", "seconds": 3600}, nil)
+	// Pictures that show count, and limits are in characters, not bytes.
+	for _, body := range []string{"![rev [2] board](https://example.com/b.png)", "The ` key broke.\n\n![x](https://example.com/b.png)\n\nThen the ` key worked.",
+		"![x][1]\n\n[1]: https://example.com/b.png", "<VIDEO src='https://example.com/b.mp4'></VIDEO>",
+		"```pio run```\n\n![x](https://example.com/b.png)\n\n```pio upload```", "1. ```\n   code\n   ```\n\n![my\nboard](https://example.com/b.png)"} {
+		e.mustCall(t, user, http.StatusOK, "PATCH", path+"/journal/"+itoa(second.ID), map[string]any{"title": strings.Repeat("🔧", 200), "body": body, "seconds": 3600}, nil)
+	}
+	e.refuses(t, user, http.StatusUnprocessableEntity, "PATCH", path+"/journal/"+itoa(second.ID), map[string]any{"title": "Routing", "body": "![]()", "seconds": 3600}, "at least one picture or video")
+	e.refuses(t, user, http.StatusUnprocessableEntity, "PATCH", path+"/journal/"+itoa(second.ID),
+		map[string]any{"title": "Routing", "body": "Picture taken out.", "seconds": 3600}, "at least one picture or video")
+	if _, err := e.pool.Exec(context.Background(), "update journal_entries set body = 'No pictures.' where id = $1", second.ID); err != nil {
+		t.Fatal(err) // for the journal_pictures check
+	}
 	var counted submission
 	if e.mustCall(t, user, http.StatusOK, "POST", recount, nil, &counted); counted.NewSeconds != 4*3600 {
 		t.Errorf("after adding the new entry: %d seconds", counted.NewSeconds)
