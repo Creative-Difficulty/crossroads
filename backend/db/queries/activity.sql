@@ -1,12 +1,14 @@
 -- name: ListTrackedProjects :many
--- Projects whose time can be tracked: they have linked Hackatime projects,
+-- Projects whose time can be tracked: ones whose time comes from Hackatime
+-- (software, or hardware with Lapse / Hackatime) with linked Hackatime
+-- projects (another hardware project's leftover links count for nothing),
 -- and their owner has a Slack ID to look them up by.
 select projects.id, users.slack_id::text as slack_id, projects.hours_start,
     array_agg(project_hackatime_projects.hackatime_project order by project_hackatime_projects.hackatime_project)::text[] as hackatime_projects
 from projects
 join users on users.id = projects.user_id
 join project_hackatime_projects on project_hackatime_projects.project_id = projects.id
-where users.slack_id is not null
+where users.slack_id is not null and (not projects.hardware or projects.journal_mode = 'hackatime')
 group by projects.id, users.slack_id
 order by projects.id;
 

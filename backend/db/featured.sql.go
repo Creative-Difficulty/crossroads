@@ -10,7 +10,7 @@ import (
 )
 
 const listAwardedProjects = `-- name: ListAwardedProjects :many
-select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, users.name as owner_name, users.name_customized as owner_name_customized,
+select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.from_before_journals, projects.journal_mode_fixed_at, users.name as owner_name, users.name_customized as owner_name_customized,
     users.slack_id as owner_slack_id,
     coalesce((select sum(s.approved_seconds) from submissions s
         where s.project_id = projects.id and s.status = 'approved'), 0)::bigint as approved_seconds
@@ -59,6 +59,10 @@ func (q *Queries) ListAwardedProjects(ctx context.Context, maxRows int32) ([]Lis
 			&i.Project.Category,
 			&i.Project.RepoLanguage,
 			&i.Project.Hardware,
+			&i.Project.MovedByReviewerAt,
+			&i.Project.JournalMode,
+			&i.Project.FromBeforeJournals,
+			&i.Project.JournalModeFixedAt,
 			&i.OwnerName,
 			&i.OwnerNameCustomized,
 			&i.OwnerSlackID,
@@ -75,7 +79,7 @@ func (q *Queries) ListAwardedProjects(ctx context.Context, maxRows int32) ([]Lis
 }
 
 const listRecentlyApprovedProjects = `-- name: ListRecentlyApprovedProjects :many
-select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, users.name as owner_name, users.name_customized as owner_name_customized,
+select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.from_before_journals, projects.journal_mode_fixed_at, users.name as owner_name, users.name_customized as owner_name_customized,
     users.slack_id as owner_slack_id,
     coalesce(sum(s.approved_seconds), 0)::bigint as approved_seconds
 from projects
@@ -130,6 +134,10 @@ func (q *Queries) ListRecentlyApprovedProjects(ctx context.Context, arg ListRece
 			&i.Project.Category,
 			&i.Project.RepoLanguage,
 			&i.Project.Hardware,
+			&i.Project.MovedByReviewerAt,
+			&i.Project.JournalMode,
+			&i.Project.FromBeforeJournals,
+			&i.Project.JournalModeFixedAt,
 			&i.OwnerName,
 			&i.OwnerNameCustomized,
 			&i.OwnerSlackID,

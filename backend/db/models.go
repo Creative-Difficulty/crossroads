@@ -282,6 +282,7 @@ const (
 	ShipEventKindRejection       ShipEventKind = "rejection"
 	ShipEventKindReopened        ShipEventKind = "reopened"
 	ShipEventKindTimeUpdated     ShipEventKind = "time_updated"
+	ShipEventKindNote            ShipEventKind = "note"
 )
 
 func (e *ShipEventKind) Scan(src interface{}) error {
@@ -330,7 +331,8 @@ func (e ShipEventKind) Valid() bool {
 		ShipEventKindFinalApproval,
 		ShipEventKindRejection,
 		ShipEventKindReopened,
-		ShipEventKindTimeUpdated:
+		ShipEventKindTimeUpdated,
+		ShipEventKindNote:
 		return true
 	}
 	return false
@@ -348,6 +350,7 @@ func AllShipEventKindValues() []ShipEventKind {
 		ShipEventKindRejection,
 		ShipEventKindReopened,
 		ShipEventKindTimeUpdated,
+		ShipEventKindNote,
 	}
 }
 
@@ -978,6 +981,16 @@ type HcbSetting struct {
 	UpdatedAt         time.Time
 }
 
+type JournalEntry struct {
+	ID           int64
+	ProjectID    int64
+	Title        string
+	Body         string
+	Seconds      int32
+	SubmissionID *int64
+	CreatedAt    time.Time
+}
+
 type Milestone struct {
 	ID              int64
 	Name            string
@@ -1056,6 +1069,10 @@ type Project struct {
 	Category            *string
 	RepoLanguage        *string
 	Hardware            bool
+	MovedByReviewerAt   *time.Time
+	JournalMode         *string
+	FromBeforeJournals  bool
+	JournalModeFixedAt  *time.Time
 }
 
 type ProjectActivity struct {
@@ -1377,35 +1394,39 @@ type StampLedger struct {
 }
 
 type Submission struct {
-	ID                 int64
-	ProjectID          int64
-	Status             SubmissionStatus
-	HackatimeProjects  []string
-	HackatimeSeconds   int32
-	NewSeconds         int32
-	ApprovedSeconds    *int32
-	ReviewerID         *int64
-	ReviewedAt         *time.Time
-	Feedback           *string
-	InternalNotes      *string
-	SubmittedAt        time.Time
-	AirtableRecordID   *string
-	Checks             []byte
-	FraudReasons       []string
-	FraudReviewerID    *int64
-	FraudReviewedAt    *time.Time
-	HqReviewerID       *int64
-	HqReviewedAt       *time.Time
-	ClaimedBy          *int64
-	ClaimExpiresAt     *time.Time
-	UnifiedSubmittedAt *time.Time
-	OverrideReason     *string
-	TechnicalFeatures  *string
-	DeflationReason    *string
-	NotesForReviewers  *string
-	ReturnedTo         *int64
-	Changes            *string
-	CountedAt          time.Time
+	ID                     int64
+	ProjectID              int64
+	Status                 SubmissionStatus
+	HackatimeProjects      []string
+	HackatimeSeconds       int32
+	NewSeconds             int32
+	ApprovedSeconds        *int32
+	ReviewerID             *int64
+	ReviewedAt             *time.Time
+	Feedback               *string
+	InternalNotes          *string
+	SubmittedAt            time.Time
+	AirtableRecordID       *string
+	Checks                 []byte
+	FraudReasons           []string
+	FraudReviewerID        *int64
+	FraudReviewedAt        *time.Time
+	HqReviewerID           *int64
+	HqReviewedAt           *time.Time
+	ClaimedBy              *int64
+	ClaimExpiresAt         *time.Time
+	UnifiedSubmittedAt     *time.Time
+	OverrideReason         *string
+	TechnicalFeatures      *string
+	DeflationReason        *string
+	NotesForReviewers      *string
+	ReturnedTo             *int64
+	Changes                *string
+	CountedAt              time.Time
+	Journal                bool
+	JournalRepo            *string
+	JournalCommit          *string
+	LegacyHackatimeSeconds *int32
 }
 
 type UsageEvent struct {

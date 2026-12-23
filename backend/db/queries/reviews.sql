@@ -54,6 +54,8 @@ select
     submissions.status,
     submissions.hackatime_projects,
     submissions.new_seconds,
+    submissions.journal,
+    submissions.journal_commit,
     submissions.approved_seconds,
     submissions.submitted_at,
     submissions.reviewed_at,

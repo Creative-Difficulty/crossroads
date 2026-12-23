@@ -1,6 +1,6 @@
 -- name: CreateProject :one
-insert into projects (user_id, name, description, repo_url, demo_url, screenshot_url, category, hardware)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into projects (user_id, name, description, repo_url, demo_url, screenshot_url, category, hardware, journal_mode)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 returning *;
 
 -- name: GetProject :one
@@ -13,7 +13,8 @@ select * from projects where id = $1 and user_id = $2 for update;
 select * from projects where user_id = $1 order by id desc;
 
 -- name: UpdateProject :one
-update projects set name = $3, description = $4, repo_url = $5, demo_url = $6, screenshot_url = $7, category = $8, hardware = $9
+update projects set name = $3, description = $4, repo_url = $5, demo_url = $6, screenshot_url = $7, category = $8, hardware = $9,
+    journal_mode = $10, moved_by_reviewer_at = $11
 where id = $1 and user_id = $2
 returning *;
 
