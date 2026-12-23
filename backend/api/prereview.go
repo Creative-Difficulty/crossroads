@@ -33,6 +33,7 @@ import (
 	"github.com/scherepi/crossroads-backend/audit"
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/respond"
 )
 
@@ -63,13 +64,14 @@ const (
 	prereviewMaxShips     = 25
 	readmeLimit           = 6000 // characters of each README in the prompt
 	descriptionLimit      = 3000
+	journalEntryLimit     = 3000 // characters of each journal entry
 )
 
 // prereviewInstructions is the brief for both ways: paste (many ships, the
 // project data inline) and script (one ship, the repo cloned in front of it).
 func prereviewInstructions(script bool) string {
 	var b strings.Builder
-	b.WriteString(`You are pre-reviewing projects shipped to Crossroads, a Hack Club program where teenagers build software or hardware projects, track their time with Hackatime, and ship them for review. A human reviewer reads your pre-review before opening the project, to know what they're looking at and what to check. You do NOT decide anything: never say whether to approve or reject, and never suggest an hours number.
+	b.WriteString(`You are pre-reviewing projects shipped to Crossroads, a Hack Club program where teenagers build software or hardware projects, track their time (with Hackatime for software, and in a journal for hardware design), and ship them for review. A human reviewer reads your pre-review before opening the project, to know what they're looking at and what to check. You do NOT decide anything: never say whether to approve or reject, and never suggest an hours number.
 
 `)
 	if script {
@@ -172,7 +174,14 @@ func (a *API) prereviewShip(ctx context.Context, id int64, settings db.ReviewSet
 	line("Repo: %s", orNone(deref(p.RepoUrl)))
 	line("Demo link: %s", orNone(deref(p.DemoUrl)))
 	line("Shipped: %s", s.SubmittedAt.UTC().Format("2006-01-02"))
-	line("Time claimed by this ship: %s, on the Hackatime projects %s", hoursText(int(s.NewSeconds)), strings.Join(s.HackatimeProjects, ", "))
+	ship := projectkind.OfShip(s)
+	if ship == projectkind.JournalMdShip {
+		line("Time claimed by this ship: none. A hardware project in JOURNAL.md mode: its journal is the JOURNAL.md in its repo, and reviewers read it there and set the hours.")
+	} else if ship == projectkind.JournalShip {
+		line("Time claimed by this ship: %s, from the journal entries below (a hardware project: its time comes from its journal, not Hackatime)", hoursText(int(s.NewSeconds)))
+	} else {
+		line("Time claimed by this ship: %s, on the Hackatime projects %s", hoursText(int(s.NewSeconds)), strings.Join(s.HackatimeProjects, ", "))
+	}
 	line("This ship covers work from %s to %s.", report.WindowStart.UTC().Format("2006-01-02"), s.CountedAt.UTC().Format("2006-01-02"))
 	if report.Hackatime != nil {
 		var per []string
@@ -186,6 +195,12 @@ func (a *API) prereviewShip(ctx context.Context, id int64, settings db.ReviewSet
 		line("\nWhat changed since the project was last approved, by the maker:\n%s", *s.Changes)
 	}
 	line("\nNotes to reviewers, by the maker:\n%s", orNone(deref(s.NotesForReviewers)))
+	if ship == projectkind.JournalShip {
+		line("\nJournal entries this ship claims, by the maker (%d):", len(report.Journal))
+		for _, e := range report.Journal {
+			line("\n## %s (%s)\n%s", e.Title, hoursText(int(e.Seconds)), cut(e.Body, journalEntryLimit))
+		}
+	}
 
 	if gh := report.GitHub; gh != nil {
 		line("\nGitHub: %s, created %s, %d commits in all%s%s", cmp.Or(gh.Language, "no main language"), gh.CreatedAt.UTC().Format("2006-01-02"), gh.TotalCommits,

@@ -38,6 +38,7 @@ import (
 
 	"github.com/scherepi/crossroads-backend/audit"
 	"github.com/scherepi/crossroads-backend/db"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/respond"
 )
 
@@ -253,8 +254,10 @@ func (a *API) skProjects(r *http.Request, projects []db.Project, owners []db.Use
 			HackatimeProjectKeys: []string{}, HackatimeStartDate: p.CountsFrom(a.HoursStart).UTC().Format(time.DateOnly),
 			Tags: []skTag{}, Ships: []skShip{}, Metadata: map[string]any{},
 		}
+		// Links on a project whose time doesn't come from Hackatime count
+		// for nothing.
 		for _, l := range links {
-			if l.ProjectID == p.ID {
+			if l.ProjectID == p.ID && projectkind.Of(p).Hackatime() {
 				sp.HackatimeProjectKeys = append(sp.HackatimeProjectKeys, l.HackatimeProject)
 			}
 		}
@@ -460,6 +463,9 @@ func (a *API) skFetchProjectDetail(w http.ResponseWriter, r *http.Request, input
 				Name: "hours_override_reason", Label: "Why more hours than Hackatime tracked?", Type: "markdown",
 				Placeholder: "Only if you're approving more than the hours submitted. HQ will have to sign it off.",
 			}}
+			if review.Submission.Journal {
+				ship.ApproveFields[3].Label = "Why more hours than its journal claims?"
+			}
 		}
 		project.Ships[i] = ship
 	}
@@ -580,6 +586,8 @@ func skEventFrom(e db.ShipEvent, actor string, actorName string) skEvent {
 			out.Summary, out.Tone = "rejection undone and put back in review by "+actorName, "warning"
 		case db.ShipEventKindTimeUpdated:
 			out.Summary = fmt.Sprintf("time updated to %.2fh by its maker, with what they tracked since shipping", *hours())
+		case db.ShipEventKindNote:
+			out.Summary = "told its maker"
 		}
 		for _, text := range []*string{e.Message, e.Internal} {
 			if text != nil {
@@ -624,6 +632,25 @@ func (a *API) skFetchTimeline(w http.ResponseWriter, r *http.Request, input json
 	var events []skEvent
 	for _, s := range submissions {
 		fields := []skField2{{Label: "Hackatime projects", Value: strings.Join(s.HackatimeProjects, ", ")}}
+		// A ship of journal time shows the entries it claimed instead.
+		switch projectkind.OfShip(s) {
+		case projectkind.JournalMdShip:
+			// Its JOURNAL.md at the commit it was submitted at, with what
+			// changed since the last ship, is on the review page
+			// (journalmd.go).
+			where := "its repo"
+			if a.PublicURL != "" {
+				where = strings.TrimSuffix(a.PublicURL, "/") + "/review/" + strconv.FormatInt(s.ID, 10) + " (the Journal tab)"
+			}
+			fields = []skField2{{Label: "Time from", Value: "Its JOURNAL.md at the commit it was submitted at: " + where + ". Reviewers set the hours."}}
+		case projectkind.JournalShip:
+			entries, err := a.Queries.ListSubmissionJournalEntries(r.Context(), &s.ID)
+			if err != nil {
+				respond.ServerError(w, r, err)
+				return
+			}
+			fields = skJournalFields(entries)
+		}
 		if s.Changes != nil {
 			fields = append(fields, skField2{Label: "What changed", Value: *s.Changes})
 		}
@@ -668,6 +695,18 @@ func (a *API) skFetchTimeline(w http.ResponseWriter, r *http.Request, input json
 		events = []skEvent{}
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
+// skJournalFields are a ship's journal entries as Sidekick shows them: one
+// field each, with its date, title and time, and its Markdown. Sidekick
+// shows text only, so pictures are links; the review page on Crossroads
+// shows them.
+func skJournalFields(entries []db.JournalEntry) []skField2 {
+	fields := []skField2{{Label: "Time from", Value: fmt.Sprintf("Its journal: %d entr%s", len(entries), map[bool]string{true: "y", false: "ies"}[len(entries) == 1])}}
+	for _, e := range entries {
+		fields = append(fields, skField2{Label: "Journal: " + e.Title + " (" + hoursText(int(e.Seconds)) + ")", Value: e.Body})
+	}
+	return fields
 }
 
 func (a *API) skFetchUserNote(w http.ResponseWriter, r *http.Request, input json.RawMessage) {

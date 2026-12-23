@@ -19,10 +19,10 @@ func (e *env) withLapse(t *testing.T) {
 	e.api.Lapse = lapse.New(lapse.Config{BaseURL: server.URL})
 }
 
-// hardwareNamed is a hardware project's body: no category.
+// hardwareNamed is a Lapse / Hackatime hardware project's body: no category.
 func hardwareNamed(name, hackatimeProject string) map[string]any {
 	body := projectNamed(name, hackatimeProject)
-	body["hardware"] = true
+	body["hardware"], body["journal_mode"] = true, "hackatime"
 	body["repo_url"] = "https://github.com/dev-example/" + name
 	delete(body, "category")
 	return body

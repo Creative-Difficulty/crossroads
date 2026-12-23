@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/scherepi/crossroads-backend/db"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/unified"
 )
 
@@ -36,7 +37,7 @@ func (a *API) unifiedPreview(ctx context.Context, row db.GetSubmissionForReviewR
 		return nil, nil
 	}
 	r := unified.Review{
-		HackatimeProjects: s.HackatimeProjects, HackatimeSeconds: s.HackatimeSeconds, NewSeconds: s.NewSeconds,
+		Ship: projectkind.OfShip(s), HackatimeProjects: s.HackatimeProjects, LegacyHackatimeSeconds: s.LegacyHackatimeSeconds, HackatimeSeconds: s.HackatimeSeconds, NewSeconds: s.NewSeconds,
 		ApprovedSeconds: *s.ApprovedSeconds, HoursStart: project.CountsFrom(a.HoursStart), CountedAt: s.CountedAt,
 		ReviewerSeconds: *s.ApprovedSeconds, TechnicalFeatures: deref(s.TechnicalFeatures), Notes: deref(s.InternalNotes),
 		OverrideReason: deref(s.OverrideReason), FraudReasons: s.FraudReasons,

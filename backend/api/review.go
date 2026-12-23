@@ -80,27 +80,31 @@ func activeClaim(claimedBy *int64, expires *time.Time, name string) *claimJSON {
 }
 
 type queueItemJSON struct {
-	ID                int64      `json:"id"` // submission ID
-	ProjectID         int64      `json:"project_id"`
-	ProjectName       string     `json:"project_name"`
-	Category          *string    `json:"category"`      // null if its maker hasn't picked one; 'cad' or null for hardware
-	RepoLanguage      *string    `json:"repo_language"` // null if GitHub hasn't said
-	Hardware          bool       `json:"hardware"`
-	UserID            int64      `json:"user_id"`
-	UserName          string     `json:"user_name"`  // can be one they chose
-	FirstName         string     `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
-	LastName          string     `json:"last_name"`
-	SlackID           *string    `json:"slack_id"`
-	Status            string     `json:"status"`
-	HackatimeProjects []string   `json:"hackatime_projects"`
-	NewSeconds        int32      `json:"new_seconds"`
-	ApprovedSeconds   *int32     `json:"approved_seconds"`
-	SubmittedAt       time.Time  `json:"submitted_at"`
-	ReviewedAt        *time.Time `json:"reviewed_at"`
-	ReviewerName      *string    `json:"reviewer_name"`
-	FraudReasons      []string   `json:"fraud_reasons"`
-	OverrideReason    *string    `json:"override_reason"` // set when it's approved for more than Hackatime tracked
-	Priority          bool       `json:"priority"`
+	ID                int64    `json:"id"` // submission ID
+	ProjectID         int64    `json:"project_id"`
+	ProjectName       string   `json:"project_name"`
+	Category          *string  `json:"category"`      // null if its maker hasn't picked one; 'cad' or null for hardware
+	RepoLanguage      *string  `json:"repo_language"` // null if GitHub hasn't said
+	Hardware          bool     `json:"hardware"`
+	UserID            int64    `json:"user_id"`
+	UserName          string   `json:"user_name"`  // can be one they chose
+	FirstName         string   `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName          string   `json:"last_name"`
+	SlackID           *string  `json:"slack_id"`
+	Status            string   `json:"status"`
+	HackatimeProjects []string `json:"hackatime_projects"`
+	NewSeconds        int32    `json:"new_seconds"`
+	// Where its time came from, which can differ from its project's kind
+	// after a reviewer moved it: a journal ship, and in JOURNAL.md mode.
+	Journal         bool       `json:"journal"`
+	JournalMd       bool       `json:"journal_md"`
+	ApprovedSeconds *int32     `json:"approved_seconds"`
+	SubmittedAt     time.Time  `json:"submitted_at"`
+	ReviewedAt      *time.Time `json:"reviewed_at"`
+	ReviewerName    *string    `json:"reviewer_name"`
+	FraudReasons    []string   `json:"fraud_reasons"`
+	OverrideReason  *string    `json:"override_reason"` // set when it's approved for more than Hackatime tracked
+	Priority        bool       `json:"priority"`
 	// A re-ship of a project approved before, and what its maker says changed.
 	Reship      bool       `json:"reship"`
 	Changes     *string    `json:"changes"`
@@ -198,6 +202,8 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 			Category:          row.Category,
 			RepoLanguage:      nonEmpty(deref(row.RepoLanguage)),
 			Hardware:          row.Hardware,
+			Journal:           row.Journal,
+			JournalMd:         row.JournalCommit != nil,
 			UserID:            row.UserID,
 			UserName:          row.UserName,
 			FirstName:         row.FirstName,
@@ -564,6 +570,27 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Server-Timing", serverTiming(report.Timings))
 	}
+	// A ship of journal time's entries: the database's, so they come without
+	// the evidence too.
+	var journal []journalEntryJSON
+	if row.Submission.Journal {
+		if journal, err = a.submissionJournal(r.Context(), row.Submission.ID); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+	}
+	// A JOURNAL.md mode ship's pinned commit, and the last ship's before it,
+	// which the review page reads with GET /api/journal-md/{sha}.
+	var journalMd *reviewJournalMdJSON
+	if s := row.Submission; s.JournalCommit != nil {
+		journalMd = &reviewJournalMdJSON{Repo: deref(s.JournalRepo), Commit: *s.JournalCommit}
+		// submissions are newest first.
+		if i := slices.IndexFunc(submissions, func(e db.Submission) bool {
+			return e.ID < s.ID && e.Status == db.SubmissionStatusApproved && e.JournalCommit != nil
+		}); i >= 0 {
+			journalMd.Last = &reviewJournalMdShipJSON{Commit: *submissions[i].JournalCommit, SubmittedAt: submissions[i].SubmittedAt}
+		}
+	}
 	// The pre-review, for those who can see them (prereview.go).
 	var pre *prereviewJSON
 	seePrereviews := canSeePrereviews(viewer, settings)
@@ -684,6 +711,11 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		Excellence       *excellenceJSON `json:"excellence"`
 		CanDecide        bool            `json:"can_decide"`
 		CantDecideReason string          `json:"cant_decide_reason,omitempty"`
+		// A ship of journal time's entries, oldest first; omitted for a
+		// ship of Hackatime time.
+		Journal []journalEntryJSON `json:"journal,omitempty"`
+		// A JOURNAL.md mode ship's JOURNAL.md; omitted for any other.
+		JournalMd *reviewJournalMdJSON `json:"journal_md,omitempty"`
 	}{
 		Submission:    toReviewerSubmissionJSON(s),
 		Stage:         stageName(s.Status),
@@ -719,11 +751,28 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		TelescreenHackatimeURL: telescreenHackatimeURL(report.HackatimeUserID, s.HackatimeProjects),
 		UnifiedPreview:         preview,
 		Robert:                 robertState,
+		Journal:                journal,
+		JournalMd:              journalMd,
 		Claim:                  claim,
 		Excellence:             excellence,
 		CanDecide:              cantDecide == "",
 		CantDecideReason:       cantDecide,
 	})
+}
+
+// reviewJournalMdJSON is where a JOURNAL.md mode ship's JOURNAL.md is: its
+// repo and the commit it pinned, and the last ship of the project before it
+// that pinned one, to compare with (null if there's none, so all of it is
+// new). Read each with GET /api/journal-md/{commit}.
+type reviewJournalMdJSON struct {
+	Repo   string                   `json:"repo"`
+	Commit string                   `json:"commit"`
+	Last   *reviewJournalMdShipJSON `json:"last"`
+}
+
+type reviewJournalMdShipJSON struct {
+	Commit      string    `json:"commit"`
+	SubmittedAt time.Time `json:"submitted_at"`
 }
 
 // serverTiming writes how long each outside service took as a Server-Timing

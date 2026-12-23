@@ -17,6 +17,7 @@ import (
 
 	"github.com/scherepi/crossroads-backend/airtable"
 	"github.com/scherepi/crossroads-backend/db"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"github.com/scherepi/crossroads-backend/unified"
 )
 
@@ -156,6 +157,16 @@ func (s *Syncer) submissionFields(row db.ListSubmissionsToSyncRow) airtable.Fiel
 			hackatimeProjects, project.CountsFrom(s.HoursStart).UTC().Format(time.DateOnly), sub.CountedAt.UTC().Format(time.DateOnly)),
 		"Justification - Submitter Hackatime ID": user.SlackID,
 	}
+	// A journal ship's time came from its journal, not Hackatime, whatever
+	// its project is now.
+	if sub.Journal {
+		from := "its journal on Crossroads"
+		if projectkind.OfShip(sub) == projectkind.JournalMdShip {
+			from = "the JOURNAL.md in its repo"
+		}
+		f["Justification - Hackatime Project Name(s) + Date Range(s)"] = "None: this ship's time came from " + from + ", up to " +
+			sub.CountedAt.UTC().Format(time.DateOnly)
+	}
 	if project.ScreenshotUrl != nil {
 		f["Screenshot"] = []map[string]string{{"url": *project.ScreenshotUrl}}
 	}
@@ -195,7 +206,7 @@ func (s *Syncer) justification(row db.ListSubmissionsToSyncRow) string {
 func ReviewOf(row db.ListSubmissionsToSyncRow, hoursStart time.Time) unified.Review {
 	sub := row.Submission
 	r := unified.Review{
-		HackatimeProjects: sub.HackatimeProjects, HackatimeSeconds: sub.HackatimeSeconds, NewSeconds: sub.NewSeconds,
+		Ship: projectkind.OfShip(sub), HackatimeProjects: sub.HackatimeProjects, LegacyHackatimeSeconds: sub.LegacyHackatimeSeconds, HackatimeSeconds: sub.HackatimeSeconds, NewSeconds: sub.NewSeconds,
 		ApprovedSeconds: *sub.ApprovedSeconds, HoursStart: row.Project.CountsFrom(hoursStart), CountedAt: sub.CountedAt,
 		ReviewerName: row.ReviewerName, ReviewerSeconds: *sub.ApprovedSeconds,
 		ReviewerDeflation: deref(row.ReviewerDeflation), TechnicalFeatures: deref(sub.TechnicalFeatures),

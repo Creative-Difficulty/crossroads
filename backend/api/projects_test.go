@@ -19,6 +19,7 @@ import (
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
 	"github.com/scherepi/crossroads-backend/db/dbtest"
+	"github.com/scherepi/crossroads-backend/devgithub"
 	"github.com/scherepi/crossroads-backend/hackatime"
 	"github.com/scherepi/crossroads-backend/hca"
 )
@@ -45,6 +46,19 @@ type fakeHackatime struct {
 	convicted map[string]bool
 	// beforeStats, if set, runs at the start of every request.
 	beforeStats func(*http.Request)
+	// spans is coding at known times (Slack ID → Hackatime project), for
+	// heartbeats/spans. Anyone not in it gets a 404 there.
+	spans map[string]map[string][]hackatime.Span
+}
+
+// addSpan records seconds of coding on a Hackatime project from start.
+func (f *fakeHackatime) addSpan(slackID, project string, start time.Time, seconds int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.spans[slackID] == nil {
+		f.spans[slackID] = map[string][]hackatime.Span{}
+	}
+	f.spans[slackID][project] = append(f.spans[slackID][project], hackatime.Span{Start: start, End: start.Add(time.Duration(seconds) * time.Second)})
 }
 
 // fakeOverlap is time that counted toward two Hackatime projects at once. A
@@ -91,6 +105,20 @@ func (f *fakeHackatime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	parts := strings.Split(r.URL.Path, "/") // "", api, v1, users, {slack ID}, stats
+	if len(parts) == 7 && parts[5]+"/"+parts[6] == "heartbeats/spans" && f.spans[parts[4]] != nil {
+		start, _ := time.Parse(time.RFC3339, r.URL.Query().Get("start_date"))
+		end, _ := time.Parse(time.RFC3339, r.URL.Query().Get("end_date"))
+		out := []map[string]float64{}
+		for _, name := range strings.Split(r.URL.Query().Get("filter_by_project"), ",") {
+			for _, s := range f.spans[parts[4]][name] {
+				if !s.Start.Before(start) && !s.End.After(end) {
+					out = append(out, map[string]float64{"start_time": float64(s.Start.Unix()), "duration": s.End.Sub(s.Start).Seconds()})
+				}
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"spans": out})
+		return
+	}
 	if len(parts) != 6 || parts[5] != "stats" {
 		http.NotFound(w, r)
 		return
@@ -164,6 +192,7 @@ type env struct {
 	verification *fakeVerification
 	router       http.Handler
 	api          *api.API
+	github       *devgithub.Fake // set by withOutsideChecks
 }
 
 // fakeVerification stands in for Hack Club Auth's verification check. It
@@ -194,7 +223,7 @@ func newEnv(t *testing.T) *env {
 	pool := dbtest.New(t)
 	fake := &fakeHackatime{
 		start: hoursStart, seconds: map[string]map[string]int{}, sinceLater: map[string]map[string]int{},
-		private: map[string]bool{}, convicted: map[string]bool{}, ai: map[string]map[string]int{},
+		private: map[string]bool{}, convicted: map[string]bool{}, ai: map[string]map[string]int{}, spans: map[string]map[string][]hackatime.Span{},
 	}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
@@ -281,6 +310,17 @@ type project struct {
 	OwnerUnsubmitted   *int         `json:"owner_unsubmitted_seconds"`
 	HackatimeError     string       `json:"hackatime_error"`
 	Submissions        []submission `json:"submissions"`
+
+	Hardware               bool           `json:"hardware"`
+	JournalMd              bool           `json:"journal_md"`
+	JournalMode            *string        `json:"journal_mode"`
+	TypeFixed              bool           `json:"type_fixed"`
+	KindLocked             string         `json:"kind_locked"`
+	JournalModeFixed       string         `json:"journal_mode_fixed"`
+	MovedByReviewerAt      *time.Time     `json:"moved_by_reviewer_at"`
+	Journal                []journalEntry `json:"journal"`
+	LegacyHackatimeSeconds *int           `json:"legacy_hackatime_seconds"`
+	LegacyHackatimeCutoff  *time.Time     `json:"legacy_hackatime_cutoff"`
 }
 
 type submission struct {
@@ -291,6 +331,14 @@ type submission struct {
 	Changes           *string   `json:"changes"`
 	SubmittedAt       time.Time `json:"submitted_at"`
 	CountedAt         time.Time `json:"counted_at"`
+
+	Journal                bool     `json:"journal"`
+	HackatimeProjects      []string `json:"hackatime_projects"`
+	LegacyHackatimeSeconds *int     `json:"legacy_hackatime_seconds"`
+	Messages               []struct {
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
+	} `json:"messages"`
 }
 
 type apiError struct {

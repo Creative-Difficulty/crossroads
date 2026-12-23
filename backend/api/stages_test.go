@@ -593,7 +593,7 @@ func TestApprovingMoreThanHackatime(t *testing.T) {
 	user, id := e.shipFor(t, "U1", 3)
 
 	status, result := e.decide(t, reviewer, id, map[string]any{"action": "approve", "approved_seconds": 5 * 3600})
-	if status != http.StatusUnprocessableEntity || !strings.Contains(result.Error, "say why") {
+	if status != http.StatusUnprocessableEntity || !strings.Contains(result.Error, "Say why you're going over") {
 		t.Errorf("going over without a reason: got %d %q, want 422", status, result.Error)
 	}
 	status, result = e.decide(t, reviewer, id, map[string]any{"action": "approve", "approved_seconds": 5 * 3600,

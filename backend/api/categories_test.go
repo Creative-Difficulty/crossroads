@@ -165,7 +165,7 @@ func TestReviewQueueCategoriesAndLanguages(t *testing.T) {
 	e.mustCall(t, ana, http.StatusOK, "GET", "/api/review/submissions/"+itoa(old), nil, &detail)
 	var notes []string
 	for _, ev := range detail.Events {
-		if ev.Kind == "comment" && ev.Message != nil {
+		if ev.Kind == "note" && ev.Message != nil {
 			notes = append(notes, *ev.Message)
 		}
 	}

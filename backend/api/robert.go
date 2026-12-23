@@ -144,6 +144,8 @@ func (a *API) sendToRobert(ctx context.Context, id int64) error {
 	switch {
 	case owner.SlackID == nil || *owner.SlackID == "":
 		return a.handBack(ctx, id, "its maker has no Slack ID, so Robert can't tell who they are")
+	case s.Journal:
+		return a.handBack(ctx, id, "it claims time from a hardware journal, not Hackatime, so Robert has no time to check")
 	case len(s.HackatimeProjects) == 0:
 		return a.handBack(ctx, id, "it has no Hackatime projects, so Robert has no time to check")
 	case len(s.HackatimeProjects) > 50:

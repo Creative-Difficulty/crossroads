@@ -38,7 +38,7 @@ func TestHardwareBank(t *testing.T) {
 		user := e.newUser(t, slackID)
 		body := projectNamed("p-"+slackID, "ht-"+slackID)
 		body["repo_url"] = "https://github.com/dev-example/pcb-" + slackID
-		body["hardware"] = true
+		body["hardware"], body["journal_mode"] = true, "hackatime"
 		delete(body, "category")
 		p := e.createProject(t, user, body)
 		return e.submitHours(t, user, slackID, p, "ht-"+slackID, 3600)
@@ -82,9 +82,10 @@ func TestHardwareBank(t *testing.T) {
 	if b := bank("ana").Bank; b.Queue != 5 || b.Unlocked || b.Reviews != 1 || b.Tickets != 1 {
 		t.Fatalf("after one hardware approval and a software one: %+v", b)
 	}
-	// Switching the project to software afterwards doesn't take it back out.
-	if _, err := e.pool.Exec(context.Background(), `update projects set hardware = false, category = 'other'
-		where id = (select project_id from submissions where id = $1)`, ships[0]); err != nil {
+	// Switching the project to software afterwards doesn't take it back out
+	// (past the rule that an approved project can't switch).
+	if _, err := e.pool.Exec(context.Background(), `begin; set local session_replication_role = replica;
+		update projects set hardware = false, category = 'other' where id = (select project_id from submissions where id = `+itoa(ships[0])+`); commit`); err != nil {
 		t.Fatal(err)
 	}
 	if b := bank("ana").Bank; b.Reviews != 1 || b.Tickets != 1 {

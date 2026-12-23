@@ -2,7 +2,9 @@ package unified
 
 import (
 	"encoding/json"
+	"github.com/scherepi/crossroads-backend/projectkind"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,6 +85,36 @@ func TestFormulaString(t *testing.T) {
 	for in, want := range cases {
 		if got := formulaString(in); got != want {
 			t.Errorf("formulaString(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestJournalJustification(t *testing.T) {
+	text := Justification(Review{
+		Ship: projectkind.JournalShip, NewSeconds: 7200, ApprovedSeconds: 9000, ReviewerName: "Ana", ReviewerSeconds: 9000,
+		CountedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), OverrideReason: "Soldering", HQName: "Hal",
+	})
+	for _, want := range []string{
+		"Journal: 2.00h of time in the project's journal entries on Crossroads up to 2026-12-01, which no earlier ship claimed (this ship's time came from its journal, not Hackatime).",
+		"More than its journal claimed (2.50h of 2.00h), because: Soldering.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Hackatime:") {
+		t.Errorf("a journal ship's justification mentions Hackatime time:\n%s", text)
+	}
+	md := Justification(Review{Ship: projectkind.JournalMdShip, CountedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)})
+	if want := "which the reviewer read there to count the hours (this ship's time came from its JOURNAL.md, not Hackatime)."; !strings.Contains(md, want) || strings.Contains(md, "Hackatime:") {
+		t.Errorf("a JOURNAL.md ship's justification, want %q and no Hackatime time:\n%s", want, md)
+	}
+	// One carrying over Hackatime time from before journals.
+	carried := int32(4 * 3600)
+	md = Justification(Review{Ship: projectkind.JournalMdShip, HackatimeProjects: []string{"rover"}, LegacyHackatimeSeconds: &carried, ReviewerName: "Ana", ReviewerSeconds: 6 * 3600, OverrideReason: "2h of soldering"})
+	for _, want := range []string{"counted its 4.00h there", "Hours the reviewer counted in the JOURNAL.md and on Hackatime (6.00h): 2h of soldering."} {
+		if !strings.Contains(md, want) || strings.Contains(md, "not Hackatime") {
+			t.Errorf("a ship carrying Hackatime time over, want %q:\n%s", want, md)
 		}
 	}
 }

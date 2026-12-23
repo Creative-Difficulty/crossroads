@@ -23,6 +23,7 @@ func (e *env) withOutsideChecks(t *testing.T) {
 	server := httptest.NewServer(fake.Routes())
 	t.Cleanup(server.Close)
 	e.api.GitHub = github.New(github.Config{BaseURL: server.URL})
+	e.github = fake
 	e.api.Links = linkcheck.Dev{}
 	e.api.Unified = unified.Dev{}
 	e.api.HoursStart = fake.HoursStart
@@ -40,7 +41,8 @@ func (e *env) shipLinks(t *testing.T, slackID, repo, demo string) (*db.User, int
 }
 
 type checksDetail struct {
-	Checks []struct {
+	Journal []journalEntry `json:"journal"`
+	Checks  []struct {
 		ID      string `json:"id"`
 		Status  string `json:"status"`
 		Summary string `json:"summary"`

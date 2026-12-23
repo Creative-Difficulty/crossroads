@@ -78,11 +78,13 @@ func TestSoftAndHardRejects(t *testing.T) {
 	if !p.ResubmitBlocked {
 		t.Error("the project doesn't say it can't be shipped again")
 	}
-	// Its Hackatime time stays with it, so it can't be shipped on another project.
-	if status := e.call(t, user, "PATCH", "/api/projects/"+itoa(projectID), map[string]any{"hackatime_projects": []string{}}, nil); status != http.StatusConflict {
-		t.Errorf("unlinking its Hackatime projects: %d, want 409", status)
+	// It stays as reviewers saw it: nothing about it can change, its Hackatime
+	// projects included, so their time can't be shipped on another project.
+	for _, change := range []map[string]any{{"hackatime_projects": []string{}}, {"name": "Renamed"}} {
+		if status := e.call(t, user, "PATCH", "/api/projects/"+itoa(projectID), change, nil); status != http.StatusForbidden {
+			t.Errorf("changing %v after a hard reject: %d, want 403", change, status)
+		}
 	}
-	e.mustCall(t, user, http.StatusOK, "PATCH", "/api/projects/"+itoa(projectID), map[string]any{"name": "Renamed"}, nil)
 
 	// The ship page says who blocked it and why. It's still one rejection.
 	var detail struct {

@@ -19,12 +19,8 @@ func TestHardwareProjects(t *testing.T) {
 	user := e.newUser(t, "U1")
 
 	// A hardware project ships without a category, and can't be given one.
-	body := projectNamed("stand", "ht-stand")
-	body["repo_url"] = "https://github.com/dev-example/cad-stand"
-	body["hardware"] = true
-	delete(body, "category")
-	p := e.createProject(t, user, body)
-	path := "/api/projects/" + itoa(p.ID)
+	p := e.newHardware(t, user, "cad-stand", false)
+	path := "/api/projects/" + itoa(p)
 	var got hardwareProject
 	e.mustCall(t, user, http.StatusOK, "GET", path, nil, &got)
 	if !got.Hardware || got.Category != nil {
@@ -36,26 +32,22 @@ func TestHardwareProjects(t *testing.T) {
 	}
 
 	// Shipping works out that its repo is only CAD.
-	e.submitHours(t, user, "U1", p, "ht-stand", 3600)
+	e.shipJournal(t, user, p, 3600)
 	e.mustCall(t, user, http.StatusOK, "GET", path, nil, &got)
 	if !got.Hardware || got.Category == nil || *got.Category != "cad" {
 		t.Errorf("after shipping a CAD-only repo: %+v", got)
 	}
 
 	// A board with firmware isn't.
-	body = projectNamed("board", "ht-board")
-	body["repo_url"] = "https://github.com/dev-example/pcb-board"
-	body["hardware"] = true
-	delete(body, "category")
-	board := e.createProject(t, user, body)
-	e.submitHours(t, user, "U1", board, "ht-board", 3600)
-	e.mustCall(t, user, http.StatusOK, "GET", "/api/projects/"+itoa(board.ID), nil, &got)
+	board := e.newHardware(t, user, "pcb-board", false)
+	e.shipJournal(t, user, board, 3600)
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/projects/"+itoa(board), nil, &got)
 	if !got.Hardware || got.Category != nil {
 		t.Errorf("after shipping a board: %+v", got)
 	}
 
 	// Switching either way clears the category.
-	body = projectNamed("racer", "ht-racer")
+	body := projectNamed("racer")
 	body["category"] = "game"
 	racer := e.createProject(t, user, body)
 	racerPath := "/api/projects/" + itoa(racer.ID)
@@ -77,12 +69,8 @@ func TestHardwareQueue(t *testing.T) {
 	shipHardware := func(slackID, repo string) (ship, project int64) {
 		t.Helper()
 		user := e.newUser(t, slackID)
-		body := projectNamed("p-"+slackID, "ht-"+slackID)
-		body["repo_url"] = "https://github.com/dev-example/" + repo
-		body["hardware"] = true
-		delete(body, "category")
-		p := e.createProject(t, user, body)
-		return e.submitHours(t, user, slackID, p, "ht-"+slackID, 3600), p.ID
+		p := e.newHardware(t, user, repo, false)
+		return e.shipJournal(t, user, p, 3600), p
 	}
 	board, boardProject := shipHardware("U2", "pcb-board")
 	stand, _ := shipHardware("U3", "cad-stand")
@@ -146,8 +134,9 @@ func TestHardwareQueue(t *testing.T) {
 		t.Errorf("Next in software CAD: got %d, want nothing", got)
 	}
 
-	// A reviewer moves a ship that's in the wrong queue, and its maker is
-	// told. Moving it clears its category.
+	// A reviewer moves a project that's the wrong kind, and its ship waiting
+	// for review moves with it; its maker is told. Moving it clears its
+	// category; its Hackatime projects stay linked, unused while it's hardware.
 	path := "/api/review/projects/" + itoa(softwareProject)
 	var moved hardwareProject
 	e.mustCall(t, ana, http.StatusOK, "PATCH", path, map[string]any{"hardware": true}, &moved)
@@ -166,20 +155,25 @@ func TestHardwareQueue(t *testing.T) {
 	e.mustCall(t, ana, http.StatusOK, "GET", "/api/review/submissions/"+itoa(software), nil, &detail)
 	var notes []string
 	for _, ev := range detail.Events {
-		if ev.Kind == "comment" && ev.Message != nil {
+		if ev.Kind == "note" && ev.Message != nil {
 			notes = append(notes, *ev.Message)
 		}
 	}
 	if want := []string{
-		"A reviewer changed the project to Hardware (it was Software).",
-		"A reviewer changed the project to Software (it was Hardware) and the category to Game.",
+		"A reviewer moved this project to hardware (it was software). Ship #1 moved to the hardware queue with it and is still reviewed on its 1h from Hackatime (ht-U1). " +
+			"Pick how this project tracks its time on the project page before you ship it again.",
+		"A reviewer moved this project to software (it was hardware) and changed the category to Game. ht-U1 counts again.",
 	}; !slices.Equal(notes, want) {
 		t.Errorf("notes to the maker: %q", notes)
 	}
 
-	// A board moved to software has no category until a reviewer picks one.
-	e.mustCall(t, ana, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(boardProject), map[string]any{"hardware": false}, &moved)
-	if moved.Hardware || moved.Category != nil {
+	// A board moved to software needs a category, or it couldn't ship.
+	var refused apiError
+	if status := e.call(t, ana, "PATCH", "/api/review/projects/"+itoa(boardProject), map[string]any{"hardware": false}, &refused); status != http.StatusUnprocessableEntity || !strings.Contains(refused.Error, "Pick a category") {
+		t.Errorf("moving the board to software without a category: %d %q", status, refused.Error)
+	}
+	e.mustCall(t, ana, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(boardProject), map[string]any{"hardware": false, "category": "other"}, &moved)
+	if moved.Hardware || moved.Category == nil || *moved.Category != "other" {
 		t.Errorf("the board after moving to software: %+v", moved)
 	}
 }
