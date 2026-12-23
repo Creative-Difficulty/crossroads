@@ -112,8 +112,11 @@ where users.role = 'participant'
 -- was shipped again is left out: the newer ship claims its hours again. A
 -- ship is in one place at a time; cut hours (approved below what the ship
 -- claimed) leave the ship where it is, so they count the ships they affect.
+-- A JOURNAL.md ship claims no time, so it counts as the hours it was approved
+-- at, once it is.
 with ships as (
-    select submissions.status, submissions.new_seconds, submissions.approved_seconds, submissions.unified_submitted_at,
+    select submissions.status, submissions.journal_commit, submissions.legacy_hackatime_seconds,
+        case when submissions.journal_commit is null then submissions.new_seconds else coalesce(submissions.approved_seconds, 0) end as new_seconds, submissions.approved_seconds, submissions.unified_submitted_at,
         coalesce((
             select e.blocks_resubmit from ship_events e
             where e.submission_id = submissions.id and e.kind = 'rejection'
@@ -129,10 +132,16 @@ with ships as (
         ))
 )
 select
-    (select coalesce(sum(project_activity.seconds), 0) from project_activity
+    ((select coalesce(sum(project_activity.seconds), 0) from project_activity
         join projects on projects.id = project_activity.project_id
         join users on users.id = projects.user_id
-        where users.role = 'participant')::bigint as logged_seconds,
+        where users.role = 'participant')
+    + (select coalesce(sum(journal_entries.seconds), 0) from journal_entries
+        join projects on projects.id = journal_entries.project_id
+        join users on users.id = projects.user_id
+        where users.role = 'participant')
+    -- Without the Hackatime time from before journals, which is counted above.
+    + coalesce(sum(greatest(new_seconds - coalesce(legacy_hackatime_seconds, 0), 0)) filter (where journal_commit is not null), 0))::bigint as logged_seconds,
     count(*)::bigint as shipped_ships,
     coalesce(sum(new_seconds), 0)::bigint as shipped_seconds,
     count(*) filter (where status = 'pending')::bigint as review_ships,
@@ -159,7 +168,7 @@ from ships;
 -- name: ParticipantFunnel :one
 -- How far participants have got, all time: each counted at every step they
 -- reached (the admin Stats tab, like Stardance's user funnel). Logged time is
--- the activity poller's, on linked projects; the rail pass is the shop item
+-- the activity poller's, on linked projects, or a journal's; the rail pass is the shop item
 -- of kind 'ticket', in any order not cancelled.
 select
     count(*)::bigint as signed_up,
@@ -167,10 +176,15 @@ select
         select 1 from projects p where p.user_id = u.id
     ))::bigint as made_project,
     count(*) filter (where exists (
-        select 1 from projects p join project_hackatime_projects h on h.project_id = p.id where p.user_id = u.id
+        select 1 from projects p left join project_hackatime_projects h on h.project_id = p.id
+        where p.user_id = u.id and (h.project_id is not null or p.hardware and p.journal_mode in ('crossroads', 'journal_md'))
     ))::bigint as linked_hackatime,
     count(*) filter (where exists (
         select 1 from projects p join project_activity a on a.project_id = p.id where p.user_id = u.id and a.seconds > 0
+    ) or exists (
+        select 1 from projects p join journal_entries e on e.project_id = p.id where p.user_id = u.id
+    ) or exists (
+        select 1 from projects p join submissions s on s.project_id = p.id where p.user_id = u.id and s.journal_commit is not null
     ))::bigint as logged_time,
     count(*) filter (where exists (
         select 1 from projects p join submissions s on s.project_id = p.id where p.user_id = u.id

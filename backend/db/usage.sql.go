@@ -74,10 +74,10 @@ select users.id, users.name,
         select 1 from ship_events later
         where later.submission_id = d.submission_id and later.kind = 'sent_back' and later.id > d.id
     ))::bigint as approvals_sent_back,
-    coalesce(sum(d.seconds) filter (where d.stage = 'pending' and d.kind = 'approval'), 0)::bigint as seconds_approved,
+    coalesce(sum(d.seconds) filter (where d.stage = 'pending' and d.kind = 'approval' and s.journal_commit is null), 0)::bigint as seconds_approved,
     coalesce(sum(s.new_seconds) filter (where d.stage = 'pending' and d.kind = 'approval'), 0)::bigint as seconds_claimed,
     count(*) filter (where d.deflation_reason is not null)::bigint as deflated,
-    count(*) filter (where d.stage = 'pending' and d.kind = 'approval' and d.seconds > s.new_seconds)::bigint as over_hackatime,
+    count(*) filter (where d.stage = 'pending' and d.kind = 'approval' and d.seconds > s.new_seconds and s.journal_commit is null)::bigint as over_hackatime,
     coalesce(percentile_cont(0.5) within group (order by length(d.message)) filter (where d.message is not null), 0)::float8 as median_feedback_chars,
     count(opened.at)::bigint as timed,
     coalesce(percentile_cont(0.5) within group (order by extract(epoch from d.created_at - opened.at)) filter (where opened.at is not null), 0)::float8 as median_seconds
@@ -127,6 +127,7 @@ type ReviewerHabitsRow struct {
 // feedback they wrote, how often their approvals were sent back later, how
 // their hard rejects' checks came out, and how long each review took, from
 // first opening the ship (usage_events, within 6 hours before) to deciding.
+// A JOURNAL.md ship claims no time, so its hours aren't kept or over anything.
 func (q *Queries) ReviewerHabits(ctx context.Context, arg ReviewerHabitsParams) ([]ReviewerHabitsRow, error) {
 	rows, err := q.db.Query(ctx, reviewerHabits, arg.Starts, arg.Ends)
 	if err != nil {

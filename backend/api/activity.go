@@ -171,7 +171,7 @@ func hoursFlowFrom(f db.HoursFlowRow) hoursFlow {
 	notShipped := max(0, f.LoggedSeconds-f.ShippedSeconds)
 	waitingUnified := f.ApprovedSeconds - f.UnifiedSeconds
 	nodes := []flowNode{
-		{"logged", "Logged", "Hackatime time on linked projects", 0, "kept", f.LoggedSeconds, 0, false},
+		{"logged", "Logged", "Hackatime time on linked projects, and time in journals", 0, "kept", f.LoggedSeconds, 0, false},
 		{"shipped", "Shipped", "", 1, "kept", f.ShippedSeconds, f.ShippedShips, false},
 		{"not_shipped", "Not shipped yet", "", 1, "held", notShipped, 0, false},
 		{"signed_off", "Signed off by HQ", "what the ships claimed", 2, "kept", f.SignedOffSeconds, f.SignedOffShips, false},
@@ -180,7 +180,7 @@ func hoursFlowFrom(f db.HoursFlowRow) hoursFlow {
 		{"hq", "Waiting for HQ", "", 2, "held", f.HqSeconds, f.HqShips, false},
 		{"soft_rejected", "Rejected, soft", "not shipped again yet", 2, "held", f.SoftRejectedSeconds, f.SoftRejectedShips, false},
 		{"hard_rejected", "Rejected, hard", "blocked from shipping again", 2, "lost", f.HardRejectedSeconds, f.HardRejectedShips, false},
-		{"added", "Added over Hackatime", "approved with a reason", 2, "kept", f.AddedSeconds, 0, true},
+		{"added", "Added over what was claimed", "approved with a reason", 2, "kept", f.AddedSeconds, 0, true},
 		{"approved", "Approved", "", 3, "kept", f.ApprovedSeconds, f.SignedOffShips, false},
 		{"cut", "Cut by reviewers", "", 3, "lost", f.CutSeconds, f.CutShips, true},
 		{"unified", "In the Unified YSWS DB", "", 4, "kept", f.UnifiedSeconds, f.UnifiedShips, false},
@@ -220,7 +220,7 @@ func peopleFunnel(f db.ParticipantFunnelRow) []funnelStep {
 	return []funnelStep{
 		{"signed_up", "Signed up", f.SignedUp},
 		{"made_project", "Made a project", f.MadeProject},
-		{"linked_hackatime", "Linked Hackatime", f.LinkedHackatime},
+		{"linked_hackatime", "Set up time tracking", f.LinkedHackatime},
 		{"logged_time", "Logged time", f.LoggedTime},
 		{"shipped", "Shipped", f.Shipped},
 		{"approved", "Got hours signed off", f.Approved},

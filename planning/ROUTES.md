@@ -1296,7 +1296,8 @@ interface Activity {
     active_participants: number; // active (min_minutes) on at least one of them
   };
   // How far participants have got, all time: how many ever reached each
-  // step. keys: signed_up, made_project, linked_hackatime, logged_time,
+  // step. keys: signed_up, made_project, linked_hackatime (or keeps a
+  // journal), logged_time (on Hackatime or in a journal),
   // shipped, approved (a ship signed off), reached_goal (60 approved hours),
   // rail_pass (an order for it, not cancelled).
   people: { key: string; label: string; people: number }[];
