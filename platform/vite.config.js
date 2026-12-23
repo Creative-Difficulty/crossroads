@@ -21,11 +21,9 @@ export default defineConfig({
 		// The backend has no CORS and uses a same-site cookie, so the browser has
 		// to see the frontend and the backend on one origin. See
 		// planning/INTEGRATING.md. /dev only exists when the backend has DEV_MODE=1.
-		proxy: {
-			'/api': 'http://localhost:8080',
-			'/auth': 'http://localhost:8080',
-			'/uploads': 'http://localhost:8080',
-			'/dev': 'http://localhost:8080'
-		}
+		// The Host header is passed on as it is, so the backend's cross-site check
+		// sees the same origin as the browser when it's opened from another device
+		// (vite --host): plain http on a network address sends no Sec-Fetch-Site.
+		proxy: Object.fromEntries(['/api', '/auth', '/uploads', '/dev'].map((path) => [path, { target: 'http://localhost:8080', changeOrigin: false }]))
 	}
 });
