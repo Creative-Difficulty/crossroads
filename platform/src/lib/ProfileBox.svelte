@@ -7,10 +7,11 @@
 	//   session or the page around it;
 	// - a Content-Security-Policy that loads nothing from other sites (which
 	//   would tell them who's looking): styles written inline, pictures as
-	//   data: URLs or from Crossroads' own uploads;
+	//   data: URLs or from Crossroads' own uploads (on this site, or in R2);
 	// - and before it's drawn, the tags that could still go somewhere are
 	//   taken out (meta refreshes, links' destinations and the like).
 	import { page } from '$app/state';
+	import { session } from './session.svelte.js';
 
 	let {
 		html,
@@ -31,7 +32,9 @@
 		return styles + doc.body.innerHTML;
 	}
 
-	const csp = $derived(`default-src 'none'; style-src 'unsafe-inline'; img-src data: ${page.url.origin}/uploads/; font-src data:`);
+	// Uploads are on this site at /uploads/ (older ones, and all of them without
+	// R2), or in R2 at the address the backend gives as uploads_url.
+	const csp = $derived(`default-src 'none'; style-src 'unsafe-inline'; img-src data: ${page.url.origin}/uploads/ ${session.me?.uploads_url ?? ''}; font-src data:`);
 	const srcdoc = $derived(
 		`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">` +
 			`<style>html{font:15px/1.4 Georgia,'Times New Roman',serif;color:#2b2522}body{margin:8px;overflow-wrap:anywhere}img{max-width:100%}</style>` +

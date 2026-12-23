@@ -94,7 +94,7 @@ Removing dev mode means deleting or reverting each of these. The ✂ items exist
 5. **Launch data.** As an admin: special stamp types, box types and drops, milestones, shop items with the 1,800-stamp ticket. Set the first admin in the database (DEVELOPMENT.md).
 6. **The real design.** The app pages follow the Figma frames (home, project edit, project main) in a temporary form; finish them with the designer. The landing page is now the platform's `/` route, and its "Get Started" buttons go to `/signin`. Remove the Dev sign-in panel from `/signin` along with dev mode.
 7. **Gaps the frontend works around today:**
-   - screenshot uploads are stored on the backend's own disk (`UPLOADS_DIR`). In production that folder has to survive redeploys, and only works with one backend instance; otherwise move storage to S3 or the Hack Club CDN (`backend/uploads/`). Set `PUBLIC_URL` to the site's https address so upload URLs are right.
+   - uploaded images (screenshots, journal pictures) go to R2 only with `R2_BUCKET` set; without it they're stored on the backend's own disk (`UPLOADS_DIR`), which doesn't survive redeploys or work with more than one backend instance. Set `R2_BUCKET`, `R2_PUBLIC_URL` and the `AWS_*` keys in production.
    - participants can't see milestones ("next box at 30h")
    - the stamps-per-hour rate is worked out from the ticket price
    - `/api/me` has no address, so the shop can't show where an order will ship

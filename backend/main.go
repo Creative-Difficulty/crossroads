@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -169,11 +172,25 @@ func main() {
 	if err != nil || stampsPerHour <= 0 {
 		log.Fatal("STAMPS_PER_HOUR has to be set to a whole number above 0")
 	}
-	// Uploaded screenshots are stored on disk and served at /uploads/. Their
-	// URLs are absolute (project links have to be), built from publicURL.
+	// Uploaded images go to the R2 bucket R2_BUCKET, public at R2_PUBLIC_URL,
+	// with the AWS_* keys of its S3 API. Without one they're stored on disk and
+	// served at /uploads/, with absolute URLs (project links have to be)
+	// built from publicURL.
 	uploadStore := &uploads.Store{
 		Dir:     cmp.Or(os.Getenv("UPLOADS_DIR"), "data/uploads"),
 		BaseURL: strings.TrimSuffix(publicURL, "/") + "/uploads/",
+	}
+	if bucket := os.Getenv("R2_BUCKET"); bucket != "" {
+		publicURL, endpoint := os.Getenv("R2_PUBLIC_URL"), os.Getenv("AWS_ENDPOINT_URL_S3")
+		if !strings.HasPrefix(publicURL, "https://") || endpoint == "" {
+			log.Fatal("R2_BUCKET is set, so R2_PUBLIC_URL has to be its public https address, and AWS_ENDPOINT_URL_S3 its S3 API's")
+		}
+		uploadStore.Bucket = &uploads.Bucket{Name: bucket, PublicURL: publicURL, Client: s3.New(s3.Options{
+			Region: "auto", BaseEndpoint: &endpoint, RequestChecksumCalculation: aws.RequestChecksumCalculationWhenSupported,
+			Credentials: credentials.NewStaticCredentialsProvider(os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"), ""),
+		})}
+	} else if !devMode {
+		log.Print("R2_BUCKET isn't set, so uploaded images are stored on this server's disk, in UPLOADS_DIR")
 	}
 
 	// Sidekick is off in dev mode: dev data isn't for real reviewers.

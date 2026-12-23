@@ -37,7 +37,7 @@ type API struct {
 	Lapse         *lapse.Client  // timelapses (lapse.go); nil says Lapse isn't set up
 	HCA           *hca.Client    // for checking verification before purchases
 	StampsPerHour int            // paid for each approved hour
-	Uploads       *uploads.Store // project screenshots; nil turns uploading off
+	Uploads       *uploads.Store // screenshots and journal pictures; nil turns uploading off
 	HoursStart    time.Time      // when Hackatime time starts counting; activity before it isn't shown
 	// What onboarding last heard from Hackatime, per Slack ID (onboarding.go).
 	hackatimeChecks hackatimeCheckCache
@@ -150,7 +150,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Post("/assistant-actions/{actionID}/decline", a.declineAssistantAction)
 	r.Get("/community", a.community)
 	if a.Uploads != nil {
-		r.Post("/uploads", a.Uploads.Upload)
+		r.Post("/uploads", a.upload)
+		r.Delete("/uploads", a.deleteUpload)
 	}
 	r.Route("/projects", func(r chi.Router) {
 		r.Get("/", a.listProjects)
@@ -329,12 +330,18 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Where uploads are served, so profile boxes can let their pictures in.
+	uploadsURL := ""
+	if a.Uploads != nil {
+		uploadsURL = a.Uploads.URL()
+	}
 	respond.JSON(w, http.StatusOK, struct {
 		auth.MeJSON
-		StampsPerHour  int   `json:"stamps_per_hour"`
-		CanPrereview   bool  `json:"can_prereview"`
-		UnseenFeedback int64 `json:"unseen_feedback"`
-	}{auth.ToMeJSON(user), a.StampsPerHour, canPrereview, unseenFeedback})
+		StampsPerHour  int    `json:"stamps_per_hour"`
+		CanPrereview   bool   `json:"can_prereview"`
+		UnseenFeedback int64  `json:"unseen_feedback"`
+		UploadsURL     string `json:"uploads_url"`
+	}{auth.ToMeJSON(user), a.StampsPerHour, canPrereview, unseenFeedback, uploadsURL})
 }
 
 // decode reads a JSON request body into v and rejects fields v doesn't have.

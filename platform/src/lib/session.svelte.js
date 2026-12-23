@@ -3,7 +3,8 @@
 import { ApiError, get } from './api.js';
 import { setVisitor } from './analytics.js';
 
-export const session = $state({ me: null, loaded: false });
+// me is GET /api/me's answer (planning/ROUTES.md), null when signed out.
+export const session = $state({ me: /** @type {Record<string, any> | null} */ (null), loaded: false });
 
 export async function refresh() {
 	try {
