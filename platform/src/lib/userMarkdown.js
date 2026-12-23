@@ -1,8 +1,8 @@
 // Markdown people write (journal entries), and GitHub's rendering of a
 // JOURNAL.md, made safe to put on a page by DOMPurify: no scripts, event
 // handlers or javascript: links, and nothing that restyles the page around it
-// (<style>, style="", and in an entry class="", which would take the site's
-// own styles) or works as a form. A JOURNAL.md keeps its classes: GitHub
+// (<style>, style="", and in an entry <svg>, which can draw over the page, and
+// class="", which would take the site's own styles) or works as a form. A JOURNAL.md keeps its classes: GitHub
 // strips the writer's, and its rendering needs its own (markdown-body,
 // headings, task lists, code). The one input kept is a task list's
 // checkbox, which can't be ticked. Links open in a new tab. A "picture" in an
@@ -42,10 +42,18 @@ DOMPurify.addHook('afterSanitizeAttributes', (node, _, { repo }) => {
 export const sanitize = (html, repo) =>
 	DOMPurify.sanitize(html, {
 		ADD_ATTR: ['target', 'playsinline'],
-		FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'option', 'optgroup'],
+		FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'option', 'optgroup', ...(repo ? [] : ['svg', 'math'])],
 		FORBID_ATTR: repo ? ['style'] : ['style', 'class'],
 		repo // for the hook above
 	});
 
-export const parse = (markdown) => marked.parse(markdown);
-export const renderUser = (markdown) => sanitize(parse(markdown));
+// Writing marked can't take (thousands of nested quotes) shows as it was typed.
+export function renderUser(markdown) {
+	try {
+		return sanitize(marked.parse(markdown));
+	} catch {
+		const pre = document.createElement('pre');
+		pre.textContent = markdown;
+		return pre.outerHTML;
+	}
+}

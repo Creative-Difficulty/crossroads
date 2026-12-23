@@ -7,7 +7,7 @@
 	// pictures and links from the repo at that commit.
 	import { date, hours } from '#lib/format.js';
 	import 'github-markdown-css/github-markdown-dark.css';
-	import { parse, sanitize } from '#lib/userMarkdown.js';
+	import { renderUser, sanitize } from '#lib/userMarkdown.js';
 	import { journalDiff } from './journaldiff.js';
 
 	// journalMd: {repo, commit, last: {commit, submitted_at} | null}, from the
@@ -17,6 +17,7 @@
 	let text = $state(null); // [this ship's as GitHub renders it, and to compare, if there's a last ship: this ship's, the last ship's]
 	let path = $state('JOURNAL.md'); // its name in the repo, which can be journal.md
 	let error = $state('');
+	let lastError = $state(''); // the last ship's couldn't be read, so there's nothing to compare
 	let view = $state('changes');
 	let opened = $state(new Set()); // unchanged runs shown in full, by index
 
@@ -31,7 +32,7 @@
 	};
 
 	// GitHub doesn't render a file over 1 MB, so that's done here, plainer.
-	const readRendered = (sha) => read(sha, true).catch(async () => `<div class="markdown-body">${parse(await read(sha))}</div>`);
+	const readRendered = (sha) => read(sha, true).catch(async () => `<div class="markdown-body">${renderUser(await read(sha))}</div>`);
 
 	// By commit: the review page makes a new journalMd each time it reloads.
 	const commit = $derived(journalMd.commit);
@@ -39,8 +40,9 @@
 	$effect(() => {
 		let current = true;
 		text = null;
-		error = '';
-		Promise.all([readRendered(commit), ...(lastCommit ? [read(commit), read(lastCommit)] : [])]).then(
+		error = lastError = '';
+		const last = lastCommit && read(lastCommit).catch((e) => void (current && (lastError = e.message)));
+		Promise.all([readRendered(commit), ...(lastCommit ? [read(commit), last] : [])]).then(
 			(t) => current && ((text = t), (opened = new Set())),
 			(e) => current && (error = e.message)
 		);
@@ -54,7 +56,8 @@
 		src: `https://raw.githubusercontent.com/${journalMd.repo.replace('https://github.com/', '')}/${journalMd.commit}/`,
 		href: `${journalMd.repo}/blob/${journalMd.commit}/`
 	});
-	const runs = $derived(text && journalMd.last ? journalDiff(text[2], text[1]) : []);
+	const comparable = $derived(!!journalMd.last && !lastError);
+	const runs = $derived(text && comparable ? journalDiff(text[2], text[1]) : []);
 	const added = $derived(runs.reduce((n, r) => n + (r.type === 'add' ? r.lines.length : 0), 0));
 	const removed = $derived(runs.reduce((n, r) => n + (r.type === 'del' ? r.lines.length : 0), 0));
 	const since = $derived(journalMd.last && `the ship submitted ${date(journalMd.last.submitted_at)}`);
@@ -75,14 +78,17 @@
 			The <a href={fileURL} target="_blank" rel="noreferrer">{path}</a> at commit <code>{journalMd.commit.slice(0, 7)}</code>, when this was submitted. Approve the hours it shows for the new work.
 		</p>
 		<!-- A first JOURNAL.md ship has nothing to compare with: it's all new. -->
-		{#if journalMd.last}
+		{#if comparable}
 			<div class="tabs" role="group" aria-label="Show">
 				<button class:active={view === 'changes'} aria-pressed={view === 'changes'} onclick={() => (view = 'changes')}>Changes</button>
 				<button class:active={view === 'whole'} aria-pressed={view === 'whole'} onclick={() => (view = 'whole')}>Whole file</button>
 			</div>
 		{/if}
 
-		{#if view === 'whole' || !journalMd.last}
+		{#if view === 'whole' || !comparable}
+			{#if lastError}
+				<p class="callout info small">Can't show what changed since {since}: the JOURNAL.md it was reviewed on couldn't be read. This is the whole file, so only count the work after that ship.</p>
+			{/if}
 			{#if !journalMd.last && lastPaid}
 				<p class="callout info small">Earlier ships were reviewed on Hackatime ({hours(paid)} approved, the last on {date(lastPaid.counted_at)}): only count the work after that.</p>
 			{:else if !journalMd.last}
@@ -116,14 +122,18 @@
 	/* GitHub's look (github-markdown-css) on our background, as wide as on
 	   GitHub, and not the site's own table sizes (app.css). Heading permalink
 	   icons are hidden: the stylesheet predates GitHub's markup for them. */
-	.rendered :global(.markdown-body) { background: transparent; font-size: 16px; max-width: 980px; }
+	.rendered :global(.markdown-body) { background: transparent; font-size: 16px; font-size-adjust: none; max-width: 980px; }
 	/* Its colours are GitHub's dark ones, so on the review page's light theme
 	   it keeps GitHub's dark background to stay readable. */
 	:global(.review-page[data-theme='light']) .rendered :global(.markdown-body) { background: #0d1117; padding: 16px 20px; border-radius: 8px; }
 	.rendered :global(.markdown-body :is(table, th, td)) { font-size: inherit; }
+	.rendered :global(.markdown-body tr:last-child td) { border-bottom: 1px solid #3d444d; }
+	.rendered :global(.markdown-body thead th) { background: transparent; font-weight: 600; }
 	.rendered :global(.markdown-body :is(th, td)[align='right']) { text-align: right; }
 	.rendered :global(.markdown-body :is(th, td)[align='center']) { text-align: center; }
-	.rendered :global(.markdown-heading .anchor) { display: none; }
+	/* Out of sight at the heading's top, not gone: links to a heading go to it. */
+	.rendered :global(.markdown-heading) { position: relative; }
+	.rendered :global(.markdown-heading .anchor) { position: absolute; top: 0; left: 0; visibility: hidden; scroll-margin-top: 60px; }
 	.rendered :global(.js-render-enrichment-loader) { display: none; } /* the spinner GitHub's script swaps for a diagram */
 	.rendered :global(img) { height: auto; } /* width="" without style="" would stretch it */
 	.tabs { margin: 0; }
