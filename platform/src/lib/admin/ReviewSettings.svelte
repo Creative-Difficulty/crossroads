@@ -63,7 +63,7 @@
 			<label class="field">
 				<span>Big ship <em>hours</em></span>
 				<input type="number" min="0.01" step="any" bind:value={form.largeHours} required />
-				<small>Ships claiming more than this always get a fraud check.</small>
+				<small>Ships claiming more than this always get a fraud check. So do JOURNAL.md ships approved for more.</small>
 			</label>
 			<label class="field">
 				<span>Long day <em>hours</em></span>

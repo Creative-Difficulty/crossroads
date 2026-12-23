@@ -583,7 +583,7 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 	// which the review page reads with GET /api/journal-md/{sha}.
 	var journalMd *reviewJournalMdJSON
 	if s := row.Submission; s.JournalCommit != nil {
-		journalMd = &reviewJournalMdJSON{Repo: deref(s.JournalRepo), Commit: *s.JournalCommit}
+		journalMd = &reviewJournalMdJSON{Repo: deref(s.JournalRepo), Commit: *s.JournalCommit, FraudCheckOver: settings.LargeShipSeconds}
 		// submissions are newest first.
 		if i := slices.IndexFunc(submissions, func(e db.Submission) bool {
 			return e.ID < s.ID && e.Status == db.SubmissionStatusApproved && e.JournalCommit != nil
@@ -768,6 +768,8 @@ type reviewJournalMdJSON struct {
 	Repo   string                   `json:"repo"`
 	Commit string                   `json:"commit"`
 	Last   *reviewJournalMdShipJSON `json:"last"`
+	// Approved for more seconds than this, it goes to the fraud check.
+	FraudCheckOver int32 `json:"fraud_check_over"`
 }
 
 type reviewJournalMdShipJSON struct {

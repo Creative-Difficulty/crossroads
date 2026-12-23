@@ -61,7 +61,7 @@ When the first reviewer approves, any of these sends it to `fraud_check`:
 | `hackatime_dropped` | Hackatime has less time on the ship's projects now than when it was shipped (deleted heartbeats). Not on ships of journal time |
 | `hackatime_account` | A ship of journal time: its maker has no Hackatime account, which is unusual |
 | `shared_links` | Another project, anyone's, uses the same repo or demo link |
-| `large_ship` | It claims more than the large-ship limit (default 20h) |
+| `large_ship` | It claims more than the large-ship limit (default 20h). A JOURNAL.md ship claims no time, so for one it's the hours the reviewer approves |
 | `long_day` | The project had a UTC day over the long-day limit (default 14h) since its last approved ship |
 | `manual` | The reviewer ticked "send to the fraud check" |
 | `everything` | An admin turned on "send every ship through the fraud check" (Admin → Review settings; off by default) |

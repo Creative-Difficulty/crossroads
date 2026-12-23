@@ -387,6 +387,44 @@ func TestJournalMdZeroHours(t *testing.T) {
 	step("HQ signing off the cut", hq, id, 0, "", nil, "approved")
 }
 
+// A JOURNAL.md ship claims no time, so whether it's big enough for the fraud
+// check goes by the hours its reviewer approves.
+func TestJournalMdBigShip(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	reviewer := e.newReviewer(t)
+	user := e.newUser(t, "UMAKER")
+	project := e.newHardware(t, user, "journal-board", true)
+	check := func(id int64) string {
+		t.Helper()
+		for _, c := range e.detail(t, reviewer, id).Checks {
+			if c.ID == "large_ship" {
+				return c.Status
+			}
+		}
+		return "none"
+	}
+	for _, c := range []struct {
+		seconds             int
+		status, check, flag string
+	}{{20 * 3600, "awaiting_hq", "pass", ""}, {20*3600 + 1, "fraud_check", "fail", "large_ship"}} {
+		id := e.ship(t, user, project).ID
+		if got := check(id); got != "none" {
+			t.Errorf("before anyone counted its hours, the check says %s", got)
+		}
+		status, result := e.decide(t, reviewer, id, map[string]any{"action": "approve", "approved_seconds": c.seconds, "override_reason": "Counted its entries."})
+		if status != http.StatusOK || result.Submission.Status != c.status {
+			t.Fatalf("approving %ds: got %d %q at %s, want %s", c.seconds, status, result.Error, result.Submission.Status, c.status)
+		}
+		if flags := strings.Join(e.detail(t, reviewer, id).Submission.FraudReasons, " "); flags != c.flag || check(id) != c.check {
+			t.Errorf("approved for %ds: flagged for %q, the check says %s", c.seconds, flags, check(id))
+		}
+		if c.status == "awaiting_hq" { // so it can be shipped again
+			e.decide(t, reviewer, id, map[string]any{"action": "reject", "feedback": "Add pictures."})
+		}
+	}
+}
+
 // A project that tracked on Hackatime before journals, whose maker picks
 // JOURNAL.md: its Hackatime time from before then that no ship claimed
 // counts once, on its first approved JOURNAL.md ship (a rejected one doesn't

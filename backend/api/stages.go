@@ -265,6 +265,7 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 		return out, err
 	}
 	if row.Submission.Status == db.SubmissionStatusPending && d.Action == "approve" {
+		row.Submission.ApprovedSeconds = d.ApprovedSeconds // how big a JOURNAL.md ship is
 		if report, err = a.runChecks(ctx, row, settings); err != nil {
 			return out, err
 		}

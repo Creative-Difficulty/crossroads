@@ -422,7 +422,18 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	if large.Status == "fail" {
 		large.Summary = fmt.Sprintf("This ship claims %s. Big ships always get a fraud check.", hoursText(int(s.NewSeconds)))
 	}
-	report.Checks = append(report.Checks, large)
+	// A JOURNAL.md ship claims no time: it's as big as the hours its reviewer
+	// approves, so there's nothing to check before that.
+	if projectkind.OfShip(s) != projectkind.JournalMdShip {
+		report.Checks = append(report.Checks, large)
+	} else if s.ApprovedSeconds != nil {
+		large.Name = fmt.Sprintf("Approved for %s or less", hoursText(int(settings.LargeShipSeconds)))
+		large.Status, large.Summary = passIf(*s.ApprovedSeconds <= settings.LargeShipSeconds), ""
+		if large.Status == "fail" {
+			large.Summary = fmt.Sprintf("The reviewer counted %s in its JOURNAL.md. Big ships always get a fraud check.", hoursText(int(*s.ApprovedSeconds)))
+		}
+		report.Checks = append(report.Checks, large)
+	}
 
 	// Daily totals since the window started, and the busiest day.
 	days, err := a.Queries.ListProjectDays(ctx, db.ListProjectDaysParams{ProjectID: project.ID, Since: since.UTC()})
