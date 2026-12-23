@@ -19,7 +19,6 @@
 	let error = $state('');
 	let view = $state('changes');
 	let opened = $state(new Set()); // unchanged runs shown in full, by index
-	let rendered = $state(); // the whole file, for drawing its diagrams
 
 	const read = async (sha, html = false) => {
 		const res = await fetch(`/api/journal-md/${sha}${html ? '/html' : ''}`);
@@ -55,18 +54,6 @@
 		src: `https://raw.githubusercontent.com/${journalMd.repo.replace('https://github.com/', '')}/${journalMd.commit}/`,
 		href: `${journalMd.repo}/blob/${journalMd.commit}/`
 	});
-	// Diagrams GitHub would draw: Mermaid is only loaded for a file that has one.
-	$effect(() => {
-		const diagrams = rendered?.querySelectorAll('section[data-type="mermaid"]') ?? [];
-		if (!diagrams.length) return;
-		import('mermaid').then(async ({ default: mermaid }) => {
-			mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'dark' });
-			for (const [i, section] of [...diagrams].entries()) {
-				const code = section.querySelector('pre[lang="mermaid"]')?.textContent;
-				if (code) section.innerHTML = (await mermaid.render(`journal-diagram-${i}`, code).catch(() => null))?.svg ?? section.innerHTML;
-			}
-		});
-	});
 	const runs = $derived(text && journalMd.last ? journalDiff(text[2], text[1]) : []);
 	const added = $derived(runs.reduce((n, r) => n + (r.type === 'add' ? r.lines.length : 0), 0));
 	const removed = $derived(runs.reduce((n, r) => n + (r.type === 'del' ? r.lines.length : 0), 0));
@@ -101,7 +88,7 @@
 			{:else if !journalMd.last}
 				<p class="small muted">No ship of this project with a JOURNAL.md came before this, so all of it is new.</p>
 			{/if}
-			<div class="rendered" bind:this={rendered}>{@html sanitize(text[0], repo)}</div>
+			<div class="rendered">{@html sanitize(text[0], repo)}</div>
 		{:else if !added && !removed}
 			<p class="muted">Nothing changed in the JOURNAL.md since {since}.</p>
 		{:else}
@@ -137,6 +124,7 @@
 	.rendered :global(.markdown-body :is(th, td)[align='right']) { text-align: right; }
 	.rendered :global(.markdown-body :is(th, td)[align='center']) { text-align: center; }
 	.rendered :global(.markdown-heading .anchor) { display: none; }
+	.rendered :global(.js-render-enrichment-loader) { display: none; } /* the spinner GitHub's script swaps for a diagram */
 	.rendered :global(img) { height: auto; } /* width="" without style="" would stretch it */
 	.tabs { margin: 0; }
 	.tabs button { font-size: 20px; }
