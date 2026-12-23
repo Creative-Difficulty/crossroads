@@ -240,8 +240,8 @@
 		}
 	}
 	// Where its time comes from now: Hackatime for software and Lapse /
-	// Hackatime, otherwise its journal. A project a reviewer moved to hardware
-	// has no way yet: its maker picks one here. Until the project's committed
+	// Hackatime, otherwise its journal. A project a reviewer moved to hardware,
+	// or one from before journals, has no way yet: its maker picks one here. Until the project's committed
 	// to it (journal_mode_fixed), they can switch it here too.
 	const fromHackatime = $derived(!project?.hardware || project.journal_mode === 'hackatime');
 	const unchosen = $derived(!!project?.hardware && !project.journal_mode);
@@ -255,9 +255,9 @@
 	async function pickMode() {
 		// JOURNAL.md mode also means only a reviewer can move it to software.
 		const kind = mode === 'journal_md' && !project.kind_locked ? " While it's in JOURNAL.md mode, only a reviewer can move it to software." : '';
-		// A moved project keeps its Hackatime projects linked, so picking Lapse
-		// fixes the mode at once rather than at a first link.
-		const linked = [...new Set(project.submissions.flatMap((s) => s.hackatime_projects ?? []))];
+		// Its Hackatime projects stayed linked, so picking Lapse fixes the mode
+		// at once rather than at a first link.
+		const linked = project.locked_hackatime_projects ?? [];
 		const lock = mode === 'hackatime' && linked.length
 			? `That fixes it right away, since ${linked.join(' and ')} ${linked.length === 1 ? 'is' : 'are'} linked.`
 			: modeLock(mode);
@@ -387,7 +387,7 @@
 				{#if !project.submissions.length}<button class="btn danger" onclick={remove}>Delete</button>{/if}
 			</div>
 			<!-- It tracked on Hackatime before journals: its next ship counts what's left of that, once. -->
-			{#if project.legacy_hackatime_cutoff}
+			{#if project.legacy_hackatime_cutoff && !unchosen}
 				{@const cutoff = new Date(project.legacy_hackatime_cutoff).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
 				<p class="callout info">Your time on this project comes from a JOURNAL.md in your repo now, so start one and write down your work as you go.{project.legacy_hackatime_seconds ? ` Your ${hours(project.legacy_hackatime_seconds)} on Hackatime from before ${cutoff} counts once, on your next ship. After it, Hackatime doesn't count on this hardware project.` : ` Hackatime doesn't count on this hardware project.`}</p>
 			{/if}
@@ -418,7 +418,14 @@
 						{:else if project.resubmit_blocked}
 							<p class="callout warn small">Sorry, this project was rejected and can't be shipped again or changed :( The reason is on its last ship below. If you think that's a mistake, ask an organizer.</p>
 						{:else if unchosen}
-							<p class="callout info small">A reviewer moved this project to hardware. Pick how it tracks its time before you ship it again.</p>
+							{#if project.moved_by_reviewer_at}
+								<p class="callout info small">A reviewer moved this project to hardware. Pick how it tracks its time before you ship it again.</p>
+							{:else}
+								<p class="callout info small">Hardware projects can track time in a journal now. Pick how this one does before you ship it{project.submissions.length ? ' again' : ''}.</p>
+								{#if project.legacy_hackatime_cutoff}
+									<p class="small">{project.legacy_hackatime_seconds ? `It has ${hours(project.legacy_hackatime_seconds)} on Hackatime that you haven't shipped.` : 'It has Hackatime projects linked.'} With Lapse / Hackatime, they keep counting like before. With a JOURNAL.md, time from before {new Date(project.legacy_hackatime_cutoff).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} counts once, on your next ship. With your journal on Crossroads, Hackatime time you haven't shipped doesn't count.</p>
+								{/if}
+							{/if}
 							<JournalModePicker bind:mode />
 							<div class="row"><button class="btn primary" disabled={busy || !mode} onclick={pickMode}>{busy ? 'Saving…' : 'Pick this'}</button></div>
 						{:else if missing.length}
@@ -493,7 +500,7 @@
 					</div>
 				</section>
 			{/if}
-			{#if project.hardware && fromHackatime}<ProjectTimelapses {project} locked={isPending} />{/if}
+			{#if project.hardware}{#key fromHackatime}<ProjectTimelapses {project} locked={isPending} leftover={!fromHackatime} />{/key}{/if}
 		</div>
 
 		<!-- Any other project shows a journal from when it kept one, read-only. -->

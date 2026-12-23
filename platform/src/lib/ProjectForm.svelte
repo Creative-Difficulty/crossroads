@@ -32,8 +32,8 @@
 	// when a project is made as hardware, or the first time it becomes
 	// hardware. Its maker can switch it until the project is committed to it
 	// (journal_mode_fixed says why it can't anymore), so a project never has
-	// two kinds of journal. A project a reviewer moved to hardware waits for
-	// its maker to pick, on the project page; its Hackatime projects are
+	// two kinds of journal. A project a reviewer moved to hardware, or one from
+	// before journals, waits for its maker to pick, on the project page; its Hackatime projects are
 	// hidden until then, so they're only shown, and sent, once it's chosen.
 	const modeChosen = !!project?.journal_mode;
 	const modeFixed = project?.journal_mode_fixed ?? '';
@@ -78,9 +78,10 @@
 		// its maker goes.
 		const switching = hardware && project?.hardware && modeChosen && journal_mode !== project.journal_mode
 			? `Your time will come from ${MODE_NAMES[journal_mode]} instead of ${MODE_NAMES[project.journal_mode]}.` : '';
-		// The first Hackatime project linked fixes Lapse / Hackatime.
-		const fixes = hardware && journal_mode === 'hackatime' && !modeFixed && (linked.length || !hackatime)
-			? 'Once a Hackatime project is linked, this project tracks its time with Lapse / Hackatime for good.' : '';
+		// The first Hackatime project linked fixes Lapse / Hackatime, and so do
+		// ones still linked from before, even if they're unticked now.
+		const fixes = hardware && journal_mode === 'hackatime' && !modeFixed && (linked.length || !hackatime || project?.locked_hackatime_projects)
+			? `${project?.locked_hackatime_projects ? `${project.locked_hackatime_projects.join(', ')} is still linked, so` : 'Once a Hackatime project is linked,'} this project tracks its time with Lapse / Hackatime for good.` : '';
 		const commits = kindLocked ? ''
 			: hardware && journal_mode === 'journal_md' ? 'While it\'s in JOURNAL.md mode, only a reviewer can move this project to software.'
 			: hackatimeHere && linked.length ? `While a Hackatime project is linked, only a reviewer can move this project to ${hardware ? 'software' : 'hardware'}.` : '';
@@ -91,7 +92,7 @@
 		// A hardware project's category is worked out when it ships, and its
 		// time comes from its journal (on Crossroads or its JOURNAL.md) or,
 		// with Lapse / Hackatime, from Hackatime projects as software's does.
-		// A moved project picks its mode on the project page, with a confirm, not here.
+		// One waiting for that pick makes it on the project page, with a confirm, not here.
 		if (hardware && !awaitingPick) body.journal_mode = journal_mode;
 		// Left out, they stay as they are: the hidden ones are only known from the list.
 		if (hackatimeHere && (hackatime || !hiddenLinks)) body.hackatime_projects = linked;

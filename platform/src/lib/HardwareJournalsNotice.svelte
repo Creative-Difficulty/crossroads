@@ -1,11 +1,10 @@
 <script>
-	// Tells makers whose hardware projects tracked on Hackatime before journals
-	// (legacy_hackatime_cutoff, see INTERNALS.md "Project kinds") what changed for
-	// them, once. Nothing to answer, so it's only remembered in this browser.
-	// Each one's page says how much of that time is left, which asks Hackatime.
+	// Tells makers of hardware projects from before journals, once, to pick how
+	// each tracks its time on its page (INTERNALS.md, "Project kinds"). Nothing
+	// to answer here, so it's only remembered in this browser.
 	import { get } from './api.js';
 	import { session } from './session.svelte.js';
-	import { hours } from './format.js';
+	import { inReview } from './format.js';
 
 	let dialog;
 	let projects = $state([]);
@@ -29,8 +28,7 @@
 	});
 
 	async function show(id) {
-		const mine = (await get('/projects')).filter((p) => p.legacy_hackatime_cutoff);
-		projects = await Promise.all(mine.map((p) => get(`/projects/${p.id}`)));
+		projects = (await get('/projects')).filter((p) => p.hardware && !p.journal_mode && !p.moved_by_reviewer_at && !p.resubmit_blocked);
 		// Never on top of another prompt: it waits for a later visit.
 		if (projects.length && session.me?.id === id && !document.querySelector('dialog[open]')) dialog.showModal();
 	}
@@ -42,35 +40,24 @@
 			// it shows again next time, which is fine
 		}
 	}
-
-	// The cutoff as a date, without the time of day the migration ran.
-	const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-	const onGitHub = (p) => /^https:\/\/(www\.)?github\.com\/[^/]+\/[^/]+/i.test(p.repo_url ?? '');
 </script>
 
 <dialog class="prompt" bind:this={dialog} onclose={close} aria-labelledby="journals-title" aria-describedby="journals-about">
 	<form method="dialog">
 		<div class="body stack">
-			<h2 id="journals-title">Your hardware projects now track time in a JOURNAL.md</h2>
+			<h2 id="journals-title">Pick how your hardware projects track time</h2>
 			<div class="stack" id="journals-about">
 				<p>
-					Hackatime doesn't count for your existing hardware projects anymore. Their time comes from a JOURNAL.md instead: a file in the main folder of your public
-					GitHub repo where you write down what you did and how long it took. Reviewers read it and set your hours.
-					<a href="/guides/hardware/journaling" onclick={() => dialog.close()}>How to write good journal entries</a>
-				</p>
-				<p>
-					New hardware projects can keep their journal on Crossroads or track time with Lapse / Hackatime instead, but the ones you already have stay on JOURNAL.md.
+					Hardware projects can track time in three ways now: a journal on Crossroads, Lapse / Hackatime, or a JOURNAL.md in your repo. Pick one on each project's page before you ship it again.
 					<a href="/guides/hardware/getting-started" onclick={() => dialog.close()}>How hardware works on Crossroads</a>
 				</p>
+				<p>If you tracked a project on Hackatime, its page says what each choice means for that time.</p>
 			</div>
 			<ul class="projects">
 				{#each projects as p (p.id)}
 					<li class="stack-sm">
 						<a class="name" href="/projects/{p.id}" onclick={() => dialog.close()}>{p.name}</a>
-						{#if p.legacy_hackatime_seconds}
-							<span>Its {hours(p.legacy_hackatime_seconds)} on Hackatime from before {day(p.legacy_hackatime_cutoff)} counts once, on its next ship. After it, Hackatime doesn't count on it.</span>
-						{/if}
-						{#if !onGitHub(p)}<span class="muted">It needs a public GitHub repo for its JOURNAL.md first.</span>{/if}
+						{#if inReview(p.submissions[0]?.status)}<span class="muted">It's in review, so you can pick once that's done.</span>{/if}
 					</li>
 				{/each}
 			</ul>
