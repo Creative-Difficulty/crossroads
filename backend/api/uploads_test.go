@@ -19,8 +19,8 @@ import (
 	"github.com/scherepi/crossroads-backend/uploads"
 )
 
-// Only the uploader can delete an image, and not once it's in a shipped
-// journal entry.
+// Only the uploader can delete an image, and not while it's in a journal
+// entry.
 func TestDeleteUploads(t *testing.T) {
 	e := newEnv(t)
 	e.withOutsideChecks(t)
@@ -56,11 +56,12 @@ func TestDeleteUploads(t *testing.T) {
 	e.mustCall(t, other, http.StatusNotFound, "DELETE", "/api/uploads", map[string]any{"url": url}, nil)
 	e.mustCall(t, maker, http.StatusNoContent, "DELETE", "/api/uploads", map[string]any{"url": url}, nil)
 
-	// In a shipped entry, it stays.
+	// In an entry, shipped or not, it stays.
 	shipped := upload(maker)
 	id := e.newHardware(t, maker, "pcb-board", false)
 	e.mustCall(t, maker, http.StatusCreated, "POST", "/api/projects/"+itoa(id)+"/journal",
 		map[string]any{"title": "Board", "body": "Routed it.\n\n![board](" + shipped + ")", "seconds": 3600}, nil)
+	e.mustCall(t, maker, http.StatusConflict, "DELETE", "/api/uploads", map[string]any{"url": shipped}, nil)
 	e.ship(t, maker, id)
 	e.mustCall(t, maker, http.StatusConflict, "DELETE", "/api/uploads", map[string]any{"url": shipped}, nil)
 

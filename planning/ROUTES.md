@@ -610,7 +610,7 @@ A `multipart/form-data` body with one file in a field called `file`: a PNG, JPEG
 
 ### `DELETE /api/uploads`
 
-`{"url": "https://…"}` → `204`: deletes a picture or video its uploader uploaded. Uploads are cached for a day (`Cache-Control: public, max-age=86400`), so a CDN or browser can still show a deleted one for up to a day. The journal editor's × does this. `404` if it isn't an upload of theirs (or of anyone's), `409` if it's in shipped work: a journal entry a ship in review or approved claimed, any read-only journal entry (of a hard-rejected project, or one that doesn't keep its journal on Crossroads anymore), or the screenshot of a project that has shipped, searching only the uploader's own projects. Reviewers need those.
+`{"url": "https://…"}` → `204`: deletes a picture or video its uploader uploaded. Uploads are cached for a day (`Cache-Control: public, max-age=86400`), so a CDN or browser can still show a deleted one for up to a day. The journal editor's × does this. `404` if it isn't an upload of theirs (or of anyone's), `409` if it's still in one of their journal entries, the screenshot of one of their projects, or their profile.
 
 ### `GET /uploads/{file}`
 

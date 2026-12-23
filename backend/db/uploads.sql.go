@@ -9,36 +9,32 @@ import (
 	"context"
 )
 
-const uploadInShippedWork = `-- name: UploadInShippedWork :one
+const uploadInUse = `-- name: UploadInUse :one
 select (exists (
     select 1 from journal_entries
     join projects on projects.id = journal_entries.project_id
-    left join submissions on submissions.id = journal_entries.submission_id
     where projects.user_id = $1
-      and (submissions.status <> 'rejected' or projects.resubmit_blocked_at is not null
-           or not (projects.hardware and projects.journal_mode is not distinct from 'crossroads'))
       and strpos(journal_entries.body, $2::text) > 0
 ) or exists (
     select 1 from projects
     where projects.user_id = $1
       and projects.screenshot_url = $2::text
-      and exists (select 1 from submissions where submissions.project_id = projects.id)
+) or exists (
+    select 1 from users
+    where users.id = $1
+      and strpos(users.profile_html, $2::text) > 0
 ))::boolean
 `
 
-type UploadInShippedWorkParams struct {
+type UploadInUseParams struct {
 	UserID int64
 	Url    string
 }
 
-// Whether an image user_id uploaded is in their work reviewers have seen: a
-// journal entry a ship in review or approved claimed, any journal entry that's
-// read-only (of a hard-rejected project, which is kept as it was, or one that
-// doesn't keep its journal on Crossroads anymore), or the screenshot of a
-// project that has shipped. Those can't be deleted. Only the uploader's own
-// projects are searched, by projects.user_id.
-func (q *Queries) UploadInShippedWork(ctx context.Context, arg UploadInShippedWorkParams) (bool, error) {
-	row := q.db.QueryRow(ctx, uploadInShippedWork, arg.UserID, arg.Url)
+// Whether an image user_id uploaded is still in one of their journal entries,
+// a project's screenshot, or in their profile. Those can't be deleted.
+func (q *Queries) UploadInUse(ctx context.Context, arg UploadInUseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, uploadInUse, arg.UserID, arg.Url)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

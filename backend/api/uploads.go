@@ -57,13 +57,13 @@ func (a *API) deleteUpload(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	shipped, err := q.UploadInShippedWork(r.Context(), db.UploadInShippedWorkParams{UserID: user.ID, Url: body.URL})
+	inUse, err := q.UploadInUse(r.Context(), db.UploadInUseParams{UserID: user.ID, Url: body.URL})
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
-	if shipped {
-		respond.Error(w, http.StatusConflict, "It's in shipped work or a journal entry that can't change anymore, so it stays.")
+	if inUse {
+		respond.Error(w, http.StatusConflict, "It's still in a journal entry, a project's screenshot or your profile, so it stays.")
 		return
 	}
 	if err := a.Uploads.Delete(r.Context(), key); err != nil {
