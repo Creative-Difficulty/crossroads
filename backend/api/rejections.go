@@ -349,9 +349,15 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 	switch {
 	case kind.Makes(ship):
 	case kind == projectkind.HardwareUnchosen:
-		return problem(http.StatusConflict, "A reviewer moved the project to hardware, so this ship can't go back in review until its maker picks how the project tracks its time.")
-	case row.Project.FromBeforeJournals && row.Project.MovedByReviewerAt == nil:
-		return problem(http.StatusConflict, "This project is from before journals, and its time comes from its JOURNAL.md now, so this Hackatime ship can't go back in review.")
+		why := "A reviewer moved the project to hardware"
+		if row.Project.MovedByReviewerAt == nil {
+			why = "The project is from before journals"
+		}
+		why += ", so this ship can't go back in review until its maker picks how the project tracks its time."
+		if row.Project.ResubmitBlockedAt != nil { // frozen, so they can't
+			why += " Let them ship it again first, so they can."
+		}
+		return problem(http.StatusConflict, "%s", why)
 	case row.Project.MovedByReviewerAt == nil: // its maker, once the ship was rejected
 		return problem(http.StatusConflict, "The project's maker changed how it tracks its time since, so this ship can't go back in review.")
 	default:

@@ -364,12 +364,9 @@ func TestShippedProjectsKeptTheOct30Start(t *testing.T) {
 	}
 }
 
-// Migration 87 puts existing hardware projects in JOURNAL.md mode (their
-// makers were told to keep one), leaves software projects to choose a journal
-// mode the first time they become hardware, and keeps hardware projects'
-// Hackatime links (unused while they're hardware). Its rules then hold: the
-// journal mode never changes once chosen, and hardware projects get no new
-// links.
+// Migration 87 leaves existing hardware projects for their makers to pick how
+// they track time, and software projects to choose the first time they become
+// hardware. Both keep their Hackatime links. Its rules then hold.
 func TestJournalsMigration(t *testing.T) {
 	pool := dbtest.New(t)
 	ctx := context.Background()
@@ -405,8 +402,8 @@ func TestJournalsMigration(t *testing.T) {
 	if m, links := state(software); m != nil || links != 1 {
 		t.Errorf("the software project: journal mode %v, %d links; want none chosen, and its link", m, links)
 	}
-	if m, links := state(hardware); m == nil || *m != "journal_md" || links != 1 {
-		t.Errorf("the hardware project: journal mode %v, %d links; want JOURNAL.md, and its link", m, links)
+	if m, links := state(hardware); m != nil || links != 1 {
+		t.Errorf("the hardware project: journal mode %v, %d links; want none picked yet, and its link", m, links)
 	}
 	_, err = pool.Exec(ctx, "insert into projects (user_id, name, hardware) values ($1, 'No mode', true)", user)
 	wantViolation(t, err, "projects_hardware_has_journal_mode")
@@ -417,8 +414,13 @@ func TestJournalsMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "update projects set name = 'Renamed' where id = $1", hardware); err != nil {
 		t.Errorf("renaming an old hardware project: %v", err)
 	}
-	_, err = pool.Exec(ctx, "update projects set journal_mode = 'crossroads' where id = $1", hardware)
-	wantViolation(t, err, "projects_journal_mode_fixed")
 	_, err = pool.Exec(ctx, `insert into project_hackatime_projects (user_id, hackatime_project, project_id) values ($1, 'again', $2)`, user, hardware)
 	wantViolation(t, err, "project_hackatime_projects_software_only")
+	// Its maker picks once: with a Hackatime project linked, Lapse / Hackatime
+	// is for good.
+	if _, err := pool.Exec(ctx, "update projects set journal_mode = 'hackatime' where id = $1", hardware); err != nil {
+		t.Errorf("picking for an old hardware project: %v", err)
+	}
+	_, err = pool.Exec(ctx, "update projects set journal_mode = 'crossroads' where id = $1", hardware)
+	wantViolation(t, err, "projects_journal_mode_fixed")
 }

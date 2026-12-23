@@ -33,6 +33,9 @@ type projectJSON struct {
 	Hardware          bool     `json:"hardware"`      // reviewed in the hardware queue; its category is "cad" if it's only CAD, or else null
 	HackatimeProjects []string `json:"hackatime_projects"`
 	ApprovedSeconds   int      `json:"approved_seconds"`
+	// Hackatime projects still linked to it that don't count, since its time
+	// comes from elsewhere: picking Lapse / Hackatime counts them again.
+	LockedHackatimeProjects []string `json:"locked_hackatime_projects,omitempty"`
 
 	JournalMd         bool       `json:"journal_md"`            // hardware in JOURNAL.md mode
 	JournalMode       *string    `json:"journal_mode"`          // "crossroads", "journal_md" or "hackatime" (Lapse / Hackatime); null until chosen
@@ -65,8 +68,8 @@ type projectJSON struct {
 	// Only on GET /projects/{id}: the entries written on Crossroads.
 	Journal []journalEntryJSON `json:"journal,omitempty"`
 	// When journals went live, for a project whose Hackatime time from before
-	// then still counts once, on its next ship (projectkind.LegacyHackatime,
-	// with no JOURNAL.md ship in review); and, only on GET /projects/{id}, how
+	// then still counts once, on its next JOURNAL.md ship
+	// (projectkind.LegacyHackatime, with none in review); and, only on GET /projects/{id}, how
 	// much that is, unless Hackatime couldn't say.
 	LegacyHackatimeCutoff  *time.Time `json:"legacy_hackatime_cutoff,omitempty"`
 	LegacyHackatimeSeconds *int       `json:"legacy_hackatime_seconds,omitempty"`
@@ -180,7 +183,10 @@ func toProjectJSON(project db.Project, links []string, submissions []db.Submissi
 	}
 	// Links on a project whose time doesn't come from Hackatime (from before
 	// journals, or from before a reviewer moved it) stay but count for
-	// nothing, so it shows none.
+	// nothing, so they're listed apart.
+	if !kind.Hackatime() {
+		p.LockedHackatimeProjects = links
+	}
 	if p.HackatimeProjects == nil || !kind.Hackatime() {
 		p.HackatimeProjects = []string{}
 	}
@@ -192,7 +198,7 @@ func toProjectJSON(project db.Project, links []string, submissions []db.Submissi
 	}
 	if projectkind.LegacyHackatime(project, len(links) > 0, submissions) && project.ResubmitBlockedAt == nil &&
 		!slices.ContainsFunc(submissions, func(s db.Submission) bool { return inReview(s.Status) && s.JournalCommit != nil }) {
-		p.LegacyHackatimeCutoff = project.JournalModeFixedAt
+		p.LegacyHackatimeCutoff = project.JournalsLiveAt
 	}
 	return p
 }
@@ -311,8 +317,9 @@ func hasPending(submissions []db.Submission) bool {
 // whose time doesn't come from Hackatime.
 const noHackatimeHere = "This project doesn't track its time with Hackatime, so no Hackatime projects can be linked to it."
 
-// pickModeFirst is the answer to shipping a project a reviewer moved to
-// hardware whose maker hasn't picked how it tracks its time.
+// pickModeFirst is the answer to shipping a hardware project whose maker
+// hasn't picked how it tracks its time: one from before journals, or one a
+// reviewer moved to hardware.
 const pickModeFirst = "Pick how this project tracks its time first."
 
 // noHackatimeYet is the answer to linking Hackatime projects to one of those.
@@ -798,17 +805,24 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 	if fields.HackatimeProjects == nil || !to.Hackatime() {
 		links = linked
 	}
-	// Picking how a project a reviewer moved tracks its time settles what its
-	// Hackatime projects do, which the move's message left open: written
-	// once, on its latest ship, like the move's. Switching it to Lapse /
-	// Hackatime later counts them again, so that's written too.
-	if from.Hardware() && to.Hardware() && to != from && (from == projectkind.HardwareUnchosen || to.Hackatime()) && len(links) > 0 && len(submissions) > 0 {
-		seconds, err := a.unclaimedHackatime(r, user, project, links, submissions)
-		if err != nil {
+	// Picking how a project a reviewer moved (or one from before journals)
+	// tracks its time settles what its Hackatime projects do: written once, on
+	// its latest ship, like the move's. Switching it after changes that when
+	// they counted, or do now, so that's written too.
+	legacy := projectkind.LegacyHackatime(before, len(links) > 0, submissions)
+	if from.Hardware() && to.Hardware() && to != from && (from == projectkind.HardwareUnchosen || to.Hackatime() || legacy) && len(links) > 0 && len(submissions) > 0 {
+		var cutoff *time.Time
+		var seconds int
+		if legacy && to == projectkind.HardwareJournalMd {
+			cutoff = project.JournalsLiveAt
+			tracked, _ := a.hackatimeBeforeJournals(r, user, project, links)
+			accounted, _ := accountedFor(submissions)
+			seconds = max(0, tracked-accounted)
+		} else if seconds, err = a.unclaimedHackatime(r, user, project, links, submissions); err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}
-		message := pickedModeMessage(to, links, seconds)
+		message := pickedModeMessage(to, links, seconds, cutoff)
 		if _, err := q.AddShipEvent(r.Context(), db.AddShipEventParams{SubmissionID: submissions[0].ID, Kind: db.ShipEventKindNote,
 			ActorID: &user.ID, Stage: submissions[0].Status, Message: &message}); err != nil {
 			respond.ServerError(w, r, err)
@@ -822,10 +836,11 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, toProjectJSON(project, links, submissions))
 }
 
-// pickedModeMessage is what picking kind to for a project a reviewer moved
-// to hardware means for its Hackatime projects, links, with seconds on them
-// that no ship claimed.
-func pickedModeMessage(to projectkind.Kind, links []string, seconds int) string {
+// pickedModeMessage is what picking kind to means for a hardware project's
+// Hackatime projects, links, with seconds on them that no ship claimed. With
+// a cutoff, those are from before it and still count once
+// (projectkind.LegacyHackatime).
+func pickedModeMessage(to projectkind.Kind, links []string, seconds int, cutoff *time.Time) string {
 	if to.Hackatime() {
 		return "You picked Lapse / Hackatime, so " + countsAgain(links, seconds)
 	}
@@ -840,6 +855,9 @@ func pickedModeMessage(to projectkind.Kind, links []string, seconds int) string 
 			unclaimed = "The " + hoursText(seconds) + " on " + joinList(links)
 		}
 		message = picked + ". " + unclaimed + " that no ship claimed won't count on this hardware project. Write that work up in " + journal + " instead."
+		if cutoff != nil {
+			message = picked + ". " + unclaimed + " from before " + cutoff.Format("January 2") + " that no ship claimed still counts once, on your next ship. " + noHackatimeAfter
+		}
 	}
 	stays, it := "stays", "it"
 	if len(links) > 1 {
@@ -1473,10 +1491,9 @@ func (a *API) linksByStart(ctx context.Context, userID int64, links []db.Project
 
 // hackatimeBeforeJournals is the Hackatime time on a project's links from
 // when its time starts counting until journals went live, for
-// projectkind.LegacyHackatime: those projects' journal mode was fixed then. If Hackatime
-// can't say, problem says why.
+// projectkind.LegacyHackatime. If Hackatime can't say, problem says why.
 func (a *API) hackatimeBeforeJournals(r *http.Request, user *db.User, project db.Project, links []string) (seconds int, problem string) {
-	start, cutoff := project.CountsFrom(a.HoursStart), *project.JournalModeFixedAt
+	start, cutoff := project.CountsFrom(a.HoursStart), *project.JournalsLiveAt
 	if user.SlackID == nil || !cutoff.After(start) {
 		return 0, hackatimeProblem(user, nil)
 	}

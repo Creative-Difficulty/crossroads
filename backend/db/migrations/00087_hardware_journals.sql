@@ -31,16 +31,15 @@ alter table projects add column moved_by_reviewer_at timestamptz;
 -- How a hardware project tracks its time: 'crossroads' (journal entries on
 -- Crossroads), 'journal_md' (the JOURNAL.md in its repo) or 'hackatime' (Lapse
 -- / Hackatime: its linked Hackatime projects, like software). null is a
--- software project that hasn't chosen, or one a reviewer moved to hardware
--- whose maker hasn't picked yet. Its maker can switch it until
--- journal_mode_fixed_at, which the triggers set. Until now, hardware makers
--- were told to keep a JOURNAL.md, so existing hardware projects are in that
--- mode, for good (from_before_journals).
+-- software project that hasn't chosen, or a hardware one whose maker hasn't
+-- picked yet: one a reviewer moved there, or one from before journals, which
+-- keeps when journals went live (journals_live_at). Its maker can switch it
+-- until journal_mode_fixed_at, which the triggers set.
 alter table projects add column journal_mode text check (journal_mode in ('crossroads', 'journal_md', 'hackatime'));
-alter table projects add column from_before_journals boolean not null default false;
+alter table projects add column journals_live_at timestamptz;
 alter table projects add column journal_mode_fixed_at timestamptz;
-update projects set journal_mode = 'journal_md', from_before_journals = true, journal_mode_fixed_at = now() where hardware;
-alter table projects add constraint projects_hardware_has_journal_mode check (not hardware or journal_mode is not null or moved_by_reviewer_at is not null);
+update projects set journals_live_at = now() where hardware;
+alter table projects add constraint projects_hardware_has_journal_mode check (not hardware or journal_mode is not null or moved_by_reviewer_at is not null or journals_live_at is not null);
 
 -- A ship that claimed journal time instead of Hackatime time. A JOURNAL.md
 -- ship pins the repo and commit reviewers read it at (api/journalmd.go).
@@ -59,7 +58,8 @@ create index on submissions (journal_commit) where journal_commit is not null;
 
 -- Projects:
 --  - the type and the category are fixed once a ship has been approved (and
---    wasn't rejected after), or the project was hard-rejected;
+--    wasn't rejected after), or the project was hard-rejected. One without a
+--    category (from before they existed) can still get one;
 --  - its maker can't move it between software and hardware once it's
 --    committed to one: it has Hackatime projects linked, it's in JOURNAL.md
 --    mode, it has journal entries, or a reviewer moved it. Only a reviewer
@@ -72,7 +72,7 @@ create index on submissions (journal_commit) where journal_commit is not null;
 -- +goose StatementBegin
 create function projects_kind_rules() returns trigger language plpgsql as $$
 begin
-    if (new.hardware is distinct from old.hardware or new.category is distinct from old.category)
+    if (new.hardware is distinct from old.hardware or (old.category is not null and new.category is distinct from old.category))
         and (exists (select 1 from submissions where project_id = new.id and status <> 'rejected' and approved_seconds is not null)
             or (old.resubmit_blocked_at is not null and exists (select 1 from submissions where project_id = new.id))) then
         raise exception 'project % already has an approved ship, so its type and category are fixed', new.id
@@ -126,7 +126,7 @@ for each row execute function projects_fix_journal_mode();
 -- Hackatime links: only added where its time comes from Hackatime, software
 -- or Lapse / Hackatime. Another hardware project's links (it had them before
 -- journals, or it was moved to hardware) stay, and count for nothing unless
--- it's software again, or its maker picks Lapse / Hackatime after a move.
+-- it's software again, or its maker picks Lapse / Hackatime.
 -- +goose StatementBegin
 create function hackatime_links_software_only() returns trigger language plpgsql as $$
 begin
@@ -165,8 +165,8 @@ for each row execute function journal_entries_on_platform_only();
 -- Ships: each claims time from where its project's comes from (journal
 -- entries, a pinned JOURNAL.md commit, or Hackatime for software and Lapse /
 -- Hackatime), and a rejected one only goes back in review if its project's
--- time still comes from there. A project a reviewer moved to hardware makes
--- none until its maker picks. A ship waiting for review when a reviewer
+-- time still comes from there. A hardware project whose maker hasn't picked
+-- makes none until they do. A ship waiting for review when a reviewer
 -- moves its project moves with it, and is reviewed with the hours it claimed.
 -- +goose StatementBegin
 create function submissions_match_kind() returns trigger language plpgsql as $$
@@ -202,5 +202,5 @@ drop function projects_fix_journal_mode();
 drop trigger projects_kind_rules on projects;
 drop function projects_kind_rules();
 alter table submissions drop column journal, drop column journal_repo, drop column journal_commit, drop column legacy_hackatime_seconds;
-alter table projects drop constraint projects_hardware_has_journal_mode, drop column journal_mode, drop column from_before_journals, drop column journal_mode_fixed_at, drop column moved_by_reviewer_at;
+alter table projects drop constraint projects_hardware_has_journal_mode, drop column journal_mode, drop column journals_live_at, drop column journal_mode_fixed_at, drop column moved_by_reviewer_at;
 drop table journal_entries;

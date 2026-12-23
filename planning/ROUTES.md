@@ -91,10 +91,11 @@ interface Project {
   repo_language: string | null; // its repo's main language, as GitHub said when it last shipped ("TypeScript"); null if unknown
   hardware: boolean;            // reviewed in the hardware queue; its category is 'cad' if its repo is only CAD, or else null. Its time comes from its journal, its JOURNAL.md or Lapse / Hackatime (journal_mode)
   journal_md: boolean;          // JOURNAL.md mode (hardware only, always false for software): its journal is the JOURNAL.md in its repo, and reviewers set each ship's hours
-  journal_mode: 'crossroads' | 'journal_md' | 'hackatime' | null; // how a hardware project tracks its time ('hackatime': Lapse / Hackatime, from its linked Hackatime projects); its maker can switch it until the project is committed to it (`journal_mode_fixed`); null for a software project that's never been hardware, or a hardware one a reviewer moved whose maker hasn't picked
+  journal_mode: 'crossroads' | 'journal_md' | 'hackatime' | null; // how a hardware project tracks its time ('hackatime': Lapse / Hackatime, from its linked Hackatime projects); its maker can switch it until the project is committed to it (`journal_mode_fixed`); null for a software project that's never been hardware, or a hardware one whose maker hasn't picked (a reviewer moved it, or it's from before journals)
   type_fixed: boolean;          // a ship has been approved (or it was hard-rejected), so its type and category can't change anymore
   moved_by_reviewer_at: string | null; // when a reviewer last moved it between software and hardware; its maker can't move it back
   hackatime_projects: string[]; // linked Hackatime project names, sorted
+  locked_hackatime_projects?: string[]; // still linked but not counting, since its time comes from elsewhere; picking Lapse / Hackatime counts them again
   approved_seconds: number;     // total approved across its submissions
   created_at: string;
   updated_at: string;
@@ -107,7 +108,7 @@ interface Project {
   // Only on GET /api/projects/{id}:
   journal?: JournalEntry[];     // oldest first; kept whatever its kind, read-only unless it's hardware with its journal on Crossroads
   legacy_hackatime_seconds?: number; // its Hackatime time from before journals that no ship claimed (absent if Hackatime couldn't say: hackatime_error)
-  legacy_hackatime_cutoff?: string; // (also in the list) when journals went live, on a project that tracked on Hackatime before then and whose next ship still counts that time once (projectkind.LegacyHackatime, with no JOURNAL.md ship in review); no Hackatime time after it counts
+  legacy_hackatime_cutoff?: string; // (also in the list) when journals went live, on a project that tracked on Hackatime before then and whose next JOURNAL.md ship still counts that time once (projectkind.LegacyHackatime, with no JOURNAL.md ship in review); no Hackatime time after it counts
   kind_locked?: string;         // why only a reviewer can move it between software and hardware now (projectkind.MakerLocked); left out while its maker can
   journal_mode_fixed?: string;  // why its journal mode can't change anymore, the end of "That's fixed now, since …" (projectkind.ModeFixed); left out while its maker can switch it
   submissions: Submission[];    // newest first

@@ -374,9 +374,12 @@ func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, acto
 	// can't ship anything, so there's nowhere to write it up.
 	case hard:
 		message += ", so its " + shipTime(s) + " can't be shipped now."
-	// Its maker hasn't picked how the project tracks its time: Lapse /
-	// Hackatime would count its time again, and anything else wouldn't.
-	case kind == projectkind.HardwareUnchosen:
+	// Its maker hasn't picked how the project tracks its time, or can still
+	// change it: Lapse / Hackatime would count its time again, and anything
+	// else wouldn't.
+	case kind == projectkind.HardwareUnchosen && legacy:
+		message += ". Its " + shipTime(s) + " can be shipped again: pick how this project tracks its time on the project page first. Lapse / Hackatime keeps counting it, and with a JOURNAL.md it counts once, on your next ship. With your journal on Crossroads it doesn't count, so write that work up there instead."
+	case kind == projectkind.HardwareUnchosen || projectkind.ModeFixed(project) == "":
 		message += ". Its " + shipTime(s) + " can only be shipped again if you pick Lapse / Hackatime for this project on the project page. Otherwise, write that work up in your journal or JOURNAL.md."
 	case legacy:
 		message += ". Its " + shipTime(s) + " is from before journals, so it counts once, on your next ship, with your JOURNAL.md. " + noHackatimeAfter

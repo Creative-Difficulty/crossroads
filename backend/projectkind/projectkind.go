@@ -101,20 +101,19 @@ func ModeFixed(project db.Project) string {
 	if project.JournalModeFixedAt == nil {
 		return ""
 	}
-	if project.FromBeforeJournals {
-		return "this project is from before journals"
-	}
 	return map[Kind]string{HardwareJournal: "you've written a journal entry", HardwareHackatime: "you've linked a Hackatime project", HardwareJournalMd: "you've shipped it"}[Kind(deref(project.JournalMode))]
 }
 
-// LegacyHackatime says whether project tracked its time on Hackatime before
-// journals and that time hasn't been counted yet: it's in JOURNAL.md mode,
-// has Hackatime projects linked, and no JOURNAL.md ship of it has been
-// approved. Only old hardware projects: one a reviewer moved to hardware
-// was software then, and its maker was told its Hackatime time can't be
-// shipped. INTERNALS.md, "Hackatime from before journals", says what then.
+// LegacyHackatime says whether project is hardware from before journals whose
+// Hackatime time from then counts once on its next JOURNAL.md ship: it's in
+// JOURNAL.md mode (or its maker hasn't picked yet, and can pick that), has
+// Hackatime projects linked, and no JOURNAL.md ship of it has been approved.
+// Not one a reviewer moved to hardware since: its maker was told its
+// Hackatime time can't be shipped. INTERNALS.md, "Hackatime from before
+// journals", says what then.
 func LegacyHackatime(project db.Project, linked bool, submissions []db.Submission) bool {
-	return Of(project) == HardwareJournalMd && project.MovedByReviewerAt == nil && linked && !slices.ContainsFunc(submissions, func(s db.Submission) bool {
+	k := Of(project)
+	return (k == HardwareJournalMd || k == HardwareUnchosen) && project.JournalsLiveAt != nil && project.MovedByReviewerAt == nil && linked && !slices.ContainsFunc(submissions, func(s db.Submission) bool {
 		return s.Status == db.SubmissionStatusApproved && OfShip(s) == JournalMdShip
 	})
 }

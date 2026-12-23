@@ -331,8 +331,8 @@ func TestJournalMd(t *testing.T) {
 	}
 }
 
-// A project that tracked on Hackatime before journals, put in JOURNAL.md mode
-// by migration 87: its Hackatime time from before then that no ship claimed
+// A project that tracked on Hackatime before journals, whose maker picks
+// JOURNAL.md: its Hackatime time from before then that no ship claimed
 // counts once, on its first approved JOURNAL.md ship (a rejected one doesn't
 // use it up). Hackatime time tracked after never counts.
 func TestLegacyHackatime(t *testing.T) {
@@ -346,14 +346,14 @@ func TestLegacyHackatime(t *testing.T) {
 	e.hackatime.set("U1", "board-fw", 2*3600)
 	e.ship(t, user, id)
 	e.review(t, id, "approved")
-	// 5 hours before journals (when its mode was fixed, just below), 2 of them
+	// 5 hours before journals (just below), 2 of them
 	// shipped, and 4 after, which don't count.
 	e.hackatime.addSpan("U1", "board-fw", time.Now().AddDate(0, 0, -5), 5*3600)
 	e.hackatime.addSpan("U1", "board-fw", time.Now().Add(time.Minute), 4*3600)
 	e.hackatime.set("U1", "board-fw", 9*3600)
 	// What migration 87 did, past the rules that came with it.
 	ctx := context.Background()
-	if _, err := e.pool.Exec(ctx, "begin; set local session_replication_role = replica; update projects set hardware = true, journal_mode = 'journal_md', from_before_journals = true, journal_mode_fixed_at = now(), category = null where id = "+itoa(id)+"; commit"); err != nil {
+	if _, err := e.pool.Exec(ctx, "begin; set local session_replication_role = replica; update projects set hardware = true, journal_mode = null, journals_live_at = now(), category = null where id = "+itoa(id)+"; commit"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -374,6 +374,16 @@ func TestLegacyHackatime(t *testing.T) {
 		return s
 	}
 
+	if on, seconds := legacy(); !on || seconds == nil || *seconds != 3*3600 {
+		t.Fatalf("the maker's page before picking: %v %v", on, seconds)
+	}
+	e.mustCall(t, user, http.StatusConflict, "POST", "/api/projects/"+itoa(id)+"/submissions", nil, nil)
+	e.mustCall(t, user, http.StatusOK, "PATCH", "/api/projects/"+itoa(id), map[string]any{"journal_mode": "journal_md"}, nil)
+	picked := "You picked your JOURNAL.md. board-fw's 3h from before " + time.Now().Format("January 2") + " that no ship claimed still counts once, on your next ship. " +
+		"After it, Hackatime doesn't count on this hardware project. board-fw stays locked to this project, so no other project can use it."
+	if m := e.getProject(t, user, id).Submissions[0].Messages; len(m) == 0 || m[len(m)-1].Message != picked {
+		t.Errorf("what picking told the maker: %+v, want %q", m, picked)
+	}
 	if on, seconds := legacy(); !on || seconds == nil || *seconds != 3*3600 {
 		t.Fatalf("the maker's page before shipping: %v %v", on, seconds)
 	}

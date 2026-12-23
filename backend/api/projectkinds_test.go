@@ -343,13 +343,22 @@ func TestLapseHackatime(t *testing.T) {
 	k.review(t, lamp, "approved")
 	k.refuses(t, k.user, http.StatusConflict, "PATCH", path(lamp), map[string]any{"journal_mode": "crossroads"}, "since you've linked a Hackatime project")
 
-	// A JOURNAL.md project from before journals stays JOURNAL.md.
-	stand := k.newHardware(t, k.user, "stand", true)
-	if _, err := k.pool.Exec(ctx, "update projects set from_before_journals = true, journal_mode_fixed_at = now() where id = $1", stand); err != nil {
+	// A hardware project from before journals waits for its maker to pick,
+	// once: Lapse / Hackatime counts its unclaimed time as before, for good.
+	old, _ := k.shipHackatime("stand", 3600)
+	k.review(t, old, "rejected")
+	if _, err := k.pool.Exec(ctx, "begin; set local session_replication_role = replica; update projects set hardware = true, category = null, journals_live_at = now() where id = "+itoa(old)+"; commit"); err != nil {
 		t.Fatal(err)
 	}
-	k.refuses(t, k.user, http.StatusConflict, "PATCH", path(stand), map[string]any{"journal_mode": "hackatime"}, "since this project is from before journals")
-	k.refuses(t, k.user, http.StatusUnprocessableEntity, "PATCH", path(stand), map[string]any{"hackatime_projects": []string{"stand"}}, "doesn't track its time with Hackatime")
+	if p := k.get(old); p.JournalMode != nil || p.LegacyHackatimeCutoff == nil {
+		t.Fatalf("from before journals: %+v", p)
+	}
+	k.refuses(t, k.user, http.StatusConflict, "POST", path(old)+"/submissions", nil, "Pick how this project tracks its time first")
+	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(old), map[string]any{"journal_mode": "hackatime"}, nil)
+	if p := k.get(old); p.LegacyHackatimeCutoff != nil || p.UnsubmittedSeconds == nil || *p.UnsubmittedSeconds != 3600 {
+		t.Errorf("picking Lapse / Hackatime: %+v", p)
+	}
+	k.refuses(t, k.user, http.StatusConflict, "PATCH", path(old), map[string]any{"journal_mode": "journal_md"}, "since you've linked a Hackatime project")
 
 	// Moved by a reviewer before it ever chose: nothing's promised about its
 	// links, and until its maker picks, it can't be shipped or journaled, and
@@ -559,11 +568,5 @@ func TestSwitchingJournalModes(t *testing.T) {
 		if _, err := k.pool.Exec(ctx, c.sql, c.project); !db.IsViolation(err, "projects_journal_mode_fixed") {
 			t.Errorf("%s: got %v, want projects_journal_mode_fixed", c.what, err)
 		}
-	}
-	if _, err := k.pool.Exec(ctx, "update projects set from_before_journals = true, journal_mode_fixed_at = now() where id = $1", free); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.pool.Exec(ctx, "update projects set journal_mode = 'crossroads' where id = $1", free); !db.IsViolation(err, "projects_journal_mode_fixed") {
-		t.Errorf("switching a project from before journals: got %v, want projects_journal_mode_fixed", err)
 	}
 }

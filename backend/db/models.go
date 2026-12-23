@@ -1071,7 +1071,7 @@ type Project struct {
 	Hardware            bool
 	MovedByReviewerAt   *time.Time
 	JournalMode         *string
-	FromBeforeJournals  bool
+	JournalsLiveAt      *time.Time
 	JournalModeFixedAt  *time.Time
 }
 
