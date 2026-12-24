@@ -43,15 +43,11 @@ alter table projects add constraint projects_hardware_has_journal_mode check (no
 
 -- A ship that claimed journal time instead of Hackatime time. A JOURNAL.md
 -- ship pins the repo and commit reviewers read it at (api/journalmd.go).
--- legacy_hackatime_seconds is the Hackatime time from before this migration
--- that it carries over (projectkind.LegacyHackatime).
 alter table submissions
     add column journal boolean not null default false,
     add column journal_repo text, -- https://github.com/<owner>/<repo>
     add column journal_commit text,
-    add column legacy_hackatime_seconds integer,
     add check ((journal_repo is null) = (journal_commit is null)),
-    add check (legacy_hackatime_seconds is null or journal_commit is not null),
     -- A JOURNAL.md ship (a pinned commit) is a journal ship, never a Hackatime one.
     add check (journal or journal_commit is null);
 create index on submissions (journal_commit) where journal_commit is not null;
@@ -201,6 +197,6 @@ drop trigger journal_entries_fix_journal_mode on journal_entries;
 drop function projects_fix_journal_mode();
 drop trigger projects_kind_rules on projects;
 drop function projects_kind_rules();
-alter table submissions drop column journal, drop column journal_repo, drop column journal_commit, drop column legacy_hackatime_seconds;
+alter table submissions drop column journal, drop column journal_repo, drop column journal_commit;
 alter table projects drop constraint projects_hardware_has_journal_mode, drop column journal_mode, drop column journals_live_at, drop column journal_mode_fixed_at, drop column moved_by_reviewer_at;
 drop table journal_entries;

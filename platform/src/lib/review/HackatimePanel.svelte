@@ -18,13 +18,8 @@
 <div class="tab-grid">
 	<div class="left stack">
 		<div class="tiles">
-			<!-- A JOURNAL.md ship carrying Hackatime time from before journals claims none of its own. -->
-			{#if submission.legacy_hackatime_seconds != null}
-				<div class="tile"><span class="label">From before journals, unclaimed</span><strong>{hours(submission.legacy_hackatime_seconds)}</strong></div>
-			{:else}
-				<div class="tile"><span class="label">Claimed by this ship</span><strong>{hours(submission.new_seconds)}</strong></div>
-				<div class="tile"><span class="label">Tracked when shipped</span><strong>{hours(submission.hackatime_seconds)}</strong></div>
-			{/if}
+			<div class="tile"><span class="label">Claimed by this ship</span><strong>{hours(submission.new_seconds)}</strong></div>
+			<div class="tile"><span class="label">Tracked when shipped</span><strong>{hours(submission.hackatime_seconds)}</strong></div>
 			<div class="tile"><span class="label">Tracked now</span><strong>{hackatime ? hours(hackatime.seconds) : '–'}</strong></div>
 			<div class="tile"><span class="label">Paid on earlier ships</span><strong>{hours(earlierSeconds)}</strong></div>
 		</div>

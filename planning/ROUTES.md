@@ -107,8 +107,6 @@ interface Project {
   hackatime_error?: string;     // set instead of the three above if Hackatime couldn't be asked
   // Only on GET /api/projects/{id}:
   journal?: JournalEntry[];     // oldest first; kept whatever its kind, read-only unless it's hardware with its journal on Crossroads
-  legacy_hackatime_seconds?: number; // its Hackatime time from before journals that no ship claimed (absent if Hackatime couldn't say: hackatime_error)
-  legacy_hackatime_cutoff?: string; // (also in the list) when journals went live, on a project that tracked on Hackatime before then and whose next JOURNAL.md ship still counts that time once (projectkind.LegacyHackatime, with no JOURNAL.md ship in review); no Hackatime time after it counts
   kind_locked?: string;         // why only a reviewer can move it between software and hardware now (projectkind.MakerLocked); left out while its maker can
   journal_mode_fixed?: string;  // why its journal mode can't change anymore, the end of "That's fixed now, since …" (projectkind.ModeFixed); left out while its maker can switch it
   submissions: Submission[];    // newest first
@@ -128,7 +126,6 @@ interface Submission {
   status: SubmissionStatus;
   journal: boolean;             // it claimed journal time (a hardware project's): new_seconds is its entries' time, and it has no Hackatime projects
   journal_md: boolean;          // a JOURNAL.md mode ship (journal is true too): it claims no time. Both are fixed when it's made, whatever its project is now
-  legacy_hackatime_seconds: number | null; // a JOURNAL.md ship of a project that tracked on Hackatime before journals: its Hackatime time from before then that no earlier ship claimed, fixed when it was made, which the reviewer counts too (hackatime_projects are kept on it)
   hackatime_projects: string[]; // what it counted, as of submitting
   hackatime_seconds: number;    // the project's Hackatime total when submitted
   new_seconds: number;          // what this submission claims
@@ -538,7 +535,7 @@ Sends the project for review. The body is optional:
 - `notes_for_reviewers` is anything that helps reviewers try it: a test login, what to look at. Only they and reviewers see it, and the pre-review reads it. It's trimmed, and blank is none.
 - `changes` is what changed since the project was last approved, up to 500 characters. Shipping a project that has an approved ship is a **re-ship**, and needs it; on a first ship it's ignored. Reviewers see it at the top of the ship and as a **Re-ship** tag in the queue (Sidekick too), the pre-review reads it, and the Airtable sync adds it to "Override Duplicate Justification". The queue order is the same as any ship's.
 
-The submission claims the project's Hackatime time that nobody has claimed yet. See INTERNALS.md, "Hours accounting". A hardware project with its journal on Crossroads claims its entries instead (`journal: true`), and a JOURNAL.md one nothing (`new_seconds` is 0); neither needs a Hackatime project. Hackatime is only asked for a JOURNAL.md project that tracked there before journals (`legacy_hackatime_seconds`). Shipping also asks GitHub for the repo's main language (`repo_language`), alongside Hackatime; if GitHub can't say, the ship goes ahead and the backend asks again every 30 minutes while it waits in review.
+The submission claims the project's Hackatime time that nobody has claimed yet. See INTERNALS.md, "Hours accounting". A hardware project with its journal on Crossroads claims its entries instead (`journal: true`), and a JOURNAL.md one nothing (`new_seconds` is 0); neither needs a Hackatime project. Shipping also asks GitHub for the repo's main language (`repo_language`), alongside Hackatime; if GitHub can't say, the ship goes ahead and the backend asks again every 30 minutes while it waits in review.
 
 `201` → `Submission` (status `pending`).
 

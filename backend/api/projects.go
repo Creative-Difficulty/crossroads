@@ -67,12 +67,6 @@ type projectJSON struct {
 	MinShipSeconds *int `json:"min_ship_seconds,omitempty"`
 	// Only on GET /projects/{id}: the entries written on Crossroads.
 	Journal []journalEntryJSON `json:"journal,omitempty"`
-	// When journals went live, for a project whose Hackatime time from before
-	// then still counts once, on its next JOURNAL.md ship
-	// (projectkind.LegacyHackatime, with none in review); and, only on GET /projects/{id}, how
-	// much that is, unless Hackatime couldn't say.
-	LegacyHackatimeCutoff  *time.Time `json:"legacy_hackatime_cutoff,omitempty"`
-	LegacyHackatimeSeconds *int       `json:"legacy_hackatime_seconds,omitempty"`
 
 	Submissions []submissionJSON `json:"submissions"` // newest first
 
@@ -104,10 +98,6 @@ type submissionJSON struct {
 	// none) if journal_md. Fixed when it was made.
 	Journal   bool `json:"journal"`
 	JournalMd bool `json:"journal_md"`
-	// A JOURNAL.md ship of a project that tracked on Hackatime before
-	// journals: the Hackatime time no earlier ship claimed, when it was made,
-	// which its reviewer counts too. Null on any other ship.
-	LegacyHackatimeSeconds *int32 `json:"legacy_hackatime_seconds"`
 
 	// Only on GET /projects/{id}: what reviewers have said to them about
 	// this ship, oldest first.
@@ -196,10 +186,6 @@ func toProjectJSON(project db.Project, links []string, submissions []db.Submissi
 		}
 		p.Submissions = append(p.Submissions, toSubmissionJSON(s))
 	}
-	if projectkind.LegacyHackatime(project, len(links) > 0, submissions) && project.ResubmitBlockedAt == nil &&
-		!slices.ContainsFunc(submissions, func(s db.Submission) bool { return inReview(s.Status) && s.JournalCommit != nil }) {
-		p.LegacyHackatimeCutoff = project.JournalsLiveAt
-	}
 	return p
 }
 
@@ -211,21 +197,20 @@ func toSubmissionJSON(s db.Submission) submissionJSON {
 		s.Status, s.ReviewedAt = db.SubmissionStatusPending, nil
 	}
 	return submissionJSON{
-		ID:                     s.ID,
-		Status:                 participantStatus(s.Status),
-		Journal:                projectkind.OfShip(s) != projectkind.HackatimeShip,
-		JournalMd:              projectkind.OfShip(s) == projectkind.JournalMdShip,
-		LegacyHackatimeSeconds: s.LegacyHackatimeSeconds,
-		HackatimeProjects:      s.HackatimeProjects,
-		HackatimeSeconds:       s.HackatimeSeconds,
-		NewSeconds:             s.NewSeconds,
-		ApprovedSeconds:        s.ApprovedSeconds,
-		Feedback:               s.Feedback,
-		NotesForReviewers:      s.NotesForReviewers,
-		Changes:                s.Changes,
-		SubmittedAt:            s.SubmittedAt,
-		CountedAt:              s.CountedAt,
-		ReviewedAt:             s.ReviewedAt,
+		ID:                s.ID,
+		Status:            participantStatus(s.Status),
+		Journal:           projectkind.OfShip(s) != projectkind.HackatimeShip,
+		JournalMd:         projectkind.OfShip(s) == projectkind.JournalMdShip,
+		HackatimeProjects: s.HackatimeProjects,
+		HackatimeSeconds:  s.HackatimeSeconds,
+		NewSeconds:        s.NewSeconds,
+		ApprovedSeconds:   s.ApprovedSeconds,
+		Feedback:          s.Feedback,
+		NotesForReviewers: s.NotesForReviewers,
+		Changes:           s.Changes,
+		SubmittedAt:       s.SubmittedAt,
+		CountedAt:         s.CountedAt,
+		ReviewedAt:        s.ReviewedAt,
 	}
 }
 
@@ -233,21 +218,14 @@ func toSubmissionJSON(s db.Submission) submissionJSON {
 // Hackatime time its approved submissions and its ship in review have
 // covered, including time a reviewer didn't accept, and every Hackatime
 // project paid out on it. Ships that claimed journal time (a hardware
-// project's) didn't claim any of its Hackatime time, but for a JOURNAL.md
-// ship's from before journals (legacy_hackatime_seconds).
+// project's) didn't claim any of its Hackatime time.
 func accountedFor(submissions []db.Submission) (seconds int, paid map[string]bool) {
 	paid = map[string]bool{}
 	for _, s := range submissions {
-		if s.Status == db.SubmissionStatusRejected {
+		if s.Status == db.SubmissionStatusRejected || s.Journal {
 			continue
 		}
-		if !s.Journal {
-			seconds += int(s.NewSeconds)
-		} else if s.LegacyHackatimeSeconds != nil {
-			seconds += int(*s.LegacyHackatimeSeconds)
-		} else {
-			continue
-		}
+		seconds += int(s.NewSeconds)
 		if s.Status != db.SubmissionStatusApproved {
 			continue
 		}
@@ -593,15 +571,7 @@ func (a *API) getProject(w http.ResponseWriter, r *http.Request) {
 		}
 		out.UnsubmittedSeconds, out.MinShipSeconds = &unshipped, new(shipMinimum(submissions))
 	}
-	if out.LegacyHackatimeCutoff != nil {
-		before, problem := a.hackatimeBeforeJournals(r, user, project, links)
-		accounted, _ := accountedFor(submissions)
-		if problem != "" { // shipping asks Hackatime, so it says why it can't
-			out.HackatimeError = problem
-		} else {
-			out.LegacyHackatimeSeconds = new(max(0, before-accounted))
-		}
-	} else if kind.Hackatime() && len(links) > 0 {
+	if kind.Hackatime() && len(links) > 0 {
 		userLinks, err := a.Queries.ListHackatimeLinks(r.Context(), user.ID)
 		if err != nil {
 			respond.ServerError(w, r, err)
@@ -807,22 +777,15 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	// Picking how a project a reviewer moved (or one from before journals)
 	// tracks its time settles what its Hackatime projects do: written once, on
-	// its latest ship, like the move's. Switching it after changes that when
-	// they counted, or do now, so that's written too.
-	legacy := projectkind.LegacyHackatime(before, len(links) > 0, submissions)
-	if from.Hardware() && to.Hardware() && to != from && (from == projectkind.HardwareUnchosen || to.Hackatime() || legacy) && len(links) > 0 && len(submissions) > 0 {
-		var cutoff *time.Time
-		var seconds int
-		if legacy && to == projectkind.HardwareJournalMd {
-			cutoff = project.JournalsLiveAt
-			tracked, _ := a.hackatimeBeforeJournals(r, user, project, links)
-			accounted, _ := accountedFor(submissions)
-			seconds = max(0, tracked-accounted)
-		} else if seconds, err = a.unclaimedHackatime(r, user, project, links, submissions); err != nil {
+	// its latest ship, like the move's. Switching it to Lapse / Hackatime later
+	// counts them again, so that's written too.
+	if from.Hardware() && to.Hardware() && to != from && (from == projectkind.HardwareUnchosen || to.Hackatime()) && len(links) > 0 && len(submissions) > 0 {
+		seconds, err := a.unclaimedHackatime(r, user, project, links, submissions)
+		if err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}
-		message := pickedModeMessage(to, links, seconds, cutoff)
+		message := pickedModeMessage(to, links, seconds)
 		if _, err := q.AddShipEvent(r.Context(), db.AddShipEventParams{SubmissionID: submissions[0].ID, Kind: db.ShipEventKindNote,
 			ActorID: &user.ID, Stage: submissions[0].Status, Message: &message}); err != nil {
 			respond.ServerError(w, r, err)
@@ -837,10 +800,8 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // pickedModeMessage is what picking kind to means for a hardware project's
-// Hackatime projects, links, with seconds on them that no ship claimed. With
-// a cutoff, those are from before it and still count once
-// (projectkind.LegacyHackatime).
-func pickedModeMessage(to projectkind.Kind, links []string, seconds int, cutoff *time.Time) string {
+// Hackatime projects, links, with seconds on them that no ship claimed.
+func pickedModeMessage(to projectkind.Kind, links []string, seconds int) string {
 	if to.Hackatime() {
 		return "You picked Lapse / Hackatime, so " + countsAgain(links, seconds)
 	}
@@ -855,9 +816,6 @@ func pickedModeMessage(to projectkind.Kind, links []string, seconds int, cutoff 
 			unclaimed = "The " + hoursText(seconds) + " on " + joinList(links)
 		}
 		message = picked + ". " + unclaimed + " that no ship claimed won't count on this hardware project. Write that work up in " + journal + " instead."
-		if cutoff != nil {
-			message = picked + ". " + unclaimed + " from before " + cutoff.Format("January 2") + " that no ship claimed still counts once, on your next ship. " + noHackatimeAfter
-		}
 	}
 	stays, it := "stays", "it"
 	if len(links) > 1 {
@@ -1111,23 +1069,6 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 		cad <- nil
 	}
 
-	// A project that tracked on Hackatime before journals asks Hackatime too:
-	// its ship counts the time from before then that no earlier ship claimed.
-	legacy, before := false, 0
-	if journalMd && len(links) > 0 {
-		earlier, err := a.Queries.ListSubmissions(r.Context(), project.ID)
-		if err != nil {
-			respond.ServerError(w, r, err)
-			return
-		}
-		if legacy = projectkind.LegacyHackatime(project, true, earlier); legacy {
-			var problem string
-			if before, problem = a.hackatimeBeforeJournals(r, user, project, links); problem != "" {
-				respond.Error(w, http.StatusUnprocessableEntity, problem)
-				return
-			}
-		}
-	}
 	sh, ok := a.lockForShipping(w, r, user, project, links)
 	if !ok {
 		return
@@ -1136,7 +1077,7 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	q, project, submissions := sh.q, sh.project, sh.submissions
 	// It's shipped as what it is now; one that changed while GitHub was asked
 	// is shipped again.
-	if projectkind.Of(project) != kind || projectkind.LegacyHackatime(project, len(links) > 0, submissions) != legacy {
+	if projectkind.Of(project) != kind {
 		respond.Error(w, http.StatusConflict, "This project just changed. Try shipping it again.")
 		return
 	}
@@ -1167,19 +1108,9 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	accounted, _ := accountedFor(submissions)
 	newSeconds := sh.totals.unclaimed(accounted, sh.claimed)
-	var legacySeconds *int32
 	switch {
 	case journalMd: // it claims no time: reviewers read the JOURNAL.md and set the hours
-		// A project that tracked on Hackatime before journals keeps its
-		// Hackatime projects on the ship, with their time from before then
-		// that no earlier ship claimed, for its reviewer to count too
-		// (projectkind.LegacyHackatime).
-		if legacy {
-			legacySeconds = new(int32(max(0, before-accounted)))
-		} else {
-			links = []string{}
-		}
-		newSeconds = 0
+		newSeconds, links = 0, []string{}
 	case kind.KeepsJournal():
 		entries, err := q.ListJournalEntries(r.Context(), project.ID)
 		if err != nil {
@@ -1224,16 +1155,15 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	submission, err := q.CreateSubmission(r.Context(), db.CreateSubmissionParams{
-		ProjectID:              project.ID,
-		HackatimeProjects:      links,
-		HackatimeSeconds:       int32(sh.totals.Project),
-		NewSeconds:             int32(newSeconds),
-		NotesForReviewers:      nonEmpty(notes),
-		Changes:                nonEmpty(changes),
-		Journal:                !kind.Hackatime(),
-		JournalRepo:            nonEmpty(pin.Repo),
-		JournalCommit:          nonEmpty(pin.Commit),
-		LegacyHackatimeSeconds: legacySeconds,
+		ProjectID:         project.ID,
+		HackatimeProjects: links,
+		HackatimeSeconds:  int32(sh.totals.Project),
+		NewSeconds:        int32(newSeconds),
+		NotesForReviewers: nonEmpty(notes),
+		Changes:           nonEmpty(changes),
+		Journal:           !kind.Hackatime(),
+		JournalRepo:       nonEmpty(pin.Repo),
+		JournalCommit:     nonEmpty(pin.Commit),
 	})
 	if db.IsViolation(err, "submissions_one_pending_per_project") {
 		respond.Error(w, http.StatusConflict, "This project is already waiting for review.")
@@ -1487,21 +1417,6 @@ func (a *API) linksByStart(ctx context.Context, userID int64, links []db.Project
 		groups[i].links = append(groups[i].links, link.HackatimeProject)
 	}
 	return groups, nil
-}
-
-// hackatimeBeforeJournals is the Hackatime time on a project's links from
-// when its time starts counting until journals went live, for
-// projectkind.LegacyHackatime. If Hackatime can't say, problem says why.
-func (a *API) hackatimeBeforeJournals(r *http.Request, user *db.User, project db.Project, links []string) (seconds int, problem string) {
-	start, cutoff := project.CountsFrom(a.HoursStart), *project.JournalsLiveAt
-	if user.SlackID == nil || !cutoff.After(start) {
-		return 0, hackatimeProblem(user, nil)
-	}
-	spans, err := a.Hackatime.Spans(r.Context(), *user.SlackID, links, start, cutoff)
-	for _, s := range spans {
-		seconds += int(s.End.Sub(s.Start).Seconds())
-	}
-	return seconds, hackatimeProblem(user, err)
 }
 
 // hackatimeStats asks Hackatime for user's time since start on projects (or

@@ -306,7 +306,7 @@ func TestMovedShipsRejected(t *testing.T) {
 // are reviewed in the hardware queue. A software project a reviewer moves to
 // hardware before it ever chose how to track its time waits for its maker to
 // pick: until then its links count for nothing and it can't be shipped or
-// journaled. JOURNAL.md projects from before journals can't pick it.
+// journaled.
 func TestLapseHackatime(t *testing.T) {
 	k := newKinds(t)
 	ctx := context.Background()
@@ -359,12 +359,12 @@ func TestLapseHackatime(t *testing.T) {
 	if _, err := k.pool.Exec(ctx, "begin; set local session_replication_role = replica; update projects set hardware = true, category = null, journals_live_at = now() where id = "+itoa(old)+"; commit"); err != nil {
 		t.Fatal(err)
 	}
-	if p := k.get(old); p.JournalMode != nil || p.LegacyHackatimeCutoff == nil {
+	if p := k.get(old); p.JournalMode != nil || len(p.HackatimeProjects) != 0 {
 		t.Fatalf("from before journals: %+v", p)
 	}
 	k.refuses(t, k.user, http.StatusConflict, "POST", path(old)+"/submissions", nil, "Pick how this project tracks its time first")
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(old), map[string]any{"journal_mode": "hackatime"}, nil)
-	if p := k.get(old); p.LegacyHackatimeCutoff != nil || p.UnsubmittedSeconds == nil || *p.UnsubmittedSeconds != 3600 {
+	if p := k.get(old); p.UnsubmittedSeconds == nil || *p.UnsubmittedSeconds != 3600 {
 		t.Errorf("picking Lapse / Hackatime: %+v", p)
 	}
 	k.refuses(t, k.user, http.StatusConflict, "PATCH", path(old), map[string]any{"journal_mode": "journal_md"}, "since you've linked a Hackatime project")
@@ -422,13 +422,12 @@ func TestLapseHackatime(t *testing.T) {
 	k.refuses(t, k.user, http.StatusConflict, "PATCH", path(buggy), map[string]any{"journal_mode": "hackatime"}, "since you've written a journal entry")
 	k.shipJournal(t, k.user, buggy, 600)
 
-	// Picking JOURNAL.md doesn't make it an old hardware project: its
-	// Hackatime time was never journal time, so none of it carries over.
+	// Picking JOURNAL.md, none of its Hackatime time counts.
 	trike, _ := k.shipHackatime("trike", 7*3600)
 	k.mustMove(k.reviewer, trike, true)
 	k.review(t, trike, "rejected")
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(trike), map[string]any{"journal_mode": "journal_md"}, nil)
-	if p := k.get(trike); !p.JournalMd || p.LegacyHackatimeCutoff != nil || p.LegacyHackatimeSeconds != nil {
+	if p := k.get(trike); !p.JournalMd || p.UnsubmittedSeconds != nil || len(p.HackatimeProjects) != 0 {
 		t.Errorf("a moved project that picked JOURNAL.md: %+v", p)
 	}
 

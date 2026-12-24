@@ -104,20 +104,6 @@ func ModeFixed(project db.Project) string {
 	return map[Kind]string{HardwareJournal: "you've written a journal entry", HardwareHackatime: "you've linked a Hackatime project", HardwareJournalMd: "you've shipped it"}[Kind(deref(project.JournalMode))]
 }
 
-// LegacyHackatime says whether project is hardware from before journals whose
-// Hackatime time from then counts once on its next JOURNAL.md ship: it's in
-// JOURNAL.md mode (or its maker hasn't picked yet, and can pick that), has
-// Hackatime projects linked, and no JOURNAL.md ship of it has been approved.
-// Not one a reviewer moved to hardware since: its maker was told its
-// Hackatime time can't be shipped. INTERNALS.md, "Hackatime from before
-// journals", says what then.
-func LegacyHackatime(project db.Project, linked bool, submissions []db.Submission) bool {
-	k := Of(project)
-	return (k == HardwareJournalMd || k == HardwareUnchosen) && project.JournalsLiveAt != nil && project.MovedByReviewerAt == nil && linked && !slices.ContainsFunc(submissions, func(s db.Submission) bool {
-		return s.Status == db.SubmissionStatusApproved && OfShip(s) == JournalMdShip
-	})
-}
-
 // TypeFixed says whether a project's type (software or hardware) and its
 // category are fixed for everyone, reviewers too: once a ship has been
 // approved by a reviewer (and wasn't rejected after), or the project was

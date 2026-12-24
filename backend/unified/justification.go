@@ -13,15 +13,11 @@ import (
 type Review struct {
 	Ship              projectkind.Ship // where the time came from
 	HackatimeProjects []string
-	// A JOURNAL.md ship of a project that tracked on Hackatime before
-	// journals: the Hackatime time on HackatimeProjects no earlier ship
-	// claimed, which the reviewer counted too.
-	LegacyHackatimeSeconds *int32
-	HackatimeSeconds       int32 // on those projects when it shipped, since HoursStart
-	NewSeconds             int32 // what the ship claimed: Hackatime time nobody had been paid for
-	ApprovedSeconds        int32 // what's being sent
-	HoursStart             time.Time
-	CountedAt              time.Time // when its time was last counted: the end of the Hackatime range
+	HackatimeSeconds  int32 // on those projects when it shipped, since HoursStart
+	NewSeconds        int32 // what the ship claimed: Hackatime time nobody had been paid for
+	ApprovedSeconds   int32 // what's being sent
+	HoursStart        time.Time
+	CountedAt         time.Time // when its time was last counted: the end of the Hackatime range
 
 	ReviewerName      string
 	ReviewerSeconds   int32  // what the first reviewer approved
@@ -73,16 +69,10 @@ func Justification(r Review) string {
 	add := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 
 	add("Reviewed on Crossroads by a reviewer%s and HQ.", map[bool]string{true: ", a fraud check", false: ""}[r.FraudReviewer != ""])
-	// Hackatime time from before journals, which a JOURNAL.md ship can carry over.
-	carried := r.LegacyHackatimeSeconds != nil && *r.LegacyHackatimeSeconds > 0
 	switch r.Ship {
 	case projectkind.JournalMdShip:
-		add("Journal: time from the JOURNAL.md in the project's repo up to %s, which the reviewer read there to count the hours%s.",
-			r.CountedAt.UTC().Format(time.DateOnly), map[bool]string{false: " (this ship's time came from its JOURNAL.md, not Hackatime)"}[carried])
-		if carried {
-			add("Hackatime: the project tracked its time on %s before Crossroads had journals. Its %s there that no earlier ship claimed was the reviewer's to count too.",
-				strings.Join(r.HackatimeProjects, ", "), hours(*r.LegacyHackatimeSeconds))
-		}
+		add("Journal: time from the JOURNAL.md in the project's repo up to %s, which the reviewer read there to count the hours (this ship's time came from its JOURNAL.md, not Hackatime).",
+			r.CountedAt.UTC().Format(time.DateOnly))
 	case projectkind.JournalShip:
 		add("Journal: %s of time in the project's journal entries on Crossroads up to %s, which no earlier ship claimed (this ship's time came from its journal, not Hackatime).",
 			hours(r.NewSeconds), r.CountedAt.UTC().Format(time.DateOnly))
@@ -117,7 +107,7 @@ func Justification(r Review) string {
 	case r.OverrideReason == "":
 	case r.Ship == projectkind.JournalMdShip:
 		// At any hours, 0 too. It can be HQ's own, so it doesn't say whose.
-		add("How the hours in the JOURNAL.md%s were counted: %s", map[bool]string{true: " and on Hackatime"}[carried], sentence(r.OverrideReason))
+		add("How the hours in the JOURNAL.md were counted: %s", sentence(r.OverrideReason))
 	case r.ReviewerSeconds > r.NewSeconds:
 		overLine(r.ReviewerSeconds)
 	}

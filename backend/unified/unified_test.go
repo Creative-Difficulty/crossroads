@@ -114,12 +114,4 @@ func TestJournalJustification(t *testing.T) {
 	if want := "How the hours in the JOURNAL.md were counted: Only the readme changed."; strings.Count(md, want) != 1 {
 		t.Errorf("want %q once in:\n%s", want, md)
 	}
-	// One carrying over Hackatime time from before journals.
-	carried := int32(4 * 3600)
-	md = Justification(Review{Ship: projectkind.JournalMdShip, HackatimeProjects: []string{"rover"}, LegacyHackatimeSeconds: &carried, ReviewerName: "Ana", ReviewerSeconds: 6 * 3600, OverrideReason: "2h of soldering"})
-	for _, want := range []string{"Its 4.00h there", "How the hours in the JOURNAL.md and on Hackatime were counted: 2h of soldering."} {
-		if !strings.Contains(md, want) || strings.Contains(md, "not Hackatime") {
-			t.Errorf("a ship carrying Hackatime time over, want %q:\n%s", want, md)
-		}
-	}
 }

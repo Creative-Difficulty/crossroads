@@ -10,17 +10,16 @@ import (
 )
 
 const claimedSecondsForUser = `-- name: ClaimedSecondsForUser :one
-select coalesce(sum(case when submissions.journal then coalesce(submissions.legacy_hackatime_seconds, 0) else submissions.new_seconds end), 0)::bigint
+select coalesce(sum(submissions.new_seconds), 0)::bigint
 from submissions
 join projects on projects.id = submissions.project_id
-where projects.user_id = $1 and (submissions.status <> 'rejected' or projects.resubmit_blocked_at is not null)
+where projects.user_id = $1 and not submissions.journal and (submissions.status <> 'rejected' or projects.resubmit_blocked_at is not null)
 `
 
 // Time the user has already claimed: everything their submissions in review
 // (at any stage) and approved counted, including time a reviewer didn't
 // accept, and every ship of a hard-rejected project, whose time is forfeit.
-// Hardware ships claimed journal time, not Hackatime time, except a JOURNAL.md
-// ship's legacy_hackatime_seconds (from before journals).
+// Not ships of journal time, which claimed no Hackatime time.
 func (q *Queries) ClaimedSecondsForUser(ctx context.Context, userID int64) (int64, error) {
 	row := q.db.QueryRow(ctx, claimedSecondsForUser, userID)
 	var column_1 int64
@@ -29,22 +28,21 @@ func (q *Queries) ClaimedSecondsForUser(ctx context.Context, userID int64) (int6
 }
 
 const createSubmission = `-- name: CreateSubmission :one
-insert into submissions (project_id, hackatime_projects, hackatime_seconds, new_seconds, notes_for_reviewers, changes, journal, journal_repo, journal_commit, legacy_hackatime_seconds)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, journal, journal_repo, journal_commit, legacy_hackatime_seconds
+insert into submissions (project_id, hackatime_projects, hackatime_seconds, new_seconds, notes_for_reviewers, changes, journal, journal_repo, journal_commit)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, journal, journal_repo, journal_commit
 `
 
 type CreateSubmissionParams struct {
-	ProjectID              int64
-	HackatimeProjects      []string
-	HackatimeSeconds       int32
-	NewSeconds             int32
-	NotesForReviewers      *string
-	Changes                *string
-	Journal                bool
-	JournalRepo            *string
-	JournalCommit          *string
-	LegacyHackatimeSeconds *int32
+	ProjectID         int64
+	HackatimeProjects []string
+	HackatimeSeconds  int32
+	NewSeconds        int32
+	NotesForReviewers *string
+	Changes           *string
+	Journal           bool
+	JournalRepo       *string
+	JournalCommit     *string
 }
 
 func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionParams) (Submission, error) {
@@ -58,7 +56,6 @@ func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionPara
 		arg.Journal,
 		arg.JournalRepo,
 		arg.JournalCommit,
-		arg.LegacyHackatimeSeconds,
 	)
 	var i Submission
 	err := row.Scan(
@@ -94,7 +91,6 @@ func (q *Queries) CreateSubmission(ctx context.Context, arg CreateSubmissionPara
 		&i.Journal,
 		&i.JournalRepo,
 		&i.JournalCommit,
-		&i.LegacyHackatimeSeconds,
 	)
 	return i, err
 }
@@ -113,7 +109,7 @@ func (q *Queries) JournalRepoAt(ctx context.Context, journalCommit *string) (str
 }
 
 const listSubmissions = `-- name: ListSubmissions :many
-select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, journal, journal_repo, journal_commit, legacy_hackatime_seconds from submissions where project_id = $1 order by id desc
+select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, journal, journal_repo, journal_commit from submissions where project_id = $1 order by id desc
 `
 
 func (q *Queries) ListSubmissions(ctx context.Context, projectID int64) ([]Submission, error) {
@@ -158,7 +154,6 @@ func (q *Queries) ListSubmissions(ctx context.Context, projectID int64) ([]Submi
 			&i.Journal,
 			&i.JournalRepo,
 			&i.JournalCommit,
-			&i.LegacyHackatimeSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -171,7 +166,7 @@ func (q *Queries) ListSubmissions(ctx context.Context, projectID int64) ([]Submi
 }
 
 const listSubmissionsForUser = `-- name: ListSubmissionsForUser :many
-select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, submissions.journal, submissions.journal_repo, submissions.journal_commit, submissions.legacy_hackatime_seconds from submissions
+select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, submissions.journal, submissions.journal_repo, submissions.journal_commit from submissions
 join projects on projects.id = submissions.project_id
 where projects.user_id = $1
 order by submissions.id desc
@@ -219,7 +214,6 @@ func (q *Queries) ListSubmissionsForUser(ctx context.Context, userID int64) ([]S
 			&i.Journal,
 			&i.JournalRepo,
 			&i.JournalCommit,
-			&i.LegacyHackatimeSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -234,7 +228,7 @@ func (q *Queries) ListSubmissionsForUser(ctx context.Context, userID int64) ([]S
 const updateSubmissionTime = `-- name: UpdateSubmissionTime :one
 update submissions set hackatime_seconds = $2, new_seconds = $3, counted_at = now()
 where id = $1
-returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, journal, journal_repo, journal_commit, legacy_hackatime_seconds
+returning id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, journal, journal_repo, journal_commit
 `
 
 type UpdateSubmissionTimeParams struct {
@@ -281,7 +275,6 @@ func (q *Queries) UpdateSubmissionTime(ctx context.Context, arg UpdateSubmission
 		&i.Journal,
 		&i.JournalRepo,
 		&i.JournalCommit,
-		&i.LegacyHackatimeSeconds,
 	)
 	return i, err
 }

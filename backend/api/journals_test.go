@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/scherepi/crossroads-backend/db"
 )
@@ -425,11 +424,9 @@ func TestJournalMdBigShip(t *testing.T) {
 	}
 }
 
-// A project that tracked on Hackatime before journals, whose maker picks
-// JOURNAL.md: its Hackatime time from before then that no ship claimed
-// counts once, on its first approved JOURNAL.md ship (a rejected one doesn't
-// use it up). Hackatime time tracked after never counts.
-func TestLegacyHackatime(t *testing.T) {
+// A hardware project from before journals whose maker picks JOURNAL.md:
+// Hackatime time no ship claimed doesn't count on it, and its maker is told.
+func TestOldHardwarePicksJournalMd(t *testing.T) {
 	e := newEnv(t)
 	e.withOutsideChecks(t)
 	reviewer := e.newReviewer(t)
@@ -438,118 +435,45 @@ func TestLegacyHackatime(t *testing.T) {
 	body["repo_url"] = "https://github.com/dev-example/journal-board"
 	id := e.createProject(t, user, body).ID
 	e.hackatime.set("U1", "board-fw", 2*3600)
-	e.ship(t, user, id)
+	hackatime := e.ship(t, user, id)
 	e.review(t, id, "approved")
-	// 5 hours before journals (just below), 2 of them
-	// shipped, and 4 after, which don't count.
-	e.hackatime.addSpan("U1", "board-fw", time.Now().AddDate(0, 0, -5), 5*3600)
-	e.hackatime.addSpan("U1", "board-fw", time.Now().Add(time.Minute), 4*3600)
-	e.hackatime.set("U1", "board-fw", 9*3600)
+	e.hackatime.set("U1", "board-fw", 5*3600)
 	// What migration 87 did, past the rules that came with it.
 	ctx := context.Background()
 	if _, err := e.pool.Exec(ctx, "begin; set local session_replication_role = replica; update projects set hardware = true, journal_mode = null, journals_live_at = now(), category = null where id = "+itoa(id)+"; commit"); err != nil {
 		t.Fatal(err)
 	}
 
-	legacy := func() (bool, *int) {
-		t.Helper()
-		p := e.getProject(t, user, id)
-		if p.LegacyHackatimeCutoff != nil && time.Since(*p.LegacyHackatimeCutoff) > time.Minute {
-			t.Errorf("the cutoff: %v", p.LegacyHackatimeCutoff)
-		}
-		return p.LegacyHackatimeCutoff != nil, p.LegacyHackatimeSeconds
-	}
-	ship := func() submission {
-		t.Helper()
-		s := e.ship(t, user, id)
-		if s.NewSeconds != 0 {
-			t.Fatalf("shipping claimed time: %+v", s)
-		}
-		return s
-	}
-
-	if on, seconds := legacy(); !on || seconds == nil || *seconds != 3*3600 {
-		t.Fatalf("the maker's page before picking: %v %v", on, seconds)
-	}
-	e.mustCall(t, user, http.StatusConflict, "POST", "/api/projects/"+itoa(id)+"/submissions", nil, nil)
+	e.refuses(t, user, http.StatusConflict, "POST", "/api/projects/"+itoa(id)+"/submissions", nil, "Pick how this project tracks its time first")
 	e.mustCall(t, user, http.StatusOK, "PATCH", "/api/projects/"+itoa(id), map[string]any{"journal_mode": "journal_md"}, nil)
-	picked := "You picked your JOURNAL.md. board-fw's 3h from before " + time.Now().Format("January 2") + " that no ship claimed still counts once, on your next ship. " +
-		"After it, Hackatime doesn't count on this hardware project. board-fw stays locked to this project, so no other project can use it."
+	picked := "You picked your JOURNAL.md. board-fw's 3h that no ship claimed won't count on this hardware project. Write that work up in your JOURNAL.md instead. " +
+		"board-fw stays locked to this project, so no other project can use it."
 	if m := e.getProject(t, user, id).Submissions[0].Messages; len(m) == 0 || m[len(m)-1].Message != picked {
 		t.Errorf("what picking told the maker: %+v, want %q", m, picked)
 	}
-	if on, seconds := legacy(); !on || seconds == nil || *seconds != 3*3600 {
-		t.Fatalf("the maker's page before shipping: %v %v", on, seconds)
-	}
-	// Its ship keeps its Hackatime projects and those 3 hours, and reviewers
-	// get Hackatime's numbers. Rejecting it leaves them to count.
-	first := ship()
-	if len(first.HackatimeProjects) != 1 || first.LegacyHackatimeSeconds == nil || *first.LegacyHackatimeSeconds != 3*3600 {
-		t.Fatalf("the first JOURNAL.md ship: %+v", first)
-	}
-	if on, _ := legacy(); on {
-		t.Errorf("the maker's page while it's in review still says it's to come")
-	}
-	var d struct {
-		Submission submission `json:"submission"`
-		Hackatime  *struct {
-			Seconds int `json:"seconds"`
-		} `json:"hackatime"`
-	}
-	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(first.ID), nil, &d)
-	if d.Hackatime == nil || d.Hackatime.Seconds != 9*3600 || *d.Submission.LegacyHackatimeSeconds != 3*3600 {
-		t.Errorf("the review page: %+v %+v", d.Submission, d.Hackatime)
-	}
-	e.decide(t, reviewer, first.ID, map[string]any{"action": "reject", "feedback": "Add pictures."})
-	if _, seconds := legacy(); seconds == nil || *seconds != 3*3600 {
-		t.Fatalf("after a rejection: %v", seconds)
-	}
-	var told []string
-	for _, m := range e.getProject(t, user, id).Submissions[0].Messages {
-		if m.Kind == "note" {
-			told = append(told, m.Message)
-		}
-	}
-	if want := "Ship #2 was rejected. Its 3h carried over from Hackatime still counts once, on your next ship."; len(told) != 1 || told[0] != want {
-		t.Errorf("what the rejection told the maker: %q, want %q", told, want)
-	}
-	second := ship()
-	if *second.LegacyHackatimeSeconds != 3*3600 {
-		t.Fatalf("shipping again after the rejection: %+v", second)
-	}
-	// Its hours have to be said, even 0: it claims none.
-	if status, _ := e.decide(t, reviewer, second.ID, map[string]any{"action": "approve", "override_reason": "It shows 4h."}); status != http.StatusUnprocessableEntity {
-		t.Fatalf("approving without the hours: got %d", status)
-	}
-	if status, result := e.decide(t, reviewer, second.ID, map[string]any{"action": "approve", "approved_seconds": 0, "override_reason": "All of it was a tutorial."}); status != http.StatusOK || result.Submission.Status != "approved" {
-		t.Fatalf("approving: got %d %q %+v", status, result.Error, result.Submission)
-	}
-	// Once one is approved, that time has been claimed, on their Hackatime
-	// too, and never counts again.
-	if on, seconds := legacy(); on || seconds != nil {
-		t.Errorf("after approval: %v %v", on, seconds)
-	}
-	if claimed := must(e.queries.ClaimedSecondsForUser(ctx, user.ID)); claimed != 5*3600 {
-		t.Errorf("their claimed Hackatime time: %d", claimed)
-	}
-	third := ship()
-	if len(third.HackatimeProjects) != 0 || third.LegacyHackatimeSeconds != nil {
-		t.Errorf("the next ship: %+v", third)
+	ship := e.ship(t, user, id)
+	if ship.NewSeconds != 0 || len(ship.HackatimeProjects) != 0 {
+		t.Errorf("its JOURNAL.md ship claimed Hackatime time: %+v", ship)
 	}
 	// Hackatime's long days are only checked on a ship with Hackatime time.
-	for id, want := range map[int64]bool{first.ID: true, third.ID: false} {
-		var d struct {
-			Checks []struct {
-				ID string `json:"id"`
-			} `json:"checks"`
-		}
-		e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(id), nil, &d)
+	for id, want := range map[int64]bool{hackatime.ID: true, ship.ID: false} {
+		checks := e.detail(t, reviewer, id).Checks
 		got := false
-		for _, c := range d.Checks {
+		for _, c := range checks {
 			got = got || c.ID == "long_day"
 		}
-		if len(d.Checks) == 0 || got != want {
-			t.Errorf("ship %d has the long day check: %v of %d checks, want %v", id, got, len(d.Checks), want)
+		if len(checks) == 0 || got != want {
+			t.Errorf("ship %d has the long day check: %v of %d checks, want %v", id, got, len(checks), want)
 		}
+	}
+	// Its hours have to be said, even 0: it claims none.
+	if status, _ := e.decide(t, reviewer, ship.ID, map[string]any{"action": "approve", "override_reason": "It shows 4h."}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("approving without the hours: got %d", status)
+	}
+	if status, result := e.decide(t, reviewer, ship.ID, map[string]any{"action": "approve", "approved_seconds": 0, "override_reason": "All of it was a tutorial."}); status != http.StatusOK || result.Submission.Status != "approved" {
+		t.Fatalf("approving: got %d %q %+v", status, result.Error, result.Submission)
+	}
+	if claimed := must(e.queries.ClaimedSecondsForUser(ctx, user.ID)); claimed != 2*3600 {
+		t.Errorf("their claimed Hackatime time: %d", claimed)
 	}
 }

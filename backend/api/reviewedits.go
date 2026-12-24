@@ -258,7 +258,7 @@ func (a *API) moveMessage(r *http.Request, q *db.Queries, owner *db.User, projec
 	case took && to == projectkind.HardwareUnchosen:
 		lines = append(lines, ship+" moved to the hardware queue with it and is still reviewed on its "+shipTime(waiting)+".")
 	case took && to.Hardware(): // a ship from when it was software
-		lines = append(lines, ship+" still counts its "+shipTime(waiting)+", but only that ship. "+noHackatimeAfter)
+		lines = append(lines, ship+" still counts its "+shipTime(waiting)+", but only that ship. After it, Hackatime doesn't count on this hardware project.")
 	case took: // a journal ship
 		lines = append(lines, ship+" moved to the software queue with it and is still reviewed on its "+
 			strings.TrimPrefix(shipTime(waiting), "hours from your ")+", but only that ship: ships after it count time from Hackatime.")
@@ -345,8 +345,7 @@ func (a *API) unclaimedHackatime(r *http.Request, owner *db.User, project db.Pro
 
 // rejectedMovedShip tells s's maker, on its timeline, when s is rejected as
 // a kind its project isn't anymore (a reviewer moved the project while it
-// waited): what it claimed can't be shipped again. A rejected JOURNAL.md
-// ship with Hackatime time carried over says that time still counts. Written once, as it's
+// waited): what it claimed can't be shipped again. Written once, as it's
 // rejected, by actor, who rejected it or let the rejection take effect; nil is Robert.
 func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, actor *int64) error {
 	project, err := q.GetAnyProject(ctx, s.ProjectID)
@@ -357,20 +356,11 @@ func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, acto
 	if err != nil {
 		return err
 	}
-	links, err := q.ListProjectHackatimeLinks(ctx, project.ID)
-	if err != nil {
-		return err
-	}
 	kind, hard := projectkind.Of(project), projectkind.HardRejected(project, submissions)
-	// Its Hackatime time from before journals counts once more, on the next ship.
-	legacy := !hard && projectkind.LegacyHackatime(project, len(links) > 0, submissions)
 	message := shipNumber(s, submissions) + " was rejected"
 	switch {
 	case kind.Makes(projectkind.OfShip(s)):
-		if !legacy || s.LegacyHackatimeSeconds == nil || *s.LegacyHackatimeSeconds == 0 {
-			return nil
-		}
-		message += ". Its " + hoursText(int(*s.LegacyHackatimeSeconds)) + " carried over from Hackatime still counts once, on your next ship."
+		return nil
 	case kind == projectkind.Software: // a journal ship
 		message += ", and its " + shipTime(s) + " can't be shipped now that this is a software project."
 	// The rest are Hackatime ships of a hardware project. A hard-rejected one
@@ -380,12 +370,8 @@ func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, acto
 	// Its maker hasn't picked how the project tracks its time, or can still
 	// change it: Lapse / Hackatime would count its time again, and anything
 	// else wouldn't.
-	case kind == projectkind.HardwareUnchosen && legacy:
-		message += ". Its " + shipTime(s) + " can be shipped again: pick how this project tracks its time on the project page first. Lapse / Hackatime keeps counting it, and with a JOURNAL.md it counts once, on your next ship. With your journal on Crossroads it doesn't count, so write that work up there instead."
 	case kind == projectkind.HardwareUnchosen || projectkind.ModeFixed(project) == "":
 		message += ". Its " + shipTime(s) + " can only be shipped again if you pick Lapse / Hackatime for this project on the project page. Otherwise, write that work up in your journal or JOURNAL.md."
-	case legacy:
-		message += ". Its " + shipTime(s) + " is from before journals, so it counts once, on your next ship, with your JOURNAL.md. " + noHackatimeAfter
 	default:
 		journal := "journal"
 		if kind == projectkind.HardwareJournalMd {
@@ -397,10 +383,6 @@ func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, acto
 		ActorID: actor, Robert: actor == nil, Stage: db.SubmissionStatusRejected, Message: &message})
 	return err
 }
-
-// noHackatimeAfter ends every message about Hackatime time on a hardware
-// project: whatever counted, counted on one ship.
-const noHackatimeAfter = "After it, Hackatime doesn't count on this hardware project."
 
 // shipTime is the time ship s claimed and where from, to its maker.
 func shipTime(s db.Submission) string {

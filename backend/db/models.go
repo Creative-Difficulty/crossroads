@@ -1394,39 +1394,38 @@ type StampLedger struct {
 }
 
 type Submission struct {
-	ID                     int64
-	ProjectID              int64
-	Status                 SubmissionStatus
-	HackatimeProjects      []string
-	HackatimeSeconds       int32
-	NewSeconds             int32
-	ApprovedSeconds        *int32
-	ReviewerID             *int64
-	ReviewedAt             *time.Time
-	Feedback               *string
-	InternalNotes          *string
-	SubmittedAt            time.Time
-	AirtableRecordID       *string
-	Checks                 []byte
-	FraudReasons           []string
-	FraudReviewerID        *int64
-	FraudReviewedAt        *time.Time
-	HqReviewerID           *int64
-	HqReviewedAt           *time.Time
-	ClaimedBy              *int64
-	ClaimExpiresAt         *time.Time
-	UnifiedSubmittedAt     *time.Time
-	OverrideReason         *string
-	TechnicalFeatures      *string
-	DeflationReason        *string
-	NotesForReviewers      *string
-	ReturnedTo             *int64
-	Changes                *string
-	CountedAt              time.Time
-	Journal                bool
-	JournalRepo            *string
-	JournalCommit          *string
-	LegacyHackatimeSeconds *int32
+	ID                 int64
+	ProjectID          int64
+	Status             SubmissionStatus
+	HackatimeProjects  []string
+	HackatimeSeconds   int32
+	NewSeconds         int32
+	ApprovedSeconds    *int32
+	ReviewerID         *int64
+	ReviewedAt         *time.Time
+	Feedback           *string
+	InternalNotes      *string
+	SubmittedAt        time.Time
+	AirtableRecordID   *string
+	Checks             []byte
+	FraudReasons       []string
+	FraudReviewerID    *int64
+	FraudReviewedAt    *time.Time
+	HqReviewerID       *int64
+	HqReviewedAt       *time.Time
+	ClaimedBy          *int64
+	ClaimExpiresAt     *time.Time
+	UnifiedSubmittedAt *time.Time
+	OverrideReason     *string
+	TechnicalFeatures  *string
+	DeflationReason    *string
+	NotesForReviewers  *string
+	ReturnedTo         *int64
+	Changes            *string
+	CountedAt          time.Time
+	Journal            bool
+	JournalRepo        *string
+	JournalCommit      *string
 }
 
 type UsageEvent struct {

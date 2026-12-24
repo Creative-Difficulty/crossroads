@@ -206,7 +206,7 @@ func (s *Syncer) justification(row db.ListSubmissionsToSyncRow) string {
 func ReviewOf(row db.ListSubmissionsToSyncRow, hoursStart time.Time) unified.Review {
 	sub := row.Submission
 	r := unified.Review{
-		Ship: projectkind.OfShip(sub), HackatimeProjects: sub.HackatimeProjects, LegacyHackatimeSeconds: sub.LegacyHackatimeSeconds, HackatimeSeconds: sub.HackatimeSeconds, NewSeconds: sub.NewSeconds,
+		Ship: projectkind.OfShip(sub), HackatimeProjects: sub.HackatimeProjects, HackatimeSeconds: sub.HackatimeSeconds, NewSeconds: sub.NewSeconds,
 		ApprovedSeconds: *sub.ApprovedSeconds, HoursStart: row.Project.CountsFrom(hoursStart), CountedAt: sub.CountedAt,
 		ReviewerName: row.ReviewerName, ReviewerSeconds: *sub.ApprovedSeconds,
 		ReviewerDeflation: deref(row.ReviewerDeflation), TechnicalFeatures: deref(sub.TechnicalFeatures),

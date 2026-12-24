@@ -196,7 +196,7 @@ func (q *Queries) DailyActivity(ctx context.Context, arg DailyActivityParams) ([
 
 const hoursFlow = `-- name: HoursFlow :one
 with ships as (
-    select submissions.status, submissions.journal_commit, submissions.legacy_hackatime_seconds,
+    select submissions.status, submissions.journal_commit,
         case when submissions.journal_commit is null then submissions.new_seconds else coalesce(submissions.approved_seconds, 0) end as new_seconds, submissions.approved_seconds, submissions.unified_submitted_at,
         coalesce((
             select e.blocks_resubmit from ship_events e
@@ -221,8 +221,7 @@ select
         join projects on projects.id = journal_entries.project_id
         join users on users.id = projects.user_id
         where users.role = 'participant')
-    -- Without the Hackatime time from before journals, which is counted above.
-    + coalesce(sum(greatest(new_seconds - coalesce(legacy_hackatime_seconds, 0), 0)) filter (where journal_commit is not null), 0))::bigint as logged_seconds,
+    + coalesce(sum(new_seconds) filter (where journal_commit is not null), 0))::bigint as logged_seconds,
     count(*)::bigint as shipped_ships,
     coalesce(sum(new_seconds), 0)::bigint as shipped_seconds,
     count(*) filter (where status = 'pending')::bigint as review_ships,

@@ -311,16 +311,14 @@ type project struct {
 	HackatimeError     string       `json:"hackatime_error"`
 	Submissions        []submission `json:"submissions"`
 
-	Hardware               bool           `json:"hardware"`
-	JournalMd              bool           `json:"journal_md"`
-	JournalMode            *string        `json:"journal_mode"`
-	TypeFixed              bool           `json:"type_fixed"`
-	KindLocked             string         `json:"kind_locked"`
-	JournalModeFixed       string         `json:"journal_mode_fixed"`
-	MovedByReviewerAt      *time.Time     `json:"moved_by_reviewer_at"`
-	Journal                []journalEntry `json:"journal"`
-	LegacyHackatimeSeconds *int           `json:"legacy_hackatime_seconds"`
-	LegacyHackatimeCutoff  *time.Time     `json:"legacy_hackatime_cutoff"`
+	Hardware          bool           `json:"hardware"`
+	JournalMd         bool           `json:"journal_md"`
+	JournalMode       *string        `json:"journal_mode"`
+	TypeFixed         bool           `json:"type_fixed"`
+	KindLocked        string         `json:"kind_locked"`
+	JournalModeFixed  string         `json:"journal_mode_fixed"`
+	MovedByReviewerAt *time.Time     `json:"moved_by_reviewer_at"`
+	Journal           []journalEntry `json:"journal"`
 }
 
 type submission struct {
@@ -332,10 +330,9 @@ type submission struct {
 	SubmittedAt       time.Time `json:"submitted_at"`
 	CountedAt         time.Time `json:"counted_at"`
 
-	Journal                bool     `json:"journal"`
-	HackatimeProjects      []string `json:"hackatime_projects"`
-	LegacyHackatimeSeconds *int     `json:"legacy_hackatime_seconds"`
-	Messages               []struct {
+	Journal           bool     `json:"journal"`
+	HackatimeProjects []string `json:"hackatime_projects"`
+	Messages          []struct {
 		Kind    string `json:"kind"`
 		Message string `json:"message"`
 	} `json:"messages"`

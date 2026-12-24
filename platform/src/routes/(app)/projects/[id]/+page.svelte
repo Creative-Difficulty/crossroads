@@ -386,11 +386,6 @@
 				{#if !project.resubmit_blocked}<a class="btn ghost" href="/projects/{project.id}/edit">Edit project</a>{/if}
 				{#if !project.submissions.length}<button class="btn danger" onclick={remove}>Delete</button>{/if}
 			</div>
-			<!-- It tracked on Hackatime before journals: its next ship counts what's left of that, once. -->
-			{#if project.legacy_hackatime_cutoff && !unchosen}
-				{@const cutoff = new Date(project.legacy_hackatime_cutoff).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-				<p class="callout info">Your time on this project comes from a JOURNAL.md in your repo now, so start one and write down your work as you go.{project.legacy_hackatime_seconds ? ` Your ${hours(project.legacy_hackatime_seconds)} on Hackatime from before ${cutoff} counts once, on your next ship. After it, Hackatime doesn't count on this hardware project.` : ` Hackatime doesn't count on this hardware project.`}</p>
-			{/if}
 
 			<div class="grid-halves">
 				<section class="panel">
@@ -422,8 +417,8 @@
 								<p class="callout info small">A reviewer moved this project to hardware. Pick how it tracks its time before you ship it again.</p>
 							{:else}
 								<p class="callout info small">Hardware projects can track time in a journal now. Pick how this one does before you ship it{project.submissions.length ? ' again' : ''}.</p>
-								{#if project.legacy_hackatime_cutoff}
-									<p class="small">{project.legacy_hackatime_seconds ? `It has ${hours(project.legacy_hackatime_seconds)} on Hackatime that you haven't shipped.` : 'It has Hackatime projects linked.'} With Lapse / Hackatime, they keep counting like before. With a JOURNAL.md, time from before {new Date(project.legacy_hackatime_cutoff).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} counts once, on your next ship. With your journal on Crossroads, Hackatime time you haven't shipped doesn't count.</p>
+								{#if project.locked_hackatime_projects}
+									<p class="small">Hackatime time you haven't shipped only keeps counting with Lapse / Hackatime. With a journal or a JOURNAL.md, write that work up there instead.</p>
 								{/if}
 							{/if}
 							<JournalModePicker bind:mode />
@@ -541,7 +536,7 @@
 						{/if}
 						{#if sub.approved_seconds != null}<div><dt>Approved</dt><dd>{hours(sub.approved_seconds)}</dd></div>{/if}
 						{#if sub.journal}
-							<div><dt>From</dt><dd>{sub.journal_md ? 'JOURNAL.md' : 'Journal'}{sub.legacy_hackatime_seconds ? ` + ${hours(sub.legacy_hackatime_seconds)} on Hackatime from before journals` : ''}</dd></div>
+							<div><dt>From</dt><dd>{sub.journal_md ? 'JOURNAL.md' : 'Journal'}</dd></div>
 						{:else}
 							<div><dt>Hackatime</dt><dd>{sub.hackatime_projects.join(', ')}</dd></div>
 						{/if}

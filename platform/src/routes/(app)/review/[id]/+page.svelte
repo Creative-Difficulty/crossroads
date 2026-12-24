@@ -158,9 +158,6 @@
 	// now (null: a reviewer moved it to hardware and its maker hasn't picked).
 	const shipSource = $derived(journalMdShip ? 'journal_md' : journalShip ? 'crossroads' : 'hackatime');
 	const projectSource = $derived(d?.project?.hardware ? d.project.journal_mode : 'hackatime');
-	// A JOURNAL.md ship of a project that tracked on Hackatime before
-	// journals: the reviewer counts that time too, once.
-	const legacy = $derived(sub?.legacy_hackatime_seconds > 0);
 	const stage = $derived(d?.stage || null); // review, fraud, hq; null once decided
 	const mine = $derived(d?.claim && d.claim.user_id === session.me.id);
 	// This ship's own events since it was last sent back: what the current
@@ -382,7 +379,7 @@
 	const shows = $derived({
 		prereview: d?.prereviews_visible,
 		hardware: d?.project?.hardware,
-		hackatime: !journalShip || legacy,
+		hackatime: !journalShip,
 		journal: journalShip,
 		lapse: (d?.project?.hardware && !journalShip) || d?.lapse?.timelapses?.length
 	});
@@ -941,9 +938,6 @@
 					{@const on = timeSource(sub)}
 					{@const later = { journal_md: 'only its later ships are reviewed on its JOURNAL.md', crossroads: 'only its later ships count journal time', hackatime: 'only its later ships count Hackatime time' }[projectSource] ?? "its maker hasn't picked how later ships track time yet"}
 					<p class="callout info small">Moved from {journalShip ? 'hardware' : 'software'}{stage ? ' during review' : ''}{stage ? `. Judge it on ${on}${journalMdShip ? '' : ', as it claimed'}: ${later}.` : `; reviewed on ${on}.`}</p>
-				{/if}
-				{#if legacy}
-					<p class="callout info small">This project tracked on Hackatime before journals: count its {hours(sub.legacy_hackatime_seconds)} on Hackatime from before journals that no earlier ship claimed, plus the new work in its JOURNAL.md.</p>
 				{/if}
 				<!-- Under the numbers, as wide as them all. -->
 				{#if !journalShip}

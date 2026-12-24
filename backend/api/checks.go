@@ -195,9 +195,8 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	} else {
 		close(statsDone)
 	}
-	// A ship of journal time has no Hackatime projects (unless its project
-	// tracked on Hackatime before journals): Hackatime is only asked whether
-	// it flagged them.
+	// A ship of journal time has no Hackatime projects: Hackatime is only
+	// asked whether it flagged them.
 	if user.SlackID != nil && len(s.HackatimeProjects) > 0 {
 		ask("hackatime-ai", func() {
 			aiSeconds, aiErr = a.Hackatime.AISeconds(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
@@ -452,9 +451,8 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		long.Summary = fmt.Sprintf("Hackatime counted %s on this project on %s (UTC). Check for keep-alive scripts or autotyping.",
 			hoursText(int(busiest.Seconds)), busiest.Day.Format("Jan 2"))
 	}
-	// Hackatime's days say nothing about a journal's time, unless the ship
-	// carries Hackatime time over from before journals.
-	if !s.Journal || len(s.HackatimeProjects) > 0 {
+	// Hackatime's days say nothing about a journal's time.
+	if !s.Journal {
 		report.Checks = append(report.Checks, long)
 	}
 	report.Days = dailyTotals(days, report.GitHub, since)
