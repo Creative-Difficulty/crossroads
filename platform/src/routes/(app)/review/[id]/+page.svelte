@@ -159,6 +159,9 @@
 	const shipSource = $derived(journalMdShip ? 'journal_md' : journalShip ? 'crossroads' : 'hackatime');
 	const projectSource = $derived(d?.project?.hardware ? d.project.journal_mode : 'hackatime');
 	const stage = $derived(d?.stage || null); // review, fraud, hq; null once decided
+	// Its project was paid for time tracked the other way (a reviewer moved it,
+	// or it's from before journals), so the same work can be claimed again.
+	const paidOtherWay = $derived(stage && d.project.submissions.some((s) => s.journal !== sub.journal && s.status === 'approved' && s.approved_seconds > 0));
 	const mine = $derived(d?.claim && d.claim.user_id === session.me.id);
 	// This ship's own events since it was last sent back: what the current
 	// approval chain is made of.
@@ -938,6 +941,9 @@
 					{@const on = timeSource(sub)}
 					{@const later = { journal_md: 'only its later ships are reviewed on its JOURNAL.md', crossroads: 'only its later ships count journal time', hackatime: 'only its later ships count Hackatime time' }[projectSource] ?? "its maker hasn't picked how later ships track time yet"}
 					<p class="callout info small">Moved from {journalShip ? 'hardware' : 'software'}{stage ? ' during review' : ''}{stage ? `. Judge it on ${on}${journalMdShip ? '' : ', as it claimed'}: ${later}.` : `; reviewed on ${on}.`}</p>
+				{/if}
+				{#if paidOtherWay}
+					<p class="callout warn small">This project was already paid for {journalShip ? 'Hackatime' : 'journal'} time. Check it isn't the same work.</p>
 				{/if}
 				<!-- Under the numbers, as wide as them all. -->
 				{#if !journalShip}
