@@ -88,7 +88,7 @@ func (k kinds) refused(who *db.User, id int64, hardware bool, why string) {
 // A maker can move a project between software and hardware until it's
 // committed to one: it has Hackatime projects linked, it's in JOURNAL.md
 // mode, it has journal entries, or a reviewer moved it. Then only a reviewer
-// can, until a ship's approved; after that, nobody.
+// can, until a ship has its final approval; after that, nobody.
 func TestMakersCommitToAKind(t *testing.T) {
 	k := newKinds(t)
 	path := func(id int64) string { return "/api/projects/" + itoa(id) }
@@ -128,6 +128,28 @@ func TestMakersCommitToAKind(t *testing.T) {
 	}
 	k.refused(k.user, kart, false, "A reviewer moved it to hardware")
 	k.mustMove(k.reviewer, kart, false)
+
+	// The fraud check and HQ can still move one its first reviewer approved,
+	// and change its category. Its ship goes with it.
+	boat, ship := k.shipHackatime("boat", 3600)
+	approve := func(want string) {
+		t.Helper()
+		if status, d := k.decide(t, k.reviewer, ship, map[string]any{"action": "approve", "send_to_fraud": want == "fraud_check"}); status != http.StatusOK || d.Submission.Status != want {
+			t.Fatalf("approving to %s: %d %q %+v", want, status, d.Error, d.Submission)
+		}
+	}
+	for _, next := range []string{"fraud_check", "awaiting_hq"} {
+		approve(next)
+		k.mustCall(t, k.reviewer, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(boat), map[string]any{"category": "cli"}, nil)
+		k.mustMove(k.reviewer, boat, true)
+		if notes := k.notes(boat); !strings.Contains(notes[len(notes)-1], "Ship #1 moved to the hardware queue with it and is still reviewed on its 1h from Hackatime") {
+			t.Errorf("moving it at %s told the maker: %q", next, notes)
+		}
+		k.mustMove(k.reviewer, boat, false)
+	}
+	approve("approved")
+	k.refused(k.reviewer, boat, true, "approved ship as software")
+	k.refuses(t, k.reviewer, http.StatusUnprocessableEntity, "PATCH", "/api/review/projects/"+itoa(boat), map[string]any{"category": "cli"}, "its category can't change")
 
 	// Once a ship's approved, nobody can.
 	k.mustMove(k.user, racer, true)

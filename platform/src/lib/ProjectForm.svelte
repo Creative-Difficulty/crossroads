@@ -55,7 +55,7 @@
 	// Why only a reviewer can move it between software and hardware now: it
 	// has Hackatime projects linked, it's in JOURNAL.md mode, it has journal
 	// entries, a reviewer moved it, or a ship's approved (projectkind's
-	// MakerLocked). Once one's approved, its category is fixed too.
+	// MakerLocked). Once one has its final approval, its category is fixed too.
 	const kindLocked = project?.kind_locked ?? '';
 	const typeFixed = !!project?.type_fixed;
 	const cancelHref = editing ? `/projects/${project.id}` : '/home';

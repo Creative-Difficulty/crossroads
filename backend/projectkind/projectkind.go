@@ -105,15 +105,15 @@ func ModeFixed(project db.Project) string {
 }
 
 // TypeFixed says whether a project's type (software or hardware) and its
-// category are fixed for everyone, reviewers too: once a ship has been
-// approved by a reviewer (and wasn't rejected after), or the project was
-// hard-rejected.
+// category are fixed for everyone, reviewers too: once a ship has its final
+// approval (until then the fraud check and HQ can still correct them), or the
+// project was hard-rejected.
 func TypeFixed(project db.Project, submissions []db.Submission) bool {
 	if HardRejected(project, submissions) {
 		return true
 	}
 	return slices.ContainsFunc(submissions, func(s db.Submission) bool {
-		return s.Status != db.SubmissionStatusRejected && s.ApprovedSeconds != nil
+		return s.Status == db.SubmissionStatusApproved
 	})
 }
 

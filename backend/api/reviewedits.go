@@ -29,9 +29,9 @@ import (
 // Fields left out aren't changed; none can be emptied. Moving it clears the
 // category; one moved to hardware gets "cad" if its repo is only CAD, and one
 // moved to software has to be given one, which it needs to ship. Once a ship
-// of it has been approved, or it was hard-rejected, it can't be moved and its
+// of it has its final approval, or it was hard-rejected, it can't be moved and its
 // category can't change (projectkind.TypeFixed). A move takes the whole
-// project and its ship waiting for review (INTERNALS.md, "Project kinds").
+// project and its ship in review (INTERNALS.md, "Project kinds").
 // Each change goes on the timeline of the project's latest ship as a comment
 // the maker sees, saying what it was before, and for a move what it means
 // (moveMessage). Not a review: it isn't paid.
@@ -250,7 +250,7 @@ func (a *API) moveMessage(r *http.Request, q *db.Queries, owner *db.User, projec
 		lines[0] += " and changed " + strings.Join(changes, " and ")
 	}
 	lines[0] += "."
-	// The ship waiting for review moved with it, keeping what it claimed.
+	// A ship in review moved with it, keeping what it claimed.
 	waiting := submissions[0]
 	ship := shipNumber(waiting, submissions)
 	took := inReview(waiting.Status) && !to.Makes(projectkind.OfShip(waiting))

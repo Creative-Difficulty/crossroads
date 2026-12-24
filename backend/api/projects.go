@@ -1087,7 +1087,7 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Its category is fixed once a ship has been approved.
+	// Its category is fixed once a ship has its final approval.
 	if c := <-cad; c != nil && !projectkind.TypeFixed(project, submissions) {
 		project.Category = hardwareCategory(*c)
 		if err := q.SetHardwareCategory(r.Context(), db.SetHardwareCategoryParams{ID: project.ID, Category: project.Category}); err != nil {

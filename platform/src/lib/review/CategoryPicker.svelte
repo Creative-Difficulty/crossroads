@@ -3,7 +3,7 @@
 	// (PATCH /review/projects/{id}; the maker sees a note saying what
 	// changed), and its repo's main language as GitHub said when it shipped.
 	// A quiet button moves a ship that's in the wrong queue to the other one,
-	// until a ship of it has been approved; after that its type and category
+	// until a ship of it has its final approval; then its type and category
 	// are fixed (backend projectkind.TypeFixed), and a note says so.
 	// Hardware projects have no category to pick: CAD is worked out from the
 	// repo.
@@ -34,10 +34,11 @@
 		save({ category: select.value }, () => (select.value = project.category ?? ''));
 	}
 	const other = $derived(project.hardware ? 'software' : 'hardware');
-	// Once a ship of it has been approved (or it was hard-rejected), its type
+	// Once a ship of it has its final approval (or it was hard-rejected), its type
 	// and category are fixed for everyone.
 	const fixed = $derived(!!project.type_fixed);
-	const waitingShip = $derived(project.submissions?.[0]?.status === 'pending' ? project.submissions[0] : null);
+	const latest = $derived(project.submissions?.[0]);
+	const waitingShip = $derived(latest && !['approved', 'rejected'].includes(latest.status) ? latest : null);
 	// Software needs a category to ship, so moving there asks for one first.
 	let picking = $state(false);
 	let category = $state('');
@@ -51,7 +52,7 @@
 			: !project.journal_mode ? ' Its maker picks how it tracks its time before shipping it again.'
 			: project.journal_mode === 'hackatime' || !links.length ? '' : ` ${lockedNote(links)}`;
 		const journal = hw && hasJournal ? ' Its journal stays on the project, read-only.' : '';
-		const waiting = waitingShip ? ` Its ship waiting for review moves to the ${other} queue and is still reviewed on ${timeSource(waitingShip)}.` : '';
+		const waiting = waitingShip ? ` Its ship in review moves to the ${other} queue and is still reviewed on ${timeSource(waitingShip)}.` : '';
 		if (confirm(`Move the whole project to ${other}?${waiting} Its ships after this are ${other} ships. Its maker sees a note saying so, and can't move it back.${locked}${journal}`)) {
 			save(hw ? { hardware: false, category } : { hardware: true }).then(() => !error && ((picking = false), (category = '')));
 		}

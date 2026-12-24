@@ -53,9 +53,9 @@ alter table submissions
 create index on submissions (journal_commit) where journal_commit is not null;
 
 -- Projects:
---  - the type and the category are fixed once a ship has been approved (and
---    wasn't rejected after), or the project was hard-rejected. One without a
---    category (from before they existed) can still get one;
+--  - the type and the category are fixed once a ship has its final approval,
+--    or the project was hard-rejected. One without a category (from before
+--    they existed) can still get one;
 --  - its maker can't move it between software and hardware once it's
 --    committed to one: it has Hackatime projects linked, it's in JOURNAL.md
 --    mode, it has journal entries, or a reviewer moved it. Only a reviewer
@@ -69,7 +69,7 @@ create index on submissions (journal_commit) where journal_commit is not null;
 create function projects_kind_rules() returns trigger language plpgsql as $$
 begin
     if (new.hardware is distinct from old.hardware or (old.category is not null and new.category is distinct from old.category))
-        and (exists (select 1 from submissions where project_id = new.id and status <> 'rejected' and approved_seconds is not null)
+        and (exists (select 1 from submissions where project_id = new.id and status = 'approved')
             or (old.resubmit_blocked_at is not null and exists (select 1 from submissions where project_id = new.id))) then
         raise exception 'project % already has an approved ship, so its type and category are fixed', new.id
             using errcode = 'check_violation', constraint = 'projects_kind_fixed';
