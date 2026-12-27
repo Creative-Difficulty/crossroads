@@ -225,7 +225,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		// after it would. A rejected journal ship's entries are free again, so
 		// moveMessage has already said what happens to their time.
 		if moved && submissions[0].Status == db.SubmissionStatusRejected && projectkind.OfShip(submissions[0]) != projectkind.JournalShip {
-			if err := rejectedMovedShip(r.Context(), q, submissions[0], &reviewer.ID); err != nil {
+			if err := rejectedMovedShip(r.Context(), q, submissions[0], &reviewer.ID, ""); err != nil {
 				respond.ServerError(w, r, err)
 				return
 			}
@@ -346,8 +346,9 @@ func (a *API) unclaimedHackatime(r *http.Request, owner *db.User, project db.Pro
 // rejectedMovedShip tells s's maker, on its timeline, when s is rejected as
 // a kind its project isn't anymore (a reviewer moved the project while it
 // waited): what it claimed can't be shipped again. Written once, as it's
-// rejected, by actor, who rejected it or let the rejection take effect; nil is Robert.
-func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, actor *int64) error {
+// rejected, by actor, who rejected it or let the rejection take effect (nil:
+// Robert did), with internal for reviewers only.
+func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, actor *int64, internal string) error {
 	project, err := q.GetAnyProject(ctx, s.ProjectID)
 	if err != nil {
 		return err
@@ -380,7 +381,7 @@ func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, acto
 		message += ", so its " + shipTime(s) + " can't be shipped now. Write that work up in your " + journal + " instead."
 	}
 	_, err = q.AddShipEvent(ctx, db.AddShipEventParams{SubmissionID: s.ID, Kind: db.ShipEventKindNote,
-		ActorID: actor, Robert: actor == nil, Stage: db.SubmissionStatusRejected, Message: &message})
+		ActorID: actor, Robert: actor == nil, Stage: db.SubmissionStatusRejected, Message: &message, Internal: nonEmpty(internal)})
 	return err
 }
 

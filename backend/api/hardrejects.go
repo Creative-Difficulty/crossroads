@@ -230,7 +230,11 @@ func (a *API) settleHardReject(ctx context.Context, row db.GetSubmissionForRevie
 		if err := addProjectDM(ctx, q, row.Project, &s.ID, db.ProjectDmKindRejected, a.rejectedDM(row.Project, feedback, true, forfeited)); err != nil {
 			return err
 		}
-		if err := rejectedMovedShip(ctx, q, s, cmp.Or(by, event.ActorID)); err != nil {
+		automatic := ""
+		if by == nil {
+			automatic = "This hard reject was confirmed automatically: nobody checked it within two days."
+		}
+		if err := rejectedMovedShip(ctx, q, s, cmp.Or(by, event.ActorID), automatic); err != nil {
 			return err
 		}
 
@@ -245,7 +249,7 @@ func (a *API) settleHardReject(ctx context.Context, row db.GetSubmissionForRevie
 		if err := addProjectDM(ctx, q, row.Project, &s.ID, db.ProjectDmKindRejected, a.rejectedDM(row.Project, feedback, false, 0)); err != nil {
 			return err
 		}
-		if err := rejectedMovedShip(ctx, q, s, cmp.Or(by, event.ActorID)); err != nil {
+		if err := rejectedMovedShip(ctx, q, s, cmp.Or(by, event.ActorID), ""); err != nil {
 			return err
 		}
 

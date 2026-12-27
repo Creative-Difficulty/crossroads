@@ -625,7 +625,7 @@ func (a *API) decide(ctx context.Context, reviewer *db.User, id int64, d decisio
 			a.rejectedDM(row.Project, d.Feedback, d.BlockResubmit, out.StampsForfeited)); err != nil {
 			return out, err
 		}
-		if err := rejectedMovedShip(ctx, q, saved, &reviewer.ID); err != nil {
+		if err := rejectedMovedShip(ctx, q, saved, &reviewer.ID, ""); err != nil {
 			return out, err
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/scherepi/crossroads-backend/db"
 )
@@ -320,6 +321,46 @@ func TestMovedShipsRejected(t *testing.T) {
 	// The database refuses too, whatever code writes.
 	if _, err := k.pool.Exec(context.Background(), "update submissions set status = 'pending' where id = $1", sledShip); !db.IsViolation(err, "submissions_match_kind") {
 		t.Errorf("reopening a ship of another kind: got %v, want submissions_match_kind", err)
+	}
+}
+
+// A moved ship's hard reject that nobody checks takes effect by itself: its
+// maker is told the same, as from the reviewer who made it (or Robert), and
+// reviewers that it was automatic.
+func TestMovedShipUpheldAutomatically(t *testing.T) {
+	k := newKinds(t)
+	ctx := context.Background()
+	k.setReviewSettings(t, map[string]any{"auto_uphold_hard_rejects": true})
+	reviewer := k.newStageReviewer(t, "UREV", true, false, false)
+	for _, robert := range []bool{false, true} {
+		name := map[bool]string{false: "kart", true: "sled"}[robert]
+		id, ship := k.shipHackatime(name, 3600)
+		k.mustMove(k.reviewer, id, true)
+		if status, result := k.decide(t, reviewer, ship, scriptReject); status != http.StatusOK || result.Submission.Status != "reject_check" {
+			t.Fatalf("hard reject: %d %+v", status, result)
+		}
+		if robert {
+			if _, err := k.pool.Exec(ctx, "update ship_events set robert = true, actor_id = null where submission_id = $1 and kind = 'rejection'", ship); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := k.api.AutoUpholdHardRejects(ctx, time.Now().Add(49*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if notes := k.notes(id); notes[len(notes)-1] != "Ship #1 was rejected, so its 1h from Hackatime ("+name+") can't be shipped now." {
+			t.Errorf("what the maker was told: %q", notes)
+		}
+		var actor *int64
+		var internal string
+		if err := k.pool.QueryRow(ctx, "select actor_id, coalesce(internal, '') from ship_events where submission_id = $1 and kind = 'note' order by id desc limit 1", ship).Scan(&actor, &internal); err != nil {
+			t.Fatal(err)
+		}
+		if internal != "This hard reject was confirmed automatically: nobody checked it within two days." {
+			t.Errorf("reviewers see %q", internal)
+		}
+		if robert != (actor == nil) || !robert && *actor != reviewer.ID {
+			t.Errorf("robert %v: from %v, want the reviewer who made it", robert, actor)
+		}
 	}
 }
 
