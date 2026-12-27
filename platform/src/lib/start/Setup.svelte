@@ -7,7 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { api, get, peek, signIn } from '#lib/api.js';
 	import { event } from '#lib/analytics.js';
-	import { hours, PROJECT_CATEGORIES, modeLock } from '#lib/format.js';
+	import { hours, PROJECT_CATEGORIES, linkFixesMode, linkLocksType, modeLock } from '#lib/format.js';
 	import JournalModePicker from '#lib/JournalModePicker.svelte';
 	import { session, refresh } from '#lib/session.svelte.js';
 	import { kindOf } from './answers.js';
@@ -114,6 +114,10 @@
 	};
 	const link = (e) => {
 		e.preventDefault();
+		// The first one linked commits the project, so ask, as the project form does.
+		const ask = [mine.hardware && linkFixesMode, linkLocksType(mine.hardware)].filter(Boolean).join(' ');
+		const links = !mine.hardware || mine.journal_mode === 'hackatime'; // any other can't, and the backend says why
+		if (links && !mine.hackatime_projects.length && !confirm(`${ask} Go ahead?`)) return;
 		run('link', async () => {
 			await api('PATCH', `/projects/${mine.id}`, { hackatime_projects: [...new Set([...mine.hackatime_projects, ...linked])] });
 			await reload();
