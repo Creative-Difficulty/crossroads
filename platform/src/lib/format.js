@@ -23,6 +23,10 @@ export const MODE_NAMES = { crossroads: 'your journal on Crossroads', journal_md
 export const modeLock = (mode) =>
 	`You can change it until ${{ crossroads: 'you write your first journal entry', hackatime: 'you link a Hackatime project', journal_md: 'your first ship' }[mode]}.`;
 
+// What linking its first Hackatime project does to a project, to its maker.
+export const linkFixesMode = 'Once a Hackatime project is linked, this project tracks its time with Lapse / Hackatime for good.';
+export const linkLocksType = (hardware) => `While a Hackatime project is linked, this project can't move to ${hardware ? 'software' : 'hardware'}.`;
+
 // Whether GET /projects/{id} has time that isn't shipped yet for it: a
 // JOURNAL.md project's hours are only known once a reviewer sets them.
 export const tracksTime = (p) => p.hackatime_projects.length > 0 || (p.hardware && p.journal_mode === 'crossroads');

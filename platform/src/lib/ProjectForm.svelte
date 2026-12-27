@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from './api.js';
 	import { event } from './analytics.js';
-	import { PROJECT_CATEGORIES, hours, inReview, MODE_NAMES, modeLock } from './format.js';
+	import { PROJECT_CATEGORIES, hours, inReview, linkFixesMode, linkLocksType, MODE_NAMES, modeLock } from './format.js';
 	import ImageDrop from './ImageDrop.svelte';
 	import AssistantPrompt from './AssistantPrompt.svelte';
 	import { session } from './session.svelte.js';
@@ -52,7 +52,7 @@
 	let saving = $state(false);
 
 	const locked = inReview(project?.submissions?.[0]?.status);
-	// Why only a reviewer can move it between software and hardware now: it
+	// Why its maker can't move it between software and hardware now: it
 	// has Hackatime projects linked, it's in JOURNAL.md mode, it has journal
 	// entries, a reviewer moved it, or a ship's approved (projectkind's
 	// MakerLocked). Once one has its final approval, its category is fixed too.
@@ -81,10 +81,10 @@
 		// The first Hackatime project linked fixes Lapse / Hackatime, and so do
 		// ones still linked from before, even if they're unticked now.
 		const fixes = hardware && journal_mode === 'hackatime' && !modeFixed && (linked.length || !hackatime || project?.locked_hackatime_projects)
-			? `${project?.locked_hackatime_projects ? `${project.locked_hackatime_projects.join(', ')} is still linked, so` : 'Once a Hackatime project is linked,'} this project tracks its time with Lapse / Hackatime for good.` : '';
+			? (project?.locked_hackatime_projects ? `${project.locked_hackatime_projects.join(', ')} is still linked, so this project tracks its time with Lapse / Hackatime for good.` : linkFixesMode) : '';
 		const commits = kindLocked ? ''
 			: hardware && journal_mode === 'journal_md' ? 'While it\'s in JOURNAL.md mode, only a reviewer can move this project to software.'
-			: hackatimeHere && linked.length ? `While a Hackatime project is linked, only a reviewer can move this project to ${hardware ? 'software' : 'hardware'}.` : '';
+			: hackatimeHere && linked.length ? linkLocksType(hardware) : '';
 		const ask = [switching, fixes, commits].filter(Boolean).join(' ');
 		if (ask && !confirm(`${ask} Go ahead?`)) return;
 		saving = true;
@@ -155,6 +155,7 @@
 						{/if}
 					</select>
 					{#if !category}<small class="hint">Pick a category: hardware or a kind of software.</small>{/if}
+					{#if kindLocked && !project.hardware}<small class="hint">{kindLocked}</small>{/if}
 				</label>
 				<label class="message">
 					<span>Description</span>
@@ -216,7 +217,6 @@
 					</ul>
 				{/if}
 				<p class="note">Each Hackatime project can only count toward one of your projects.</p>
-				{#if kindLocked && category !== 'hardware'}<p class="note">{kindLocked}</p>{/if}
 			</section>
 		{/if}
 	</fieldset>

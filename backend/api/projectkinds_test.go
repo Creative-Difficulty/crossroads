@@ -102,10 +102,10 @@ func TestMakersCommitToAKind(t *testing.T) {
 	// Linking a Hackatime project commits it to software, until it's unlinked.
 	k.hackatime.set("U1", "racer", 3600)
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(racer), map[string]any{"hackatime_projects": []string{"racer"}}, nil)
-	if p := k.get(racer); !strings.Contains(p.KindLocked, "Hackatime projects linked") {
+	if p := k.get(racer); !strings.Contains(p.KindLocked, "unlink all its Hackatime projects") {
 		t.Errorf("kind_locked with Hackatime linked: %q", p.KindLocked)
 	}
-	k.refused(k.user, racer, true, "Hackatime projects linked, so only a reviewer can move it to hardware")
+	k.refused(k.user, racer, true, "To move this project to hardware, unlink all its Hackatime projects and save first.")
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(racer), map[string]any{"hackatime_projects": []string{}}, nil)
 	k.mustMove(k.user, racer, true)
 

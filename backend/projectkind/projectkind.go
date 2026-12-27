@@ -127,6 +127,7 @@ func HardRejected(project db.Project, submissions []db.Submission) bool {
 // hardware anymore, or "" if they can.
 func MakerLocked(project db.Project, submissions []db.Submission, linked, journaled bool) string {
 	k := Of(project)
+	other := map[bool]string{true: "software", false: "hardware"}[k.Hardware()]
 	var why string
 	switch {
 	case HardRejected(project, submissions):
@@ -140,11 +141,10 @@ func MakerLocked(project db.Project, submissions []db.Submission, linked, journa
 	case journaled:
 		why = "It has journal entries"
 	case linked:
-		why = "It has Hackatime projects linked"
+		return "To move this project to " + other + ", unlink all its Hackatime projects and save first."
 	default:
 		return ""
 	}
-	other := map[bool]string{true: "software", false: "hardware"}[k.Hardware()]
 	return why + ", so only a reviewer can move it to " + other + "."
 }
 

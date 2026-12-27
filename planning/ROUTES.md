@@ -107,7 +107,7 @@ interface Project {
   hackatime_error?: string;     // set instead of the three above if Hackatime couldn't be asked
   // Only on GET /api/projects/{id}:
   journal?: JournalEntry[];     // oldest first; kept whatever its kind, read-only unless it's hardware with its journal on Crossroads
-  kind_locked?: string;         // why only a reviewer can move it between software and hardware now (projectkind.MakerLocked); left out while its maker can
+  kind_locked?: string;         // why its maker can't move it between software and hardware now (projectkind.MakerLocked); left out while its maker can
   journal_mode_fixed?: string;  // why its journal mode can't change anymore, the end of "That's fixed now, since …" (projectkind.ModeFixed); left out while its maker can switch it
   submissions: Submission[];    // newest first
 }
