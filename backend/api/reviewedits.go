@@ -8,7 +8,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -33,7 +32,7 @@ import (
 // category can't change (projectkind.TypeFixed). A move takes the whole
 // project and its ship in review (INTERNALS.md, "Project kinds").
 // Each change goes on the timeline of the project's latest ship as a comment
-// the maker sees, saying what it was before, and for a move what it means
+// the maker sees, saying what it was before, and a move as a note
 // (moveMessage). Not a review: it isn't paid.
 func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
@@ -122,8 +121,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	q := a.Queries.WithTx(tx)
-	owner, err := q.LockUser(r.Context(), found.UserID)
-	if err != nil {
+	if _, err := q.LockUser(r.Context(), found.UserID); err != nil {
 		respond.ServerError(w, r, err)
 		return
 	}
@@ -173,13 +171,8 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	if deref(before.ScreenshotUrl) != deref(project.ScreenshotUrl) {
 		changes = append(changes, "the screenshot")
 	}
-	switch {
-	case moved:
-		// Its category went with the move, so only one given with it is news.
-		if project.Category != nil && !to.Hardware() {
-			changes = append(changes, "the category to "+categoryLabels[*project.Category])
-		}
-	case deref(before.Category) != deref(project.Category):
+	// A move changes the category too, which isn't news.
+	if !moved && deref(before.Category) != deref(project.Category) {
 		change := "the category to " + categoryLabels[*project.Category]
 		if before.Category != nil {
 			change += " (it was " + categoryLabels[*before.Category] + ")"
@@ -211,10 +204,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		kind, message := db.ShipEventKindComment, "A reviewer changed "+strings.Join(changes, " and ")+"."
 		if moved {
 			kind = db.ShipEventKindNote
-			if message, err = a.moveMessage(r, q, &owner, project, from, to, submissions, links, changes); err != nil {
-				respond.ServerError(w, r, err)
-				return
-			}
+			message = moveMessage(from, to, submissions, changes)
 		}
 		if _, err := q.AddShipEvent(r.Context(), db.AddShipEventParams{SubmissionID: submissions[0].ID, Kind: kind,
 			ActorID: &reviewer.ID, Stage: submissions[0].Status, Message: &message}); err != nil {
@@ -222,8 +212,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// A ship rejected before the move loses its time now, as one rejected
-		// after it would. A rejected journal ship's entries are free again, so
-		// moveMessage has already said what happens to their time.
+		// after it would. A rejected journal ship's entries are free again.
 		if moved && submissions[0].Status == db.SubmissionStatusRejected && projectkind.OfShip(submissions[0]) != projectkind.JournalShip {
 			if err := rejectedMovedShip(r.Context(), q, submissions[0], &reviewer.ID, ""); err != nil {
 				respond.ServerError(w, r, err)
@@ -238,77 +227,28 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, toProjectJSON(project, links, submissions))
 }
 
-// moveMessage is what a reviewer moving project from one kind to another
+// moveMessage is what a reviewer moving a project from one kind to another
 // tells its maker, with changes, what else they changed: written once, as it
-// happens, and kept on the timeline as it was, since the project changes
-// after. So for a project whose maker hasn't picked how it tracks its time,
-// it promises nothing that their pick could change. Time that counts again,
-// or stops counting, is said with its hours as they are then.
-func (a *API) moveMessage(r *http.Request, q *db.Queries, owner *db.User, project db.Project, from, to projectkind.Kind, submissions []db.Submission, links, changes []string) (string, error) {
-	lines := []string{"A reviewer moved this project to " + to.Label() + " (it was " + from.Label() + ")"}
-	if len(changes) > 0 {
-		lines[0] += " and changed " + strings.Join(changes, " and ")
-	}
-	lines[0] += "."
-	// A ship in review moved with it, keeping what it claimed.
-	waiting := submissions[0]
-	ship := shipNumber(waiting, submissions)
-	took := inReview(waiting.Status) && !to.Makes(projectkind.OfShip(waiting))
+// happens, and kept on the timeline as it was. submissions are the
+// project's, newest first: one in review moves with it, keeping the time it
+// claimed.
+func moveMessage(from, to projectkind.Kind, submissions []db.Submission, changes []string) string {
+	ship := submissions[0]
+	what, after := "this project", ""
 	switch {
-	case took && to == projectkind.HardwareUnchosen:
-		lines = append(lines, ship+" moved to the hardware queue with it and is still reviewed on its "+shipTime(waiting)+".")
-	case took && to.Hardware(): // a ship from when it was software
-		lines = append(lines, ship+" still counts its "+shipTime(waiting)+", but only that ship. After it, Hackatime doesn't count on this hardware project.")
-	case took: // a journal ship
-		lines = append(lines, ship+" moved to the software queue with it and is still reviewed on its "+
-			strings.TrimPrefix(shipTime(waiting), "hours from your ")+", but only that ship: ships after it count time from Hackatime.")
-	}
-	// Its links are locked while its time doesn't come from Hackatime. One
-	// whose maker hasn't picked how it tracks its time isn't told they are:
-	// picking Lapse / Hackatime counts them again.
-	if len(links) > 0 && from.Hackatime() != to.Hackatime() && to != projectkind.HardwareUnchosen {
-		stays, it := "stays", "it"
-		if len(links) > 1 {
-			stays, it = "stay", "them"
-		}
-		if to.Hardware() {
-			line := fmt.Sprintf("%s %s locked to this project, so no other project can use %s.", joinList(links), stays, it)
-			if !took {
-				line += " Hackatime doesn't count on this hardware project."
-			}
-			lines = append(lines, line)
-		} else {
-			seconds, err := a.unclaimedHackatime(r, owner, project, links, submissions)
-			if err != nil {
-				return "", err
-			}
-			lines = append(lines, countsAgain(links, seconds))
-		}
-	}
-	if to == projectkind.HardwareUnchosen {
-		lines = append(lines, "Pick how this project tracks its time on the project page before you ship it again.")
-	}
-	// Its journal on Crossroads stops counting on software, and counts again
-	// when it's back.
-	entries, err := q.ListJournalEntries(r.Context(), project.ID)
-	if err != nil {
-		return "", err
-	}
-	switch unclaimed := unclaimedSeconds(entries); {
-	case len(entries) == 0:
-	case unclaimed > 0 && to.KeepsJournal():
-		lines = append(lines, "Your journal counts again: its "+hoursText(unclaimed)+" that no ship claimed can be shipped.")
+	case inReview(ship.Status):
+		what += " and this ship"
+		after = " " + shipNumber(ship, submissions) + " is still reviewed on its time from " + shipSource(ship) + "."
 	case to.KeepsJournal():
-		lines = append(lines, "Your journal counts again.")
-	case unclaimed > 0:
-		lines = append(lines, "Your "+hoursText(unclaimed)+" in journal entries no ship claimed won't count now that this is a software project.")
-	default:
-		lines = append(lines, "Your journal stays on the project, read-only.")
+		after = " Your journal counts again."
+	case to == projectkind.HardwareJournalMd:
+		after = " Your JOURNAL.md counts again."
 	}
-	if to == projectkind.HardwareJournalMd && !took {
-		lines = append(lines, "Your JOURNAL.md counts again.")
+	message := "A reviewer moved " + what + " from " + from.Label() + " to " + to.Label()
+	if len(changes) > 0 {
+		message += " and changed " + strings.Join(changes, " and ")
 	}
-	return strings.Join(lines, " "), nil
+	return message + "." + after
 }
 
 // countsAgain says links count again, with the seconds on them no ship
@@ -387,13 +327,21 @@ func rejectedMovedShip(ctx context.Context, q *db.Queries, s db.Submission, acto
 
 // shipTime is the time ship s claimed and where from, to its maker.
 func shipTime(s db.Submission) string {
+	if projectkind.OfShip(s) == projectkind.JournalMdShip { // its reviewer sets them
+		return "hours from " + shipSource(s)
+	}
+	return hoursText(int(s.NewSeconds)) + " from " + shipSource(s)
+}
+
+// shipSource is where the time ship s claimed is from, to its maker.
+func shipSource(s db.Submission) string {
 	switch projectkind.OfShip(s) {
 	case projectkind.JournalMdShip:
-		return "hours from your JOURNAL.md"
+		return "your JOURNAL.md"
 	case projectkind.JournalShip:
-		return hoursText(int(s.NewSeconds)) + " from your journal"
+		return "your journal"
 	default:
-		return hoursText(int(s.NewSeconds)) + " from Hackatime (" + joinList(s.HackatimeProjects) + ")"
+		return "Hackatime (" + joinList(s.HackatimeProjects) + ")"
 	}
 }
 

@@ -160,9 +160,8 @@ func TestHardwareQueue(t *testing.T) {
 		}
 	}
 	if want := []string{
-		"A reviewer moved this project to hardware (it was software). Ship #1 moved to the hardware queue with it and is still reviewed on its 1h from Hackatime (ht-U1). " +
-			"Pick how this project tracks its time on the project page before you ship it again.",
-		"A reviewer moved this project to software (it was hardware) and changed the category to Game. ht-U1 counts again.",
+		"A reviewer moved this project and this ship from software to hardware. Ship #1 is still reviewed on its time from Hackatime (ht-U1).",
+		"A reviewer moved this project and this ship from hardware to software. Ship #1 is still reviewed on its time from Hackatime (ht-U1).",
 	}; !slices.Equal(notes, want) {
 		t.Errorf("notes to the maker: %q", notes)
 	}

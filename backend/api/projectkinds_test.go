@@ -143,7 +143,7 @@ func TestMakersCommitToAKind(t *testing.T) {
 		approve(next)
 		k.mustCall(t, k.reviewer, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(boat), map[string]any{"category": "cli"}, nil)
 		k.mustMove(k.reviewer, boat, true)
-		if notes := k.notes(boat); !strings.Contains(notes[len(notes)-1], "Ship #1 moved to the hardware queue with it and is still reviewed on its 1h from Hackatime") {
+		if notes := k.notes(boat); !strings.Contains(notes[len(notes)-1], "this ship from software to hardware. Ship #1 is still reviewed on its time from Hackatime") {
 			t.Errorf("moving it at %s told the maker: %q", next, notes)
 		}
 		k.mustMove(k.reviewer, boat, false)
@@ -217,9 +217,7 @@ func TestReviewersMoveProjects(t *testing.T) {
 	if p.Hardware || len(p.Journal) != 1 || p.MovedByReviewerAt == nil {
 		t.Fatalf("moved to software: %+v", p)
 	}
-	if got, want := k.notes(arm), []string{"A reviewer moved this project to software (it was hardware) and changed the category to Game. " +
-		"Ship #1 moved to the software queue with it and is still reviewed on its 1h from your journal, but only that ship: ships after it count time from Hackatime. " +
-		"Your journal stays on the project, read-only."}; !slices.Equal(got, want) {
+	if got, want := k.notes(arm), []string{"A reviewer moved this project and this ship from hardware to software. Ship #1 is still reviewed on its time from your journal."}; !slices.Equal(got, want) {
 		t.Errorf("what the maker was told:\n%q\nwant\n%q", got, want)
 	}
 	journal := "/api/projects/" + itoa(arm) + "/journal"
@@ -232,22 +230,28 @@ func TestReviewersMoveProjects(t *testing.T) {
 	if p := k.get(arm); !p.Hardware || p.JournalMd {
 		t.Fatalf("moved back to hardware: %+v", p)
 	}
-	if notes := k.notes(arm); notes[len(notes)-1] != "A reviewer moved this project to hardware (it was software). Your journal counts again." {
+	if notes := k.notes(arm); notes[len(notes)-1] != "A reviewer moved this project and this ship from software to hardware. Ship #1 is still reviewed on its time from your journal." {
 		t.Errorf("what moving it back told the maker: %q", notes[len(notes)-1])
 	}
 
-	// Time no ship claimed is said in hours, when it stops counting and when
-	// it counts again.
+	// With no ship in review, only the project moves.
 	leg := k.newHardware(t, k.user, "pcb-leg", false)
 	k.shipJournal(t, k.user, leg, 5400)
 	k.review(t, leg, "rejected")
 	k.mustMove(k.reviewer, leg, false)
-	if notes := k.notes(leg); !slices.Contains(notes, "A reviewer moved this project to software (it was hardware) and changed the category to Game. "+
-		"Your 1.5h in journal entries no ship claimed won't count now that this is a software project.") {
+	if notes := k.notes(leg); !slices.Contains(notes, "A reviewer moved this project from hardware to software.") {
 		t.Errorf("what moving it to software told the maker: %q", notes)
 	}
 	k.mustMove(k.reviewer, leg, true)
-	if notes := k.notes(leg); notes[len(notes)-1] != "A reviewer moved this project to hardware (it was software). Your journal counts again: its 1.5h that no ship claimed can be shipped." {
+	if notes := k.notes(leg); notes[len(notes)-1] != "A reviewer moved this project from software to hardware. Your journal counts again." {
+		t.Errorf("what moving it back told the maker: %q", notes[len(notes)-1])
+	}
+	pad := k.newHardware(t, k.user, "journal-pad", true)
+	k.ship(t, k.user, pad)
+	k.review(t, pad, "rejected")
+	k.mustMove(k.reviewer, pad, false)
+	k.mustMove(k.reviewer, pad, true)
+	if notes := k.notes(pad); notes[len(notes)-1] != "A reviewer moved this project from software to hardware. Your JOURNAL.md counts again." {
 		t.Errorf("what moving it back told the maker: %q", notes[len(notes)-1])
 	}
 
@@ -270,7 +274,7 @@ func TestReviewersMoveProjects(t *testing.T) {
 		p.HackatimeSeconds == nil || *p.HackatimeSeconds != 5400 || p.UnsubmittedSeconds == nil || *p.UnsubmittedSeconds != 1800 {
 		t.Errorf("moved back to software: %+v", p)
 	}
-	if notes := k.notes(kart); notes[len(notes)-1] != "A reviewer moved this project to software (it was hardware) and changed the category to Game. kart counts again: its 0.5h that no ship claimed can be shipped." {
+	if notes := k.notes(kart); notes[len(notes)-1] != "A reviewer moved this project and this ship from hardware to software. Ship #1 is still reviewed on its time from Hackatime (kart)." {
 		t.Errorf("what moving it back told the maker: %q", notes[len(notes)-1])
 	}
 }
@@ -440,9 +444,7 @@ func TestLapseHackatime(t *testing.T) {
 	if p := k.get(kart); !p.Hardware || p.JournalMode != nil || len(p.HackatimeProjects) != 0 || p.UnsubmittedSeconds != nil {
 		t.Fatalf("moved before choosing: %+v", p)
 	}
-	if got, want := k.notes(kart), []string{"A reviewer moved this project to hardware (it was software). " +
-		"Ship #1 moved to the hardware queue with it and is still reviewed on its 1h from Hackatime (kart). " +
-		"Pick how this project tracks its time on the project page before you ship it again."}; !slices.Equal(got, want) {
+	if got, want := k.notes(kart), []string{"A reviewer moved this project and this ship from software to hardware. Ship #1 is still reviewed on its time from Hackatime (kart)."}; !slices.Equal(got, want) {
 		t.Errorf("what the maker was told:\n%q\nwant\n%q", got, want)
 	}
 	k.review(t, kart, "rejected")
@@ -500,8 +502,7 @@ func TestLapseHackatime(t *testing.T) {
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(loom), map[string]any{"hardware": false, "category": "game", "hackatime_projects": []string{"loom"}}, nil)
 	k.ship(t, k.user, loom)
 	k.mustMove(k.reviewer, loom, true)
-	if got, want := k.notes(loom), []string{"A reviewer moved this project to hardware (it was software). Ship #1 still counts its 1h from Hackatime (loom), but only that ship. " +
-		"After it, Hackatime doesn't count on this hardware project. loom stays locked to this project, so no other project can use it."}; !slices.Equal(got, want) {
+	if got, want := k.notes(loom), []string{"A reviewer moved this project and this ship from software to hardware. Ship #1 is still reviewed on its time from Hackatime (loom)."}; !slices.Equal(got, want) {
 		t.Errorf("what the maker was told:\n%q\nwant\n%q", got, want)
 	}
 
