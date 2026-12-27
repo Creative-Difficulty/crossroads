@@ -470,10 +470,8 @@
 						{#if unshipped != null && !project.resubmit_blocked}<span class="small">{hours(unshipped)} not shipped yet.</span>{/if}
 						{#if project.journal_md}
 							<span class="small muted">Your reviewer sets the hours from your JOURNAL.md.</span>
-						{:else if unchosen && isPending}
-							<span class="small muted">You can pick how this project tracks its time once {shipNo(latest)} has been reviewed.</span>
 						{:else if unchosen}
-							<span class="small muted">Pick how this project tracks its time first.</span>
+							{#if isPending}<span class="small muted">You can pick how this project tracks its time once {shipNo(latest)} has been reviewed.</span>{/if}
 						{:else if !fromHackatime}
 							<span class="small muted">This project's time comes from your journal, not Hackatime.</span>
 						{:else}
