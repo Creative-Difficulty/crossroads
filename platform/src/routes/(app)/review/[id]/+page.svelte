@@ -893,7 +893,8 @@
 						{#if waiting}
 							<p class="muted" role="status">Asking Lapse for their timelapses…</p>
 						{:else}
-							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} cuts={stage && d.can_decide ? lapseCuts : null} oncuts={setLapseCuts} />
+							<!-- A JOURNAL.md ship claims no time to cut from: its reviewer counts the hours. -->
+							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} cuts={stage && d.can_decide && !journalMdShip ? lapseCuts : null} oncuts={setLapseCuts} />
 						{/if}
 					</div>
 				{:else if tab === 'journal'}
