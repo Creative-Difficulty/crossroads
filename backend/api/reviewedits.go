@@ -261,7 +261,7 @@ func countsAgain(links []string, seconds int) string {
 	if seconds == 0 {
 		return joinList(links) + " " + counts + " again."
 	}
-	return joinList(links) + " " + counts + " again: " + its + " " + hoursText(seconds) + " that no ship claimed can be shipped."
+	return joinList(links) + " " + counts + " again: " + its + " " + hoursText(seconds) + " that no ship claims can be shipped."
 }
 
 // unclaimedHackatime is the time on project's Hackatime projects, links,

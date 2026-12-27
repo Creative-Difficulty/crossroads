@@ -446,7 +446,7 @@ func TestOldHardwarePicksJournalMd(t *testing.T) {
 
 	e.refuses(t, user, http.StatusConflict, "POST", "/api/projects/"+itoa(id)+"/submissions", nil, "Pick how this project tracks its time first")
 	e.mustCall(t, user, http.StatusOK, "PATCH", "/api/projects/"+itoa(id), map[string]any{"journal_mode": "journal_md"}, nil)
-	picked := "You picked your JOURNAL.md. board-fw's 3h that no ship claimed won't count on this hardware project. Write that work up in your JOURNAL.md instead. " +
+	picked := "You picked your JOURNAL.md. board-fw's 3h that no ship claims won't count on this hardware project. Write that work up in your JOURNAL.md instead. " +
 		"board-fw stays locked to this project, so no other project can use it."
 	if m := e.getProject(t, user, id).Submissions[0].Messages; len(m) == 0 || m[len(m)-1].Message != picked {
 		t.Errorf("what picking told the maker: %+v, want %q", m, picked)

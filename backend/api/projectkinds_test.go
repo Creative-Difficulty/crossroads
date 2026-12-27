@@ -465,7 +465,7 @@ func TestLapseHackatime(t *testing.T) {
 	if s := k.ship(t, k.user, kart); s.Journal || s.NewSeconds != 5400 {
 		t.Errorf("its ship after picking Lapse / Hackatime: %+v", s)
 	}
-	if notes := k.notes(kart); notes[len(notes)-1] != "You picked Lapse / Hackatime, so kart counts again: its 1.5h that no ship claimed can be shipped." {
+	if notes := k.notes(kart); notes[len(notes)-1] != "You picked Lapse / Hackatime, so kart counts again: its 1.5h that no ship claims can be shipped." {
 		t.Errorf("what picking told the maker: %q", notes[len(notes)-1])
 	}
 
@@ -477,7 +477,7 @@ func TestLapseHackatime(t *testing.T) {
 	if p := k.get(buggy); deref(p.JournalMode) != "crossroads" || len(p.HackatimeProjects) != 0 || p.UnsubmittedSeconds == nil || *p.UnsubmittedSeconds != 0 {
 		t.Errorf("after picking a journal: %+v", p)
 	}
-	if notes := k.notes(buggy); notes[len(notes)-1] != "You picked your journal on Crossroads. buggy's 1h that no ship claimed won't count on this hardware project. "+
+	if notes := k.notes(buggy); notes[len(notes)-1] != "You picked your journal on Crossroads. buggy's 1h that no ship claims won't count on this hardware project. "+
 		"Write that work up in your journal instead. buggy stays locked to this project, so no other project can use it." {
 		t.Errorf("what picking told the maker: %q", notes[len(notes)-1])
 	}
@@ -589,7 +589,7 @@ func TestSwitchingJournalModes(t *testing.T) {
 	if p := k.get(kart); !slices.Equal(p.HackatimeProjects, []string{"kart"}) || p.JournalModeFixed != "you've linked a Hackatime project" {
 		t.Errorf("after switching a moved project to Lapse / Hackatime: %+v", p)
 	}
-	if notes := k.notes(kart); notes[len(notes)-1] != "You picked Lapse / Hackatime, so kart counts again: its 1h that no ship claimed can be shipped." {
+	if notes := k.notes(kart); notes[len(notes)-1] != "You picked Lapse / Hackatime, so kart counts again: its 1h that no ship claims can be shipped." {
 		t.Errorf("what switching told the maker: %q", notes[len(notes)-1])
 	}
 

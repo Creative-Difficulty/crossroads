@@ -815,7 +815,7 @@ func pickedModeMessage(to projectkind.Kind, links []string, seconds int) string 
 		if len(links) > 1 {
 			unclaimed = "The " + hoursText(seconds) + " on " + joinList(links)
 		}
-		message = picked + ". " + unclaimed + " that no ship claimed won't count on this hardware project. Write that work up in " + journal + " instead."
+		message = picked + ". " + unclaimed + " that no ship claims won't count on this hardware project. Write that work up in " + journal + " instead."
 	}
 	stays, it := "stays", "it"
 	if len(links) > 1 {
