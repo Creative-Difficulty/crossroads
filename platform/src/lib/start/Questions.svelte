@@ -7,7 +7,8 @@
 	import { goto } from '$app/navigation';
 	import { signIn } from '#lib/api.js';
 	import { event } from '#lib/analytics.js';
-	import { GOAL_HOURS, PROJECT_CATEGORIES } from '#lib/format.js';
+	import { GOAL_HOURS, PROJECT_CATEGORIES, modeLock } from '#lib/format.js';
+	import JournalModePicker from '#lib/JournalModePicker.svelte';
 	import { PUNCHES } from './punches.js';
 	import { firstOpen, save } from './answers.js';
 
@@ -94,6 +95,13 @@
 				{#each Object.entries(CATEGORIES) as [value, label]}{@render choice('category', value, label)}{/each}
 			</div>
 		</fieldset>
+		{#if answers.category === 'hardware'}
+			<div class="tracking">
+				<h2>How will you track your time?</h2>
+				<JournalModePicker bind:mode={answers.journal_mode} />
+				{#if answers.journal_mode}<p class="hint">{modeLock(answers.journal_mode)}</p>{/if}
+			</div>
+		{/if}
 		<p class="hint">A rough idea is fine. You can rename it any time.</p>
 	{:else if q === 3}
 		<h1 bind:this={title} tabindex="-1">How much time have you got?</h1>
@@ -164,6 +172,8 @@
 	.readout { min-height: 2.6em; }
 	fieldset { gap: 10px; }
 	legend { font-size: 26px; margin-bottom: 10px; }
+	.tracking { display: grid; gap: 14px; }
+	.tracking h2 { font-size: 26px; }
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin-top: 6px; }
 	/* Skipping the project: a real button, dashed so it reads as "optional", in the gold of Next. */
 	.actions .unsure {

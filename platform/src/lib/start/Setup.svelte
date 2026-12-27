@@ -7,7 +7,8 @@
 	import { goto } from '$app/navigation';
 	import { api, get, peek, signIn } from '#lib/api.js';
 	import { event } from '#lib/analytics.js';
-	import { hours, PROJECT_CATEGORIES } from '#lib/format.js';
+	import { hours, PROJECT_CATEGORIES, modeLock } from '#lib/format.js';
+	import JournalModePicker from '#lib/JournalModePicker.svelte';
 	import { session, refresh } from '#lib/session.svelte.js';
 	import { kindOf } from './answers.js';
 
@@ -102,10 +103,11 @@
 
 	let name = $state('');
 	let category = $state('');
+	let journal_mode = $state(''); // how a hardware project tracks its time
 	const makeProject = (e) => {
 		e.preventDefault();
 		run('project', async () => {
-			await api('POST', '/projects', { name, ...kindOf(category) });
+			await api('POST', '/projects', { name, ...kindOf(category, journal_mode) });
 			event('Project Created', { kind: category || 'none' });
 			await reload();
 		});
@@ -244,8 +246,12 @@
 											<option value="hardware">Hardware</option>
 										</select>
 									</label>
+									{#if category === 'hardware'}
+										<p>How will you track your time?{#if journal_mode}{' '}{modeLock(journal_mode)}{/if}</p>
+										<JournalModePicker bind:mode={journal_mode} />
+									{/if}
 									<div class="row">
-										<button class="btn go" disabled={busy === 'project' || !name.trim()}>{busy === 'project' ? 'Starting…' : 'Start it'}</button>
+										<button class="btn go" disabled={busy === 'project' || !name.trim() || (category === 'hardware' && !journal_mode)}>{busy === 'project' ? 'Starting…' : 'Start it'}</button>
 										<button type="button" class="link-btn" onclick={() => putOff(s.id)}>Later</button>
 									</div>
 								</form>

@@ -166,6 +166,29 @@ func TestOnboardingOnlyCountsOnce(t *testing.T) {
 	}
 }
 
+// A hardware project tracks its time the way they picked, or in a journal on
+// Crossroads if they didn't say.
+func TestOnboardingHardware(t *testing.T) {
+	e := newEnv(t)
+	for mode, want := range map[string]string{"": "crossroads", "crossroads": "crossroads", "hackatime": "hackatime", "journal_md": "journal_md"} {
+		user := e.newUser(t, "U"+mode)
+		answers := ticketAnswers()
+		project := map[string]any{"name": "Lamp", "hardware": true}
+		if mode != "" {
+			project["journal_mode"] = mode
+		}
+		answers["project"] = project
+		e.mustCall(t, user, http.StatusOK, "POST", "/api/onboarding", answers, nil)
+		projects, err := e.queries.ListProjects(context.Background(), user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(projects) != 1 || !projects[0].Hardware || deref(projects[0].JournalMode) != want {
+			t.Errorf("picked %q: %+v, want %s", mode, projects, want)
+		}
+	}
+}
+
 // Someone who made a project before answering keeps just that one.
 func TestOnboardingKeepsTheProjectYouHave(t *testing.T) {
 	e := newEnv(t)
