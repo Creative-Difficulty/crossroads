@@ -107,7 +107,7 @@ interface Project {
   hackatime_error?: string;     // set instead of the three above if Hackatime couldn't be asked
   // Only on GET /api/projects/{id}:
   journal?: JournalEntry[];     // oldest first; kept whatever its kind, read-only unless it's hardware with its journal on Crossroads
-  kind_locked?: string;         // why its maker can't move it between software and hardware now (projectkind.MakerLocked); left out while its maker can
+  kind_locked?: string;         // why its maker can't move it between software and hardware now, such as once it's been shipped (projectkind.MakerLocked); left out while its maker can
   journal_mode_fixed?: string;  // why its journal mode can't change anymore, the end of "That's fixed now, since …" (projectkind.ModeFixed); left out while its maker can switch it
   submissions: Submission[];    // newest first
 }
@@ -487,7 +487,7 @@ interface Onboarding {
 }
 ```
 
-Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. `category` is one of `website`, `webapp`, `game`, `cli` (a command-line tool), `api` or `other`; the review queue filters by it. `"hardware": true` makes it a hardware project (PCBs, CAD, builds), reviewed in a queue of its own: it ships without a category and can't be given one (`422`). Its category is set when it ships: `cad` if its repo has CAD files (or its demo is on a CAD site like Onshape or Printables) and nothing else besides docs and pictures, and otherwise none (`backend/api/cad.go`). Switching between software and hardware clears the category, and its maker can only do it until the project is committed to one (`409`, with why); once one of its ships has been approved (or it was hard-rejected) nobody can (`409`), nor change its category (`422`). Only software and Lapse / Hackatime projects can link Hackatime projects (`422`); any other's are locked to it and `[]` here. INTERNALS.md, "Project kinds", has the rules. `repo_language` can't be set: shipping asks GitHub for it. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
+Only `name` is required. Everything else can be filled in later, but submitting needs it all. URLs have to be `http(s)://`. `category` is one of `website`, `webapp`, `game`, `cli` (a command-line tool), `api` or `other`; the review queue filters by it. `"hardware": true` makes it a hardware project (PCBs, CAD, builds), reviewed in a queue of its own: it ships without a category and can't be given one (`422`). Its category is set when it ships: `cad` if its repo has CAD files (or its demo is on a CAD site like Onshape or Printables) and nothing else besides docs and pictures, and otherwise none (`backend/api/cad.go`). Switching between software and hardware clears the category, and its maker can only do it until the project's first shipped, and from software only with no Hackatime projects linked (`409`, with why); once one of its ships has been approved (or it was hard-rejected) nobody can (`409`), nor change its category (`422`). Only software and Lapse / Hackatime projects can link Hackatime projects (`422`); any other's are locked to it and `[]` here. INTERNALS.md, "Project kinds", has the rules. `repo_language` can't be set: shipping asks GitHub for it. Hackatime project names are trimmed, deduplicated and sorted; at most 20, no commas.
 
 `201` → `Project`.
 

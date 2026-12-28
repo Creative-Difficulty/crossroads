@@ -124,8 +124,9 @@ func HardRejected(project db.Project, submissions []db.Submission) bool {
 }
 
 // MakerLocked says why project's maker can't move it between software and
-// hardware anymore, or "" if they can.
-func MakerLocked(project db.Project, submissions []db.Submission, linked, journaled bool) string {
+// hardware now, or "" if they can: until it's first shipped, though software
+// has to unlink its Hackatime projects first, whose time could stop counting.
+func MakerLocked(project db.Project, submissions []db.Submission, linked bool) string {
 	k := Of(project)
 	other := map[bool]string{true: "software", false: "hardware"}[k.Hardware()]
 	var why string
@@ -136,12 +137,10 @@ func MakerLocked(project db.Project, submissions []db.Submission, linked, journa
 		return "It already has an approved ship, so it stays " + k.Label() + " and its category can't change."
 	case project.MovedByReviewerAt != nil:
 		why = "A reviewer moved it to " + k.Label()
-	case k == HardwareJournalMd:
-		why = "It's in JOURNAL.md mode"
-	case journaled:
-		why = "It has journal entries"
-	case linked:
-		return "To move this project to " + other + ", unlink all its Hackatime projects and save first."
+	case len(submissions) > 0:
+		why = "It's been shipped"
+	case !k.Hardware() && linked:
+		return "To move this project to hardware, unlink all its Hackatime projects and save first."
 	default:
 		return ""
 	}

@@ -52,10 +52,9 @@
 	let saving = $state(false);
 
 	const locked = inReview(project?.submissions?.[0]?.status);
-	// Why its maker can't move it between software and hardware now: it
-	// has Hackatime projects linked, it's in JOURNAL.md mode, it has journal
-	// entries, a reviewer moved it, or a ship's approved (projectkind's
-	// MakerLocked). Once one has its final approval, its category is fixed too.
+	// Why its maker can't move it between software and hardware now: it's
+	// software with Hackatime projects linked, or it's been shipped
+	// (projectkind's MakerLocked). Once one has its final approval, its category is fixed too.
 	const kindLocked = project?.kind_locked ?? '';
 	const typeFixed = !!project?.type_fixed;
 	const cancelHref = editing ? `/projects/${project.id}` : '/home';
@@ -74,17 +73,14 @@
 		error = '';
 		const hardware = category === 'hardware';
 		// Warn before switching how a hardware project tracks its time, and
-		// before what commits it to software or hardware for good, as far as
-		// its maker goes.
+		// before linking what keeps software from moving to hardware.
 		const switching = hardware && project?.hardware && modeChosen && journal_mode !== project.journal_mode
 			? `Your time will come from ${MODE_NAMES[journal_mode]} instead of ${MODE_NAMES[project.journal_mode]}.` : '';
 		// The first Hackatime project linked fixes Lapse / Hackatime, and so do
 		// ones still linked from before, even if they're unticked now.
 		const fixes = hardware && journal_mode === 'hackatime' && !modeFixed && (linked.length || !hackatime || project?.locked_hackatime_projects)
 			? (project?.locked_hackatime_projects ? `${project.locked_hackatime_projects.join(', ')} is still linked, so this project tracks its time with Lapse / Hackatime for good.` : linkFixesMode) : '';
-		const commits = kindLocked ? ''
-			: hardware && journal_mode === 'journal_md' ? 'While it\'s in JOURNAL.md mode, only a reviewer can move this project to software.'
-			: hackatimeHere && linked.length ? linkLocksType(hardware) : '';
+		const commits = !kindLocked && !hardware && linked.length ? linkLocksType : '';
 		const ask = [switching, fixes, commits].filter(Boolean).join(' ');
 		if (ask && !confirm(`${ask} Go ahead?`)) return;
 		saving = true;

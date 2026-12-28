@@ -114,8 +114,8 @@
 	};
 	const link = (e) => {
 		e.preventDefault();
-		// The first one linked commits the project, so ask, as the project form does.
-		const ask = [mine.hardware && linkFixesMode, linkLocksType(mine.hardware)].filter(Boolean).join(' ');
+		// Ask before the first one, as the project form does.
+		const ask = mine.hardware ? linkFixesMode : linkLocksType;
 		const links = !mine.hardware || mine.journal_mode === 'hackatime'; // any other can't, and the backend says why
 		if (links && !mine.hackatime_projects.length && !confirm(`${ask} Go ahead?`)) return;
 		run('link', async () => {

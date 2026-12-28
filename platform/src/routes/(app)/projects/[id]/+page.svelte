@@ -253,15 +253,13 @@
 	// without them.
 	let editing = $state(false);
 	async function pickMode() {
-		// JOURNAL.md mode also means only a reviewer can move it to software.
-		const kind = mode === 'journal_md' && !project.kind_locked ? " While it's in JOURNAL.md mode, only a reviewer can move it to software." : '';
 		// Its Hackatime projects stayed linked, so picking Lapse fixes the mode
 		// at once rather than at a first link.
 		const linked = project.locked_hackatime_projects ?? [];
 		const lock = mode === 'hackatime' && linked.length
 			? `That fixes it right away, since ${linked.join(' and ')} ${linked.length === 1 ? 'is' : 'are'} linked.`
 			: modeLock(mode);
-		if (!confirm(`Track this project's time with ${MODE_NAMES[mode]}? ${lock}${kind}`)) return;
+		if (!confirm(`Track this project's time with ${MODE_NAMES[mode]}? ${lock}`)) return;
 		actionError = '';
 		busy = true;
 		try {

@@ -561,7 +561,7 @@ func (a *API) getProject(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		out.Journal = append(out.Journal, toJournalEntryJSON(row.JournalEntry, row.Claimed))
 	}
-	out.KindLocked = projectkind.MakerLocked(project, submissions, len(links) > 0, len(rows) > 0)
+	out.KindLocked = projectkind.MakerLocked(project, submissions, len(links) > 0)
 	out.JournalModeFixed = projectkind.ModeFixed(project)
 	if kind.KeepsJournal() {
 		unshipped := unclaimedSeconds(rows)
@@ -724,11 +724,6 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	entries, err := q.ListJournalEntries(r.Context(), project.ID)
-	if err != nil {
-		respond.ServerError(w, r, err)
-		return
-	}
 	before := project
 	from := projectkind.Of(before)
 	to, status, problem := fields.apply(&project, submissions)
@@ -737,7 +732,7 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if to.Hardware() != from.Hardware() {
-		if why := projectkind.MakerLocked(before, submissions, len(linked) > 0, len(entries) > 0); why != "" {
+		if why := projectkind.MakerLocked(before, submissions, len(linked) > 0); why != "" {
 			respond.Error(w, http.StatusConflict, why)
 			return
 		}

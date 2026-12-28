@@ -29,11 +29,9 @@
 	const locked = $derived(project.resubmit_blocked || !keepsJournal);
 
 	async function add(entry) {
-		// The first entry fixes its journal on Crossroads, and commits it to
-		// hardware, as far as its maker goes.
-		const fixes = [!project.journal_mode_fixed && 'its time comes from your journal on Crossroads for good', !project.kind_locked && 'only a reviewer can move it to software'].filter(Boolean);
+		// The first entry fixes its journal on Crossroads.
 		const work = entry.seconds && /!\[|<(img|video)\b/i.test(entry.body); // without time and a picture, it's refused
-		if (work && !entries.length && fixes.length && !confirm(`Once this project has a journal entry, ${fixes.join(', and ')}. Save it?`)) return false;
+		if (work && !project.journal_mode_fixed && !confirm('Once this project has a journal entry, its time comes from your journal on Crossroads for good. Save it?')) return false;
 		await api('POST', base, entry);
 		await onchange();
 		open = null;

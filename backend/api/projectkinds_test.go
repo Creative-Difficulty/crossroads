@@ -86,10 +86,10 @@ func (k kinds) refused(who *db.User, id int64, hardware bool, why string) {
 	}
 }
 
-// A maker can move a project between software and hardware until it's
-// committed to one: it has Hackatime projects linked, it's in JOURNAL.md
-// mode, it has journal entries, or a reviewer moved it. Then only a reviewer
-// can, until a ship has its final approval; after that, nobody.
+// A maker can move a project between software and hardware until it's first
+// shipped, but has to unlink its Hackatime projects to make software
+// hardware. Then only a reviewer can, until a ship has its final approval;
+// after that, nobody.
 func TestMakersCommitToAKind(t *testing.T) {
 	k := newKinds(t)
 	path := func(id int64) string { return "/api/projects/" + itoa(id) }
@@ -99,7 +99,7 @@ func TestMakersCommitToAKind(t *testing.T) {
 	k.mustMove(k.user, racer, true)
 	k.mustMove(k.user, racer, false)
 
-	// Linking a Hackatime project commits it to software, until it's unlinked.
+	// Linking a Hackatime project keeps it software, until it's unlinked.
 	k.hackatime.set("U1", "racer", 3600)
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(racer), map[string]any{"hackatime_projects": []string{"racer"}}, nil)
 	if p := k.get(racer); !strings.Contains(p.KindLocked, "unlink all its Hackatime projects") {
@@ -109,16 +109,34 @@ func TestMakersCommitToAKind(t *testing.T) {
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(racer), map[string]any{"hackatime_projects": []string{}}, nil)
 	k.mustMove(k.user, racer, true)
 
-	// A journal entry commits it to hardware, until it's deleted.
+	// Hardware can become software however it tracks its time. Journal entries
+	// stay, and count again if it goes back.
 	var entry journalEntry
 	k.mustCall(t, k.user, http.StatusCreated, "POST", path(racer)+"/journal", entryBody("Wired it", 3600), &entry)
-	k.refused(k.user, racer, false, "journal entries, so only a reviewer can move it to software")
+	k.mustMove(k.user, racer, false)
+	if p := k.get(racer); deref(p.UnsubmittedSeconds) != 0 {
+		t.Errorf("journal time on software: %v, want none", p.UnsubmittedSeconds)
+	}
+	k.mustMove(k.user, racer, true)
+	if p := k.get(racer); p.UnsubmittedSeconds == nil || *p.UnsubmittedSeconds != 3600 {
+		t.Errorf("journal time back on hardware: %v, want 3600", p.UnsubmittedSeconds)
+	}
 	k.mustCall(t, k.user, http.StatusNoContent, "DELETE", path(racer)+"/journal/"+itoa(entry.ID), nil, nil)
 	k.mustMove(k.user, racer, false)
 
-	// JOURNAL.md mode commits it from the start.
+	// Lapse / Hackatime time keeps counting as software.
+	blinker := k.newHardware(t, k.user, "blinker", false)
+	k.hackatime.set("U1", "blinker", 7200)
+	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(blinker), map[string]any{"journal_mode": "hackatime", "hackatime_projects": []string{"blinker"}}, nil)
+	k.mustMove(k.user, blinker, false)
+	if p := k.get(blinker); !slices.Equal(p.HackatimeProjects, []string{"blinker"}) || p.UnsubmittedSeconds == nil || *p.UnsubmittedSeconds != 7200 {
+		t.Errorf("Lapse / Hackatime time on software: %v of %v, want 7200", p.UnsubmittedSeconds, p.HackatimeProjects)
+	}
+
+	// So can one in JOURNAL.md mode.
 	stand := k.newHardware(t, k.user, "stand", true)
-	k.refused(k.user, stand, false, "JOURNAL.md mode")
+	k.mustMove(k.user, stand, false)
+	k.mustMove(k.user, stand, true)
 
 	// Once a reviewer moved it, only a reviewer moves it back.
 	kart, _ := k.shipHackatime("kart", 3600)
@@ -181,6 +199,10 @@ func TestMakersCommitToAKind(t *testing.T) {
 		t.Errorf("moving a hard-rejected project: got %d", status)
 	}
 
+	van, _ := k.shipHackatime("van", 3600)
+	k.review(t, van, "rejected")
+	k.mustCall(t, k.user, http.StatusOK, "PATCH", path(van), map[string]any{"hackatime_projects": []string{}}, nil)
+
 	// The database holds the same rules, whatever code writes.
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -188,7 +210,8 @@ func TestMakersCommitToAKind(t *testing.T) {
 		project         int64
 	}{
 		{"a maker's move of a project a reviewer moved", "update projects set hardware = true, journal_mode = 'crossroads' where id = $1", "projects_maker_kind_locked", kart},
-		{"a maker's move of a JOURNAL.md project", "update projects set hardware = false where id = $1", "projects_maker_kind_locked", stand},
+		{"a maker's move of a shipped project", "update projects set hardware = true, category = null, journal_mode = 'crossroads' where id = $1", "projects_maker_kind_locked", van},
+		{"a maker's move of software with Hackatime linked", "update projects set hardware = true, category = null, journal_mode = 'crossroads' where id = $1", "projects_maker_kind_locked", blinker},
 		{"moving an approved project", "update projects set hardware = false, category = 'game', moved_by_reviewer_at = now() where id = $1", "projects_kind_fixed", racer},
 		{"linking Hackatime to a hardware project", "insert into project_hackatime_projects (user_id, hackatime_project, project_id) select user_id, 'x', id from projects where id = $1", "project_hackatime_projects_software_only", racer},
 		{"a journal entry on a JOURNAL.md project", "insert into journal_entries (project_id, title, body, seconds) values ($1, 'x', 'x', 60)", "journal_entries_on_platform_only", stand},
@@ -279,6 +302,33 @@ func TestReviewersMoveProjects(t *testing.T) {
 	}
 }
 
+// Once a project's been shipped, only a reviewer moves it, even if the ship was
+// returned and its Hackatime projects are unlinked.
+func TestShippedProjectsStayTheirKind(t *testing.T) {
+	k := newKinds(t)
+	check := func(id int64, hardware bool, why string) {
+		t.Helper()
+		k.review(t, id, "rejected")
+		k.refused(k.user, id, hardware, why)
+		k.mustCall(t, k.user, http.StatusOK, "PATCH", "/api/projects/"+itoa(id), map[string]any{"hackatime_projects": []string{}}, nil)
+		k.refused(k.user, id, hardware, why)
+		if p := k.get(id); p.KindLocked != why {
+			t.Errorf("kind_locked once shipped: %q, want %q", p.KindLocked, why)
+		}
+		k.mustMove(k.reviewer, id, hardware)
+	}
+	kart, _ := k.shipHackatime("kart", 3600)
+	check(kart, true, "It's been shipped, so only a reviewer can move it to hardware.")
+
+	k.hackatime.set("U1", "lamp", 3600)
+	body := projectNamed("lamp")
+	body["hardware"], body["journal_mode"], body["hackatime_projects"] = true, "hackatime", []string{"lamp"}
+	delete(body, "category")
+	lamp := k.createProject(t, k.user, body).ID
+	k.ship(t, k.user, lamp)
+	check(lamp, false, "It's been shipped, so only a reviewer can move it to software.")
+}
+
 // A ship a reviewer moved with its project and then rejected: its maker is
 // told, once, that its time can't be shipped now, and where to write it up
 // unless the project can't be shipped again. It only goes back in review as
@@ -316,11 +366,14 @@ func TestMovedShipsRejected(t *testing.T) {
 	hq := k.newStageReviewer(t, "UHQ", true, true, true)
 	k.refuses(t, hq, http.StatusConflict, "POST", "/api/review/submissions/"+itoa(kartShip)+"/reopen", map[string]any{"reason": "Oops."}, "until its maker picks how the project tracks its time")
 
-	// Its maker unlinked it and made it hardware, once it was rejected.
+	// Its maker unlinked it and made it hardware, once it was rejected, when
+	// makers still could.
 	sled, sledShip := k.shipHackatime("sled", 3600)
 	k.decide(t, k.reviewer, sledShip, map[string]any{"action": "reject", "feedback": "No code."})
 	k.mustCall(t, k.user, http.StatusOK, "PATCH", "/api/projects/"+itoa(sled), map[string]any{"hackatime_projects": []string{}}, nil)
-	k.mustCall(t, k.user, http.StatusOK, "PATCH", "/api/projects/"+itoa(sled), map[string]any{"hardware": true, "journal_mode": "crossroads"}, nil)
+	if _, err := k.pool.Exec(context.Background(), "begin; set local session_replication_role = replica; update projects set hardware = true, category = null, journal_mode = 'crossroads' where id = "+itoa(sled)+"; commit"); err != nil {
+		t.Fatal(err)
+	}
 	k.refuses(t, hq, http.StatusConflict, "POST", "/api/review/submissions/"+itoa(sledShip)+"/reopen", map[string]any{"reason": "Oops."}, "The project's maker changed how it tracks its time since")
 	// The database refuses too, whatever code writes.
 	if _, err := k.pool.Exec(context.Background(), "update submissions set status = 'pending' where id = $1", sledShip); !db.IsViolation(err, "submissions_match_kind") {

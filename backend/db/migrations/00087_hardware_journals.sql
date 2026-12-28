@@ -56,10 +56,10 @@ create index on submissions (journal_commit) where journal_commit is not null;
 --  - the type and the category are fixed once a ship has its final approval,
 --    or the project was hard-rejected. One without a category (from before
 --    they existed) can still get one;
---  - its maker can't move it between software and hardware once it's
---    committed to one: it has Hackatime projects linked, it's in JOURNAL.md
---    mode, it has journal entries, or a reviewer moved it. Only a reviewer
---    can then (setting moved_by_reviewer_at);
+--  - its maker can move it between software and hardware until it's first
+--    shipped, but not software with Hackatime projects linked: they unlink
+--    them first. After that only a reviewer can (setting
+--    moved_by_reviewer_at);
 --  - the journal mode only changes while the project isn't committed to it
 --    (journal_mode_fixed_at, which is never unset), and never back to none.
 --    Picking Lapse / Hackatime with Hackatime projects linked commits it, as
@@ -75,9 +75,9 @@ begin
             using errcode = 'check_violation', constraint = 'projects_kind_fixed';
     end if;
     if new.hardware is distinct from old.hardware and new.moved_by_reviewer_at is not distinct from old.moved_by_reviewer_at
-        and (old.moved_by_reviewer_at is not null or (old.hardware and old.journal_mode = 'journal_md')
-            or exists (select 1 from journal_entries where project_id = new.id)
-            or exists (select 1 from project_hackatime_projects where project_id = new.id)) then
+        and (old.moved_by_reviewer_at is not null
+            or exists (select 1 from submissions where project_id = new.id)
+            or (not old.hardware and exists (select 1 from project_hackatime_projects where project_id = new.id))) then
         raise exception 'only a reviewer can move project % between software and hardware now', new.id
             using errcode = 'check_violation', constraint = 'projects_maker_kind_locked';
     end if;
