@@ -27,8 +27,8 @@ const sections = SECTIONS.map(({ dir, title, pages }) => ({
 		const slug = `${dir}/${page}`;
 		const raw = files[`/src/content/docs/${slug}.md`];
 		if (raw === undefined) throw new Error(`#lib/docs.js lists ${slug}, but there's no src/content/docs/${slug}.md`);
-		const { data, body } = frontmatter(raw);
-		return { slug, href: '/guides/' + slug, title: data.title ?? slug, body };
+		const { title = slug, body } = frontmatter(raw);
+		return { slug, href: '/guides/' + slug, title, body };
 	})
 }));
 
@@ -60,15 +60,8 @@ export const render = (body) => marked.parse(body);
 
 const attr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-// Just enough YAML for frontmatter: top-level `key: value` lines. Quotes
-// around a value are dropped; nested keys (like sidebar.order) are skipped.
+// The title in a file's frontmatter, without quotes around it, and the writing after.
 function frontmatter(raw) {
-	const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-	if (!m) return { data: {}, body: raw };
-	const data = {};
-	for (const line of m[1].split(/\r?\n/)) {
-		const kv = line.match(/^([\w-]+):\s*(.+)$/);
-		if (kv) data[kv[1]] = kv[2].replace(/^(["'])(.*)\1$/, '$2');
-	}
-	return { data, body: raw.slice(m[0].length) };
+	const head = raw.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/)?.[0] ?? '';
+	return { title: head.match(/^title:[ \t]*(["']?)(.+)\1$/m)?.[2], body: raw.slice(head.length) };
 }
