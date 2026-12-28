@@ -6,7 +6,7 @@ Once you're done designing your project, you have to organize it all and ship it
 
 ## 1. Make sure you have all of your project files
 
-First, check that all of your project's files are actually in the repository. That means a full CAD assembly in .STEP format, your PCB source files and your firmware, whichever of these your project has. With all of them there, other people can actually build your project.
+First, check that all of your project's files are actually in the repository. Commonly that's: a full CAD assembly in .STEP format, your PCB source files, firmware, and wiring diagram, whichever of these your project has. With all of them there, other people can actually build your project.
 
 It should look something like this:
 
@@ -88,8 +88,13 @@ It shows up like this:
 
 ## 5. Ship it!
 
-Open your project on Crossroads and fill in every required field. For the demo link, use your public Onshape link if you have a CAD design there. If not, use the link to your Git repository.
-And click Ship!
+Open your project on Crossroads and fill in every required field.
+
+If you're journaling in a JOURNAL.md, make sure its up to date and in your repo before shipping.
+
+For the demo link, use your public Onshape link if you have a CAD design there. If not, use the link to a 3D viewer (for other CAD-only projects), Kicanvas (for PCB projects), whatever shows your project best! If none of these fit, you can use your repository URL
+
+.....and click ship!
 
 ---
 

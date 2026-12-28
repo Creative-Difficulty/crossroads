@@ -44,22 +44,6 @@ _Everything._ Screenshot your work at every meaningful step, not just when it’
 
 You will make mistakes. Footprints that are off, wiring that needs to be redone. Write them, fix them. A journal with no mistakes is a manual, not a journal.
 
-## Where to write it
-
-**On Crossroads:** open your project and click **Write an entry**. Give it a title, write what you did, and say how long it took: at most 10 hours per entry, so split longer work into several entries. Paste or drop your screenshots, photos and short videos (MP4, up to 20 MB each) right into the text. You can edit or delete an entry until you ship it.
-
-**In a JOURNAL.md:** if you'd rather keep your journal in a `JOURNAL.md` in the main folder of your repo (public, on GitHub), turn on **JOURNAL.md mode** in your project's settings. Then click **Import from JOURNAL.md** on the project page whenever you've written new entries, and before you ship. Start each entry with a heading with the date and a title, and end it with how long it took:
-
-```
-# June 8th: Got the screen to work!!
-
-What you did, why, what went wrong, and pictures of it.
-
-**Total time spent: 2h 30m**
-```
-
-An entry without a **Total time spent** line doesn't count any time until you add one. Pictures from your repo, like `![wiring](assets/wiring.png)`, show up too. Once an entry is shipped, you can still fix its text or add pictures, but keep its heading and time as they are: if they change, importing won't work until they're back. Choose before you ship: once a project has been shipped, JOURNAL.md mode can't be turned on or off anymore. Before that, turning it off deletes the entries you imported; turn it on again and import to get them back.
-
 ## In Summary
 
 <table>
@@ -92,7 +76,7 @@ This is a retro game console Alex is building that runs on a Raspberry Pi Zero 2
 
 > #### June 8: Got the screen to work!!
 >
-> I got the raspberry pi to actualy display on the LCD! Can't believe it actually works
+> I got the raspberry pi to actually display on the LCD! Can't believe it actually works
 >
 > I based the wiring off of the [pi-tin](https://github.com/jackw01/pi-tin) project originally, but they used an ili9341 display instead of the st7735r I was reusing from sprig. That meant that I had to figure out not only how they got it to display originally, but also how to modify that to use the ST7735R drivers instead
 >
