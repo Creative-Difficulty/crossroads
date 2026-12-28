@@ -239,7 +239,7 @@ func TestReviewersMoveProjects(t *testing.T) {
 	k.shipJournal(t, k.user, leg, 5400)
 	k.review(t, leg, "rejected")
 	k.mustMove(k.reviewer, leg, false)
-	if notes := k.notes(leg); !slices.Contains(notes, "A reviewer moved this project from hardware to software.") {
+	if notes := k.notes(leg); !slices.Contains(notes, "A reviewer moved this project from hardware to software. Time from your journal doesn't count on a software project, so it can't be shipped.") {
 		t.Errorf("what moving it to software told the maker: %q", notes)
 	}
 	k.mustMove(k.reviewer, leg, true)

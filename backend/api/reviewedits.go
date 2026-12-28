@@ -212,7 +212,7 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// A ship rejected before the move loses its time now, as one rejected
-		// after it would. A rejected journal ship's entries are free again.
+		// after it would. For a journal ship, moveMessage says so.
 		if moved && submissions[0].Status == db.SubmissionStatusRejected && projectkind.OfShip(submissions[0]) != projectkind.JournalShip {
 			if err := rejectedMovedShip(r.Context(), q, submissions[0], &reviewer.ID, ""); err != nil {
 				respond.ServerError(w, r, err)
@@ -243,6 +243,8 @@ func moveMessage(from, to projectkind.Kind, submissions []db.Submission, changes
 		after = " Your journal counts again."
 	case to == projectkind.HardwareJournalMd:
 		after = " Your JOURNAL.md counts again."
+	case from.KeepsJournal():
+		after = " Time from your journal doesn't count on a software project, so it can't be shipped."
 	}
 	message := "A reviewer moved " + what + " from " + from.Label() + " to " + to.Label()
 	if len(changes) > 0 {
