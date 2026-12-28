@@ -300,7 +300,7 @@
 						<tr>
 							<td>
 								<div class="stack-sm">
-									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{#if q.reship}<span class="badge info" title={q.changes ? `What changed: ${q.changes}` : 'Approved before: this claims only the time since'}>Re-ship</span> {/if}{#if q.hardware && !hardware}<span class="badge">Hardware</span> {/if}<a class="name-link" href="/review/{q.id}">{q.project_name}</a></span>
+									<span>{#if q.priority}<span class="badge warn">Priority</span> {/if}{#if q.reship}<span class="badge info" title={q.changes ? `What changed: ${q.changes}` : 'Approved before'}>Re-ship</span> {/if}{#if q.hardware && !hardware}<span class="badge">Hardware</span> {/if}<a class="name-link" href="/review/{q.id}">{q.project_name}</a></span>
 									{#if q.fraud_reasons?.length || (q.override_reason && !q.journal_md)}
 										<span class="pill-row">
 											{#each q.fraud_reasons as r}<span class="badge warn tiny">{reasonLabel(r)}</span>{/each}

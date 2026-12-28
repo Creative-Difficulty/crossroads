@@ -177,7 +177,9 @@
 					Hardware projects track time in a journal, or with Lapse / Hackatime.
 					<a href="/guides/hardware/journaling">How to write good journal entries</a>
 				</p>
-				{#if awaitingPick}
+				{#if awaitingPick && locked}
+					<p class="note">You can pick how it tracks its time once its review is done.</p>
+				{:else if awaitingPick}
 					<p class="note">Pick how it tracks its time on <a href="/projects/{project.id}">the project page</a>.</p>
 				{:else if modeFixed}
 					<p class="note">Your time comes from {MODE_NAMES[journal_mode]}. That's fixed now, since {modeFixed}.</p>

@@ -361,8 +361,7 @@ func (a *API) reopen(r *http.Request, viewer *db.User, id int64, reason string, 
 	case row.Project.MovedByReviewerAt == nil: // its maker, once the ship was rejected
 		return problem(http.StatusConflict, "The project's maker changed how it tracks its time since, so this ship can't go back in review.")
 	default:
-		lost := map[projectkind.Ship]string{projectkind.HackatimeShip: "its hours from Hackatime", projectkind.JournalShip: "its hours from its journal", projectkind.JournalMdShip: "its JOURNAL.md"}[ship]
-		return problem(http.StatusConflict, "A reviewer moved the project to %s, so this ship can't go back in review, and %s can't be shipped.", kind.Label(), lost)
+		return problem(http.StatusConflict, "A reviewer moved the project to %s, so this ship can't go back in review.", kind.Label())
 	}
 	// Its time went back to them when it was rejected, so another of their
 	// ships may have claimed it since: moved there with its Hackatime

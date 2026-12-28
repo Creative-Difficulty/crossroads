@@ -92,7 +92,7 @@
 			{#if !journalMd.last && lastPaid}
 				<p class="callout info small">Earlier ships were reviewed on Hackatime ({hours(paid)} approved, the last on {date(lastPaid.counted_at)}): only count the work after that.</p>
 			{:else if !journalMd.last}
-				<p class="small muted">No ship of this project with a JOURNAL.md came before this, so all of it is new.</p>
+				<p class="small muted">No ship of this project was approved before this, so all of it is new.</p>
 			{/if}
 			<div class="rendered">{@html sanitize(text[0], repo)}</div>
 		{:else if !added && !removed}

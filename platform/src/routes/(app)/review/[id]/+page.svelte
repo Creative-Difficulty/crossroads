@@ -551,7 +551,7 @@
 			const over = overriding && Number(approvedHours) * 3600 > sub.new_seconds;
 			if (sendToFraud) return 'It goes to the fraud check, then HQ.';
 			if (journalMdShip && askedSeconds > d.journal_md.fraud_check_over) return `Over ${hours(d.journal_md.fraud_check_over)}, so it goes to the fraud check, then HQ.`;
-			if (over && !failing.some((c) => c.fraud)) return `Approving more than ${claimedBy} always waits for HQ sign-off, even if you have it yourself. Tickets are paid then.`;
+			if (over && !failing.some((c) => c.fraud)) return `${journalMdShip ? 'Hours from a JOURNAL.md always wait' : `Approving more than ${claimedBy} always waits`} for HQ sign-off, even if you have it yourself. Tickets are paid then.`;
 			return failing.some((c) => c.fraud)
 				? 'The automatic checks flagged it, so it goes to the fraud check, then HQ.'
 				: session.me.can_hq_review
@@ -654,7 +654,7 @@
 					</dialog>
 					{#if reship}
 						<div class="ship-notes small">
-							<strong>Re-ship.</strong> Last approved for {hours(lastApproved.approved_seconds)} (shipped {date(lastApproved.submitted_at)}); {journalMdShip ? 'count only the work since' : 'this one claims only the time since'}.
+							<strong>Re-ship.</strong> Last approved for {hours(lastApproved.approved_seconds)} (shipped {date(lastApproved.submitted_at)}); {journalMdShip ? 'count only the work since' : timeSource(lastApproved) === timeSource(sub) ? 'this one claims only the time since' : `that time came from ${timeSource(lastApproved)}, this one's comes from ${timeSource(sub)}`}.
 							{#if sub.changes}<br /><strong>What changed:</strong> {sub.changes}{/if}
 						</div>
 					{/if}
