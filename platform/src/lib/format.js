@@ -39,9 +39,9 @@ export const timeSource = (s) => (s.journal_md ? 'its JOURNAL.md' : s.journal ? 
 export const lockedNote = (names, one = names.length === 1) =>
 	`${names.join(', ')} ${one ? 'stays' : 'stay'} locked to this project: no other project can use ${one ? 'it' : 'them'}, and ${one ? 'its' : 'their'} time doesn't count on this project.`;
 
-export function date(iso) {
+export function date(iso, options) {
 	if (!iso) return '–';
-	return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+	return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...options });
 }
 
 // A UTC day from the API ("2026-11-06") as "Nov 6".

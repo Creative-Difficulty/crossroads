@@ -13,7 +13,7 @@
 	<header class="entry-head">
 		<h3>{entry.title}</h3>
 		<p class="entry-meta">
-			<span>{date(entry.created_at)}</span>
+			<span>{date(entry.created_at, { year: 'numeric' })}</span>
 			<span class="badge">{hours(entry.seconds)}</span>
 			{#if shipped}<span class="badge good">Shipped</span>{/if}
 		</p>
