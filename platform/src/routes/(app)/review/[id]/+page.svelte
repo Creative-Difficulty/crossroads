@@ -463,6 +463,8 @@
 			const cut = before - body.approved_seconds;
 			// Cut time is gone for good, so make sure it's on purpose.
 			if (cut > 0 && !confirm(`You're approving ${hours(body.approved_seconds)} of ${hours(before)}. The ${hours(cut)} you cut can't be shipped again. Go ahead?`)) return;
+			// The hours start at 0 on a JOURNAL.md ship, which claims none to cut.
+			if (cut <= 0 && !body.approved_seconds && !confirm("You're approving 0h, so this ship pays no tickets. Go ahead?")) return;
 			if (stage === 'review' && sendToFraud) body.send_to_fraud = true;
 			if (stage === 'review') body.technical_features = technicalFeatures.trim();
 			if (deflatedBy > 0) body.deflation_reason = reason;
