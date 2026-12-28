@@ -227,6 +227,9 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, toProjectJSON(project, links, submissions))
 }
 
+// categoryLabels are the categories as makers see them.
+var categoryLabels = map[string]string{"website": "Website", "webapp": "Webapp", "game": "Game", "cli": "CLI", "api": "API", "other": "Other", cadCategory: "CAD"}
+
 // moveMessage is what a reviewer moving a project from one kind to another
 // tells its maker, with changes, what else they changed: written once, as it
 // happens, and kept on the timeline as it was. submissions are the
@@ -353,9 +356,6 @@ func shipNumber(s db.Submission, submissions []db.Submission) string {
 	i := slices.IndexFunc(submissions, func(t db.Submission) bool { return t.ID == s.ID })
 	return "Ship #" + strconv.Itoa(len(submissions)-i)
 }
-
-// categoryLabels are the categories as makers see them.
-var categoryLabels = map[string]string{"website": "Website", "webapp": "Webapp", "game": "Game", "cli": "CLI", "api": "API", "other": "Other", cadCategory: "CAD"}
 
 func orNone(s *string) string {
 	if s == nil || *s == "" {

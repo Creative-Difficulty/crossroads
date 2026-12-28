@@ -300,9 +300,6 @@ const noHackatimeHere = "This project doesn't track its time with Hackatime, so 
 // reviewer moved to hardware.
 const pickModeFirst = "Pick how this project tracks its time first."
 
-// noHackatimeYet is the answer to linking Hackatime projects to one of those.
-const noHackatimeYet = "Pick how this project tracks its time first: Hackatime projects can only be linked in Lapse / Hackatime mode."
-
 // hardRejectedProblem is the answer to changing a hard-rejected project in any
 // way: its details, its journal, the pictures in it, or shipping it. It stays
 // as reviewers saw it (and keeps its Hackatime projects, so their time can't
@@ -744,7 +741,7 @@ func (a *API) updateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(links) > 0 && to == projectkind.HardwareUnchosen {
-			respond.Error(w, http.StatusUnprocessableEntity, noHackatimeYet)
+			respond.Error(w, http.StatusUnprocessableEntity, "Pick how this project tracks its time first: Hackatime projects can only be linked in Lapse / Hackatime mode.")
 			return
 		}
 		if len(links) > 0 && !to.Hackatime() {
@@ -1419,27 +1416,19 @@ func (a *API) linksByStart(ctx context.Context, userID int64, links []db.Project
 // show them instead.
 func (a *API) hackatimeStats(r *http.Request, user *db.User, projects []string, start time.Time) (hackatime.Stats, string) {
 	if user.SlackID == nil {
-		return hackatime.Stats{}, hackatimeProblem(user, nil)
+		return hackatime.Stats{}, "Link Slack to your Hack Club account first. That's how we find you on Hackatime."
 	}
 	stats, err := a.Hackatime.Stats(r.Context(), *user.SlackID, projects, start)
-	return stats, hackatimeProblem(user, err)
-}
-
-// hackatimeProblem is what to tell user when Hackatime couldn't be asked
-// about them (err, or no Slack ID to ask with), or "" if it could.
-func hackatimeProblem(user *db.User, err error) string {
 	switch {
-	case user.SlackID == nil:
-		return "Link Slack to your Hack Club account first. That's how we find you on Hackatime."
 	case errors.Is(err, hackatime.ErrNoAccount):
-		return "We couldn't find a Hackatime account for your Slack. Sign in to Hackatime with the same Slack account."
+		return stats, "We couldn't find a Hackatime account for your Slack. Sign in to Hackatime with the same Slack account."
 	case errors.Is(err, hackatime.ErrPrivate):
-		return "Your Hackatime stats are private. Turn on public stats in your Hackatime settings so we can count your hours."
+		return stats, "Your Hackatime stats are private. Turn on public stats in your Hackatime settings so we can count your hours."
 	case err != nil:
-		log.Printf("hackatime for user %d: %v", user.ID, err)
-		return "Couldn't reach Hackatime. Please try again in a bit."
+		log.Printf("hackatime stats for user %d: %v", user.ID, err)
+		return stats, "Couldn't reach Hackatime. Please try again in a bit."
 	}
-	return ""
+	return stats, ""
 }
 
 // joinList joins items like "a, b and c".

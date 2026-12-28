@@ -95,13 +95,12 @@ func Justification(r Review) string {
 		}
 		lines = append(lines, line)
 	}
+	source := "Hackatime tracked"
+	if r.Ship == projectkind.JournalShip {
+		source = "its journal claimed"
+	}
 	overLine := func(seconds int32) {
-		switch r.Ship {
-		case projectkind.JournalShip:
-			add("More than its journal claimed (%s of %s), because: %s", hours(seconds), hours(r.NewSeconds), sentence(r.OverrideReason))
-		default:
-			add("More than Hackatime tracked (%s of %s), because: %s", hours(seconds), hours(r.NewSeconds), sentence(r.OverrideReason))
-		}
+		add("More than %s (%s of %s), because: %s", source, hours(seconds), hours(r.NewSeconds), sentence(r.OverrideReason))
 	}
 	switch {
 	case r.OverrideReason == "":

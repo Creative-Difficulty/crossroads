@@ -80,31 +80,31 @@ func activeClaim(claimedBy *int64, expires *time.Time, name string) *claimJSON {
 }
 
 type queueItemJSON struct {
-	ID                int64    `json:"id"` // submission ID
-	ProjectID         int64    `json:"project_id"`
-	ProjectName       string   `json:"project_name"`
-	Category          *string  `json:"category"`      // null if its maker hasn't picked one; 'cad' or null for hardware
-	RepoLanguage      *string  `json:"repo_language"` // null if GitHub hasn't said
-	Hardware          bool     `json:"hardware"`
-	UserID            int64    `json:"user_id"`
-	UserName          string   `json:"user_name"`  // can be one they chose
-	FirstName         string   `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
-	LastName          string   `json:"last_name"`
-	SlackID           *string  `json:"slack_id"`
-	Status            string   `json:"status"`
-	HackatimeProjects []string `json:"hackatime_projects"`
-	NewSeconds        int32    `json:"new_seconds"`
+	ID                int64      `json:"id"` // submission ID
+	ProjectID         int64      `json:"project_id"`
+	ProjectName       string     `json:"project_name"`
+	Category          *string    `json:"category"`      // null if its maker hasn't picked one; 'cad' or null for hardware
+	RepoLanguage      *string    `json:"repo_language"` // null if GitHub hasn't said
+	Hardware          bool       `json:"hardware"`
+	UserID            int64      `json:"user_id"`
+	UserName          string     `json:"user_name"`  // can be one they chose
+	FirstName         string     `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName          string     `json:"last_name"`
+	SlackID           *string    `json:"slack_id"`
+	Status            string     `json:"status"`
+	HackatimeProjects []string   `json:"hackatime_projects"`
+	NewSeconds        int32      `json:"new_seconds"`
+	ApprovedSeconds   *int32     `json:"approved_seconds"`
+	SubmittedAt       time.Time  `json:"submitted_at"`
+	ReviewedAt        *time.Time `json:"reviewed_at"`
+	ReviewerName      *string    `json:"reviewer_name"`
+	FraudReasons      []string   `json:"fraud_reasons"`
+	OverrideReason    *string    `json:"override_reason"` // set when it's approved for more than Hackatime tracked
+	Priority          bool       `json:"priority"`
 	// Where its time came from, which can differ from its project's kind
 	// after a reviewer moved it: a journal ship, and in JOURNAL.md mode.
-	Journal         bool       `json:"journal"`
-	JournalMd       bool       `json:"journal_md"`
-	ApprovedSeconds *int32     `json:"approved_seconds"`
-	SubmittedAt     time.Time  `json:"submitted_at"`
-	ReviewedAt      *time.Time `json:"reviewed_at"`
-	ReviewerName    *string    `json:"reviewer_name"`
-	FraudReasons    []string   `json:"fraud_reasons"`
-	OverrideReason  *string    `json:"override_reason"` // set when it's approved for more than Hackatime tracked
-	Priority        bool       `json:"priority"`
+	Journal   bool `json:"journal"`
+	JournalMd bool `json:"journal_md"`
 	// A re-ship of a project approved before, and what its maker says changed.
 	Reship      bool       `json:"reship"`
 	Changes     *string    `json:"changes"`

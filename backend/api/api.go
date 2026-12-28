@@ -344,10 +344,11 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	}
 	respond.JSON(w, http.StatusOK, struct {
 		auth.MeJSON
-		StampsPerHour  int    `json:"stamps_per_hour"`
-		CanPrereview   bool   `json:"can_prereview"`
-		UnseenFeedback int64  `json:"unseen_feedback"`
-		UploadsURL     string `json:"uploads_url"`
+		StampsPerHour  int   `json:"stamps_per_hour"`
+		CanPrereview   bool  `json:"can_prereview"`
+		UnseenFeedback int64 `json:"unseen_feedback"`
+
+		UploadsURL string `json:"uploads_url"`
 	}{auth.ToMeJSON(user), a.StampsPerHour, canPrereview, unseenFeedback, uploadsURL})
 }
 
