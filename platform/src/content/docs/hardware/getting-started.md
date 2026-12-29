@@ -35,6 +35,7 @@ For all CAD work, Use real CAD software. Tinkercad is great for starting out, bu
 
 Don't use a breadboard. They're a good starting point, but design a PCB or use a perfboard for your project and make a cool case in CAD!
 
+Not sure if your idea counts? Ask in #crossroads-help before you start!
 
 ## Build your hardware project, get tickets!
-_coming soon: we'll have ways to earn tickets by building your hardware project!_
+_coming soon: we'll have a way to earn tickets by building your hardware project!_

@@ -50,6 +50,8 @@ It's tempting to skip this step, but it makes ordering your parts much easier la
 
 The README.md is what ties your project together. It should have a short description of your project (what it does, how it works and why you made it) and screenshots of it.
 
+If you used AI in any part of your project (e.g. firmware), you must declare it in a dedicated section here, so people have an idea of what you did yourself.
+
 Here's an example:
 
 ![An example project README with a description and photos of the finished board](https://cdn.hackclub.com/019faa3b-b681-71a1-845d-163630397f07/paste-1785267467646.png)
