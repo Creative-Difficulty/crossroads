@@ -91,8 +91,10 @@ on conflict (hca_id) do update set
 update users set onboarding_stage = 'done' where hca_id like 'dev-%';
 
 -- Rita can decide every review stage. For a reviewer who can only do some,
--- sign in with /dev/login?name=…&role=reviewer&stages=fraud (or hq).
-update users set can_review = role = 'reviewer', can_fraud_review = role = 'reviewer', can_hq_review = role = 'reviewer'
+-- sign in with /dev/login?name=…&role=reviewer&stages=fraud (or
+-- hardware, hardware_fraud or hq).
+update users set can_review = role = 'reviewer', can_hardware_review = role = 'reviewer', can_fraud_review = role = 'reviewer',
+    can_hardware_fraud_review = role = 'reviewer', can_hq_review = role = 'reviewer'
 where hca_id like 'dev-%';
 
 -- The admin setup.

@@ -270,12 +270,14 @@ func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !permissionsOf(reviewer).canDecide(status, hardware != nil && *hardware) {
+	perms := permissionsOf(reviewer)
+	if !perms.canDecide(status, hardware != nil && *hardware) {
 		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabel(status, hardware != nil && *hardware)+".")
 		return
 	}
 	s, err := a.Queries.ClaimNextSubmission(r.Context(), db.ClaimNextSubmissionParams{
 		UserID: &reviewer.ID, Status: status, Hardware: hardware, Categories: body.Categories, Languages: body.Languages,
+		CanSoftware: perms.canDecide(status, false), CanHardware: perms.canDecide(status, true),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		w.WriteHeader(http.StatusNoContent)

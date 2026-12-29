@@ -11,7 +11,7 @@ import (
 )
 
 const adminListOrders = `-- name: AdminListOrders :many
-select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at, shop_items.featured, shop_items.special_stamp_type_id, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name
+select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at, shop_items.featured, shop_items.special_stamp_type_id, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name, users.can_hardware_review
 from orders
 join shop_items on shop_items.id = orders.shop_item_id
 join users on users.id = orders.user_id
@@ -113,6 +113,7 @@ func (q *Queries) AdminListOrders(ctx context.Context, status *OrderStatus) ([]A
 			&i.User.LegalNameCustomized,
 			&i.User.HcaFirstName,
 			&i.User.HcaLastName,
+			&i.User.CanHardwareReview,
 		); err != nil {
 			return nil, err
 		}
@@ -902,7 +903,7 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 
 const setUserVerification = `-- name: SetUserVerification :one
 update users set verification_status = $2, ysws_eligible = $3 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage, legal_name_customized, hca_first_name, hca_last_name
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage, legal_name_customized, hca_first_name, hca_last_name, can_hardware_review
 `
 
 type SetUserVerificationParams struct {
@@ -951,6 +952,7 @@ func (q *Queries) SetUserVerification(ctx context.Context, arg SetUserVerificati
 		&i.LegalNameCustomized,
 		&i.HcaFirstName,
 		&i.HcaLastName,
+		&i.CanHardwareReview,
 	)
 	return i, err
 }

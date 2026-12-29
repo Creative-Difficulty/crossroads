@@ -440,19 +440,22 @@ func TestSigningInSetsSuperadminsAndIsRecorded(t *testing.T) {
 	}
 }
 
-// A reviewer by email starts on first reviews, so they can review straight away.
+// A reviewer by email starts on the first reviews they were invited for, so
+// they can review straight away.
 func TestSigningInAsAnInvitedReviewer(t *testing.T) {
-	identity := heidi()
-	app := newApp(t, &identity)
-	ctx := context.Background()
-	if _, err := app.pool.Exec(ctx, "insert into role_invites (email, role) values ('heidi@example.com', 'reviewer')"); err != nil {
-		t.Fatal(err)
-	}
-	app.signIn(t, "/")
-	_, me := app.me(t)
-	if me["role"] != "reviewer" || me["can_review"] != true || me["can_fraud_review"] != false || me["can_hq_review"] != false {
-		t.Errorf("signed in as %v, can review %v, fraud %v, hq %v; want a reviewer on first reviews only",
-			me["role"], me["can_review"], me["can_fraud_review"], me["can_hq_review"])
+	for _, kinds := range [][2]bool{{true, false}, {false, true}, {true, true}} {
+		identity := heidi()
+		app := newApp(t, &identity)
+		if _, err := app.pool.Exec(context.Background(), `insert into role_invites (email, role, can_review, can_hardware_review)
+			values ('heidi@example.com', 'reviewer', $1, $2)`, kinds[0], kinds[1]); err != nil {
+			t.Fatal(err)
+		}
+		app.signIn(t, "/")
+		_, me := app.me(t)
+		if me["role"] != "reviewer" || me["can_review"] != kinds[0] || me["can_hardware_review"] != kinds[1] ||
+			me["can_fraud_review"] != false || me["can_hardware_fraud_review"] != false || me["can_hq_review"] != false {
+			t.Errorf("invited for software %v, hardware %v; signed in as %v", kinds[0], kinds[1], me)
+		}
 	}
 }
 

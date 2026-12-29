@@ -220,6 +220,14 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// They can't finish it in a queue they don't review, so they don't hold
+	// it there.
+	if moved && !permissionsOf(reviewer).canDecide(submissions[0].Status, to.Hardware()) {
+		if _, err := q.ReleaseClaim(r.Context(), db.ReleaseClaimParams{ID: submissions[0].ID, UserID: &reviewer.ID}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)
 		return

@@ -12,11 +12,12 @@ export const STAGES = {
 		perm: 'can_review',
 		blurb: 'New software ships. Try the project and decide how many of its hours to approve.'
 	},
-	// The same stage as review, for hardware projects: a queue of its own.
+	// The same stage as review, for hardware projects: a queue of its own,
+	// with its own reviewers.
 	hardware: {
 		label: 'Hardware',
 		status: 'pending',
-		perm: 'can_review',
+		perm: 'can_hardware_review',
 		blurb: 'New hardware ships: PCBs, CAD and builds. Look at what was made and decide how many of its hours to approve.'
 	},
 	fraud: {
@@ -47,7 +48,7 @@ export const canDecideStage = (me, stage) => !!me?.[STAGES[stage]?.perm];
 // HQ powers waits for HQ or an admin to check it (backend/api/hardrejects.go)
 // before it takes effect. HQ and admins see every rejection, can let a
 // project be shipped again, and can undo a rejection.
-export const canHardReject = (me) => !!(me?.can_review || me?.can_fraud_review || me?.can_hardware_fraud_review || me?.can_hq_review);
+export const canHardReject = (me) => Object.keys(STAGES).some((stage) => canDecideStage(me, stage));
 export const canManageRejections = (me) => !!me?.can_hq_review;
 // Pre-reviews (backend/api/prereview.go): the fraud check, HQ and admins,
 // and base reviewers when an admin turns that on. /api/me works it out.

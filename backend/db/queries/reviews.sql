@@ -130,7 +130,8 @@ group by submissions.status, projects.hardware;
 -- only software ones; if categories or languages are, only ships in one of
 -- them ('' is none: uncategorized, or no language known). Either way except
 -- their own claim and ships sent back to them, which are theirs to finish
--- whatever they are.
+-- whatever they are, as long as they can still decide that kind
+-- (can_software, can_hardware).
 -- SKIP LOCKED keeps two reviewers asking at once from getting the same ship.
 update submissions set claimed_by = sqlc.arg(user_id), claim_expires_at = now() + interval '30 minutes'
 where submissions.id = (
@@ -138,6 +139,7 @@ where submissions.id = (
     join projects p on p.id = s.project_id
     where s.status = sqlc.arg(status)
         and p.user_id <> sqlc.arg(user_id)
+        and case when p.hardware then sqlc.arg(can_hardware)::boolean else sqlc.arg(can_software)::boolean end
         and (s.claimed_by is null or s.claimed_by = sqlc.arg(user_id) or s.claim_expires_at <= now())
         and (s.returned_to is null or s.returned_to = sqlc.arg(user_id))
         and (

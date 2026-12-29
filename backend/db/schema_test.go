@@ -364,7 +364,7 @@ func TestShippedProjectsKeptTheOct30Start(t *testing.T) {
 	}
 }
 
-// Migration 87 leaves existing hardware projects for their makers to pick how
+// Migration 89 leaves existing hardware projects for their makers to pick how
 // they track time, and software projects to choose the first time they become
 // hardware. Both keep their Hackatime links. Its rules then hold.
 func TestJournalsMigration(t *testing.T) {
@@ -375,7 +375,7 @@ func TestJournalsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeDB()
-	if _, err := provider.DownTo(ctx, 86); err != nil {
+	if _, err := provider.DownTo(ctx, 88); err != nil {
 		t.Fatalf("migrating down: %v", err)
 	}
 	user := insertUser(t, pool, db.UserRoleParticipant)
@@ -388,7 +388,7 @@ func TestJournalsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := provider.UpTo(ctx, 87); err != nil {
+	if _, err := provider.UpTo(ctx, 89); err != nil {
 		t.Fatalf("migrating up: %v", err)
 	}
 	// state is a project's journal mode and how many links it has.
@@ -423,4 +423,49 @@ func TestJournalsMigration(t *testing.T) {
 	}
 	_, err = pool.Exec(ctx, "update projects set journal_mode = 'crossroads' where id = $1", hardware)
 	wantViolation(t, err, "projects_journal_mode_fixed")
+}
+
+// Migration 90 splits first reviews into software and hardware without taking
+// either from anyone: whoever could review, or was invited to, has both.
+func TestReviewersKeepBothKinds(t *testing.T) {
+	pool := dbtest.New(t)
+	ctx := context.Background()
+	provider, closeDB, err := db.Migrator(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	if _, err := provider.DownTo(ctx, 89); err != nil {
+		t.Fatalf("migrating down: %v", err)
+	}
+	first, fraud := insertUser(t, pool, db.UserRoleReviewer), insertUser(t, pool, db.UserRoleReviewer)
+	if _, err := pool.Exec(ctx, "update users set can_review = id = $1, can_fraud_review = id = $2 where id in ($1, $2)", first, fraud); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "insert into role_invites (email, role) values ('r@example.com', 'reviewer'), ('a@example.com', 'admin')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 90); err != nil {
+		t.Fatalf("migrating up: %v", err)
+	}
+	for _, c := range []struct {
+		who, query string
+		arg        any
+		want       bool
+	}{
+		{"a reviewer", "select can_review, can_hardware_review from users where id = $1", first, true},
+		{"a fraud-only reviewer", "select can_review, can_hardware_review from users where id = $1", fraud, false},
+		{"an invited reviewer", "select can_review, can_hardware_review from role_invites where email = $1", "r@example.com", true},
+		{"an invited admin", "select can_review, can_hardware_review from role_invites where email = $1", "a@example.com", false},
+	} {
+		var software, hardware bool
+		if err := pool.QueryRow(ctx, c.query, c.arg).Scan(&software, &hardware); err != nil {
+			t.Fatal(err)
+		}
+		if software != c.want || hardware != c.want {
+			t.Errorf("%s: software %v, hardware %v; want both %v", c.who, software, hardware, c.want)
+		}
+	}
+	_, err = pool.Exec(ctx, "insert into role_invites (email, role) values ('nothing@example.com', 'reviewer')")
+	wantViolation(t, err, "role_invites_reviewer_kinds")
 }

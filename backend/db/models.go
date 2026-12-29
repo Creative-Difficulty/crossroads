@@ -1254,11 +1254,13 @@ type RobertProject struct {
 }
 
 type RoleInvite struct {
-	ID        int64
-	Email     string
-	Role      UserRole
-	InvitedBy *int64
-	CreatedAt time.Time
+	ID                int64
+	Email             string
+	Role              UserRole
+	InvitedBy         *int64
+	CreatedAt         time.Time
+	CanReview         bool
+	CanHardwareReview bool
 }
 
 type Session struct {
@@ -1476,4 +1478,5 @@ type User struct {
 	LegalNameCustomized    bool
 	HcaFirstName           string
 	HcaLastName            string
+	CanHardwareReview      bool
 }

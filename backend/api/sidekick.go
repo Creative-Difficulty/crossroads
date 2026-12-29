@@ -844,12 +844,12 @@ func (a *API) skSubmitReviewAction(w http.ResponseWriter, r *http.Request, input
 		d = decision{Action: "approve", Stage: status, ApprovedSeconds: seconds, Feedback: in.FeedbackMessage,
 			InternalNotes: in.Justification, SendToFraud: sendToFraud, OverrideReason: overrideReason,
 			TechnicalFeatures: features, DeflationReason: deflation}
-		perms = permissions{Review: true, HQReview: in.IsHq}
+		perms = permissions{Review: true, HardwareReview: true, HQReview: in.IsHq}
 	case "reject":
 		d = decision{Action: "reject", Stage: status, Feedback: in.FeedbackMessage, InternalNotes: in.InternalMessage}
 		// Anyone can reject a ship waiting for its first review; later stages
 		// take HQ powers.
-		perms = permissions{Review: true, FraudReview: in.IsHq, HQReview: in.IsHq, HardwareFraudReview: in.IsHq}
+		perms = permissions{Review: true, HardwareReview: true, FraudReview: in.IsHq, HQReview: in.IsHq, HardwareFraudReview: in.IsHq}
 	case "authorize":
 		if status == db.SubmissionStatusFraudCheck {
 			sidekickError(w, http.StatusConflict, "CONFLICT",

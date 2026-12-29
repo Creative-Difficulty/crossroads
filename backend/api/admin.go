@@ -624,6 +624,7 @@ type adminUserJSON struct {
 	CanFraudReview         bool `json:"can_fraud_review"`
 	CanHQReview            bool `json:"can_hq_review"`
 	CanHardwareFraudReview bool `json:"can_hardware_fraud_review"`
+	CanHardwareReview      bool `json:"can_hardware_review"`
 	// Whether an admin let them into the Smugglers' Emporium, when and why.
 	// Reviewers and admins are in anyway (in_emporium).
 	EmporiumAccessAt *time.Time `json:"emporium_access_at"`
@@ -645,6 +646,7 @@ func toAdminUserJSON(u db.User) adminUserJSON {
 		CanFraudReview:         u.CanFraudReview,
 		CanHQReview:            u.CanHqReview,
 		CanHardwareFraudReview: u.CanHardwareFraudReview,
+		CanHardwareReview:      u.CanHardwareReview,
 		EmporiumAccessAt:       u.EmporiumAccessAt,
 		EmporiumNote:           u.EmporiumNote,
 		InEmporium:             u.InEmporium(),
@@ -688,6 +690,7 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		CanFraudReview         *bool        `json:"can_fraud_review"`
 		CanHQReview            *bool        `json:"can_hq_review"`
 		CanHardwareFraudReview *bool        `json:"can_hardware_fraud_review"`
+		CanHardwareReview      *bool        `json:"can_hardware_review"`
 		EmporiumAccess         *bool        `json:"emporium_access"`
 		EmporiumNote           *string      `json:"emporium_note"` // why: the project that earned it
 	}
@@ -723,15 +726,15 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Role != nil {
-		user = withRole(user, *body.Role, body.CanReview == nil && body.CanFraudReview == nil && body.CanHQReview == nil && body.CanHardwareFraudReview == nil)
+		user = withRole(user, *body.Role, body.CanReview == nil && body.CanFraudReview == nil && body.CanHQReview == nil && body.CanHardwareFraudReview == nil && body.CanHardwareReview == nil)
 	}
 	for field, value := range map[*bool]*bool{&user.CanReview: body.CanReview, &user.CanFraudReview: body.CanFraudReview, &user.CanHqReview: body.CanHQReview,
-		&user.CanHardwareFraudReview: body.CanHardwareFraudReview} {
+		&user.CanHardwareFraudReview: body.CanHardwareFraudReview, &user.CanHardwareReview: body.CanHardwareReview} {
 		if value != nil {
 			*field = *value
 		}
 	}
-	if user.Role == db.UserRoleParticipant && (user.CanReview || user.CanFraudReview || user.CanHqReview || user.CanHardwareFraudReview) {
+	if user.Role == db.UserRoleParticipant && stagesOf(&user).any() {
 		respond.Error(w, http.StatusUnprocessableEntity, "Make them a reviewer before giving them review stages.")
 		return
 	}
@@ -748,7 +751,7 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err = q.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
 		ID: userID, CanReview: user.CanReview, CanFraudReview: user.CanFraudReview, CanHqReview: user.CanHqReview,
-		CanHardwareFraudReview: user.CanHardwareFraudReview,
+		CanHardwareFraudReview: user.CanHardwareFraudReview, CanHardwareReview: user.CanHardwareReview,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -788,7 +791,7 @@ type reviewSettingsJSON struct {
 	LargeShipSeconds int32 `json:"large_ship_seconds"`
 	// So do ships whose project has a UTC day with more than this.
 	LongDaySeconds int32 `json:"long_day_seconds"`
-	// Reviewers with only the Review permission see pre-reviews; the
+	// Reviewers with only first reviews see pre-reviews; the
 	// fraud check, HQ and admins always do (prereview.go).
 	PrereviewsForReviewers bool `json:"prereviews_for_reviewers"`
 	// Hard rejects nobody has checked in two days are upheld by themselves
@@ -860,11 +863,15 @@ func (a *API) adminUpdateReviewSettings(w http.ResponseWriter, r *http.Request) 
 }
 
 type roleInviteJSON struct {
-	ID            int64       `json:"id"`
-	Email         string      `json:"email"`
-	Role          db.UserRole `json:"role"`
-	InvitedByName *string     `json:"invited_by_name"` // null if that admin's account is gone
-	CreatedAt     time.Time   `json:"created_at"`
+	ID    int64       `json:"id"`
+	Email string      `json:"email"`
+	Role  db.UserRole `json:"role"`
+	// The first reviews a reviewer starts on; both false for an admin, who
+	// can do everything.
+	CanReview         bool      `json:"can_review"`
+	CanHardwareReview bool      `json:"can_hardware_review"`
+	InvitedByName     *string   `json:"invited_by_name"` // null if that admin's account is gone
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // adminListRoleInvites lists the roles waiting for people who haven't signed
@@ -877,23 +884,23 @@ func (a *API) adminListRoleInvites(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []roleInviteJSON{}
 	for _, i := range invites {
-		out = append(out, roleInviteJSON{i.ID, i.Email, i.Role, i.InvitedByName, i.CreatedAt})
+		out = append(out, roleInviteJSON{i.ID, i.Email, i.Role, i.CanReview, i.CanHardwareReview, i.InvitedByName, i.CreatedAt})
 	}
 	respond.JSON(w, http.StatusOK, out)
 }
 
 // withRole is user with a new role. Back to participant clears their review
-// stages; a new reviewer starts with first reviews unless the admin chose
-// stages themselves (defaultStages false), and an admin ticks the fraud check
-// and HQ sign-off for whoever should have them.
+// stages; a new reviewer starts with software's first reviews unless the admin
+// chose stages themselves (defaultStages false), and an admin ticks hardware,
+// the fraud checks and HQ sign-off for whoever should have them.
 func withRole(user db.User, role db.UserRole, defaultStages bool) db.User {
 	if role == user.Role {
 		return user
 	}
 	switch {
 	case role == db.UserRoleParticipant:
-		user.CanReview, user.CanFraudReview, user.CanHqReview, user.CanHardwareFraudReview = false, false, false, false
-	case role == db.UserRoleReviewer && defaultStages && !user.CanReview && !user.CanFraudReview && !user.CanHqReview && !user.CanHardwareFraudReview:
+		user.CanReview, user.CanFraudReview, user.CanHqReview, user.CanHardwareFraudReview, user.CanHardwareReview = false, false, false, false, false
+	case role == db.UserRoleReviewer && defaultStages && !stagesOf(&user).any():
 		user.CanReview = true
 	}
 	user.Role = role
@@ -906,11 +913,18 @@ func withRole(user db.User, role db.UserRole, defaultStages bool) db.User {
 // first time they sign in. "participant" for someone who hasn't signed in
 // drops whatever role was waiting for them. Superadmins can't be made or
 // changed here: main.go lists them.
+//
+// With "can_review" (software) or "can_hardware_review", a reviewer gets
+// exactly those first reviews, even if they're one already; their fraud
+// checks and HQ sign-off stay as they are. Without either, a new reviewer
+// starts on software's.
 func (a *API) adminSetRoleByEmail(w http.ResponseWriter, r *http.Request) {
 	admin := auth.User(r.Context())
 	var body struct {
-		Email string      `json:"email"`
-		Role  db.UserRole `json:"role"`
+		Email             string      `json:"email"`
+		Role              db.UserRole `json:"role"`
+		CanReview         *bool       `json:"can_review"`
+		CanHardwareReview *bool       `json:"can_hardware_review"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -926,6 +940,14 @@ func (a *API) adminSetRoleByEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Role == db.UserRoleSuperadmin {
 		respond.Error(w, http.StatusUnprocessableEntity, "Superadmins are set in the code (main.go), not here.")
+		return
+	}
+	reviewer := body.Role == db.UserRoleReviewer
+	chosen := body.CanReview != nil || body.CanHardwareReview != nil
+	software := body.CanReview != nil && *body.CanReview || reviewer && !chosen
+	hardware := body.CanHardwareReview != nil && *body.CanHardwareReview
+	if reviewer != (software || hardware) {
+		respond.Error(w, http.StatusUnprocessableEntity, "Pick software, hardware or both for a reviewer, and neither for anyone else.")
 		return
 	}
 	type resultJSON struct {
@@ -954,14 +976,17 @@ func (a *API) adminSetRoleByEmail(w http.ResponseWriter, r *http.Request) {
 			respond.Error(w, http.StatusUnprocessableEntity, "Superadmins are set in the code (main.go), not here.")
 			return
 		}
-		user = withRole(user, body.Role, true)
+		user = withRole(user, body.Role, !chosen)
+		if chosen && reviewer {
+			user.CanReview, user.CanHardwareReview = software, hardware
+		}
 		if _, err := q.SetUserRole(r.Context(), db.SetUserRoleParams{ID: user.ID, Role: user.Role}); err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}
 		user, err = q.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
 			ID: user.ID, CanReview: user.CanReview, CanFraudReview: user.CanFraudReview, CanHqReview: user.CanHqReview,
-			CanHardwareFraudReview: user.CanHardwareFraudReview,
+			CanHardwareFraudReview: user.CanHardwareFraudReview, CanHardwareReview: user.CanHardwareReview,
 		})
 		if err != nil {
 			respond.ServerError(w, r, err)
@@ -991,7 +1016,8 @@ func (a *API) adminSetRoleByEmail(w http.ResponseWriter, r *http.Request) {
 		}
 		respond.JSON(w, http.StatusOK, resultJSON{Applied: "cleared"})
 	default:
-		invite, err := q.UpsertRoleInvite(r.Context(), db.UpsertRoleInviteParams{Email: email, Role: body.Role, InvitedBy: &admin.ID})
+		invite, err := q.UpsertRoleInvite(r.Context(), db.UpsertRoleInviteParams{Email: email, Role: body.Role,
+			CanReview: software, CanHardwareReview: hardware, InvitedBy: &admin.ID})
 		if err != nil {
 			respond.ServerError(w, r, err)
 			return
@@ -1001,7 +1027,7 @@ func (a *API) adminSetRoleByEmail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respond.JSON(w, http.StatusCreated, resultJSON{Applied: "on_sign_in",
-			Invite: &roleInviteJSON{invite.ID, invite.Email, invite.Role, &admin.Name, invite.CreatedAt}})
+			Invite: &roleInviteJSON{invite.ID, invite.Email, invite.Role, invite.CanReview, invite.CanHardwareReview, &admin.Name, invite.CreatedAt}})
 	}
 }
 

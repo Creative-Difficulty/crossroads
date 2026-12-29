@@ -24,7 +24,8 @@ var devName = regexp.MustCompile(`^[a-z0-9-]{1,30}$`)
 // GET /dev/login?name=alice&role=participant|reviewer|admin|superadmin&verified=1&next=/home
 //
 // Reviewers can decide every review stage unless stages= lists some of
-// review, fraud and hq (stages=hq for an HQ-only reviewer).
+// review, hardware, fraud, hardware_fraud and hq (stages=hardware for a
+// hardware-only reviewer).
 //
 // The user is created on first use with a fake Slack ID (so the dev Hackatime
 // fake can find them), a test address, and verified identity unless
@@ -77,7 +78,7 @@ func (a *Auth) DevLogin(w http.ResponseWriter, r *http.Request) {
 		_, err = a.Queries.SetUserRole(r.Context(), db.SetUserRoleParams{ID: user.ID, Role: role})
 	}
 	if err == nil && role != "" {
-		stages := strings.Split(cmp.Or(q.Get("stages"), "review,fraud,hq,hardware_fraud"), ",")
+		stages := strings.Split(cmp.Or(q.Get("stages"), "review,hardware,fraud,hardware_fraud,hq"), ",")
 		reviewer := role == db.UserRoleReviewer
 		_, err = a.Queries.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
 			ID:                     user.ID,
@@ -85,6 +86,7 @@ func (a *Auth) DevLogin(w http.ResponseWriter, r *http.Request) {
 			CanFraudReview:         reviewer && slices.Contains(stages, "fraud"),
 			CanHqReview:            reviewer && slices.Contains(stages, "hq"),
 			CanHardwareFraudReview: reviewer && slices.Contains(stages, "hardware_fraud"),
+			CanHardwareReview:      reviewer && slices.Contains(stages, "hardware"),
 		})
 	}
 	var token string

@@ -18,16 +18,17 @@ func (e *env) newReviewer(t *testing.T) *db.User {
 	return e.newStageReviewer(t, "UREVIEWER", true, true, true)
 }
 
-// newStageReviewer is a reviewer who can decide only some stages.
+// newStageReviewer is a reviewer who can decide only some stages. review is
+// first reviews of both kinds, software and hardware.
 func (e *env) newStageReviewer(t *testing.T, slackID string, review, fraud, hq bool) *db.User {
 	t.Helper()
 	reviewer := e.newUser(t, slackID)
 	if _, err := e.pool.Exec(context.Background(),
-		"update users set role = 'reviewer', can_review = $2, can_fraud_review = $3, can_hq_review = $4 where id = $1",
+		"update users set role = 'reviewer', can_review = $2, can_hardware_review = $2, can_fraud_review = $3, can_hq_review = $4 where id = $1",
 		reviewer.ID, review, fraud, hq); err != nil {
 		t.Fatal(err)
 	}
-	reviewer.Role, reviewer.CanReview, reviewer.CanFraudReview, reviewer.CanHqReview = db.UserRoleReviewer, review, fraud, hq
+	reviewer.Role, reviewer.CanReview, reviewer.CanHardwareReview, reviewer.CanFraudReview, reviewer.CanHqReview = db.UserRoleReviewer, review, review, fraud, hq
 	return reviewer
 }
 

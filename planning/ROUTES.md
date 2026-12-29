@@ -56,7 +56,8 @@ interface Me {
   address: Address | null; // from Hack Club Auth; where physical items ship by default
   stamps_per_hour: number; // stamps paid per approved hour, for showing prices in hours
   // Which review stages they can decide: all for admins, none for participants.
-  can_review: boolean;
+  can_review: boolean; // software's first reviews
+  can_hardware_review: boolean; // hardware's
   can_fraud_review: boolean;
   can_hq_review: boolean;
   // Whether the review pages show pre-reviews: the fraud check, HQ and
@@ -794,7 +795,7 @@ A ship goes through up to three stages before it counts. See [REVIEW_FLOW.md](RE
 
 | Stage (queue) | Status | Who decides | Approving it… |
 |---|---|---|---|
-| `review` | `pending` | `can_review` | decides the hours. Goes to `fraud_check` if anything flagged it, else to `awaiting_hq`, or straight to `approved` if the reviewer can also sign off. |
+| `review`, `hardware` | `pending` | `can_review` (software), `can_hardware_review` (hardware) | decides the hours. Goes to `fraud_check` if anything flagged it, else to `awaiting_hq`, or straight to `approved` if the reviewer can also sign off. |
 | `fraud` | `fraud_check` | `can_fraud_review` | passes it, maybe cutting hours (never adding). Goes to `awaiting_hq`. |
 | `hq` | `awaiting_hq` | `can_hq_review` | signs it off at any hours up to `new_seconds`: `approved`, stamps and boxes paid, sent to Unified YSWS. |
 
@@ -1073,7 +1074,7 @@ Admin user shape, used by several routes below:
 interface AdminUser {
   id: number; name: string; email: string; slack_id: string | null;
   role: Role; stamps: number; verification_status: string; ysws_eligible: boolean;
-  can_review: boolean; can_fraud_review: boolean; can_hq_review: boolean; // review stages; admins can do all
+  can_review: boolean; can_hardware_review: boolean; can_fraud_review: boolean; can_hq_review: boolean; // review stages; admins can do all
 }
 ```
 
@@ -1081,7 +1082,7 @@ interface AdminUser {
 
 **`GET /api/admin/users?q=heidi`** → `200 AdminUser[]`. Matches part of a name or email, or a whole Slack ID. Without `q`, the newest 50 people.
 
-**`PATCH /api/admin/users/{id}`** with any of `{"role": "reviewer", "can_review": true, "can_fraud_review": false, "can_hq_review": false}` → `200 AdminUser`. Fields left out don't change. `422` for an unknown role, making someone a superadmin or changing a superadmin's role (both are only set in `backend/main.go`), an admin removing their own admin role, or review stages on a participant. `404` for no such user. Changes apply on the person's next request.
+**`PATCH /api/admin/users/{id}`** with any of `{"role": "reviewer", "can_review": true, "can_hardware_review": false, "can_fraud_review": false, "can_hq_review": false}` → `200 AdminUser`. Fields left out don't change. `422` for an unknown role, making someone a superadmin or changing a superadmin's role (both are only set in `backend/main.go`), an admin removing their own admin role, or review stages on a participant. `404` for no such user. Changes apply on the person's next request.
 
 ### Reviewer stats (what reviewers are paid by)
 
@@ -1151,7 +1152,7 @@ interface ReviewSettings {
   fraud_check_everything: boolean; // every approved ship goes through the fraud check
   large_ship_seconds: number;      // ships claiming more than this, and JOURNAL.md ships approved for more, get a fraud check (default 20h)
   long_day_seconds: number;        // so do ships with a UTC day over this on the project (default 14h)
-  prereviews_for_reviewers: boolean; // reviewers with only Review see pre-reviews (default off)
+  prereviews_for_reviewers: boolean; // reviewers with only first reviews see pre-reviews (default off)
   updated_at: string;
 }
 ```
@@ -1171,6 +1172,7 @@ For giving someone a role before they've ever signed in.
 ```ts
 interface RoleInvite {
   id: number; email: string; role: "reviewer" | "admin";
+  can_review: boolean; can_hardware_review: boolean; // a reviewer's first reviews; false for an admin
   invited_by_name: string | null; // null if that admin's account is gone
   created_at: string;
 }
@@ -1178,7 +1180,7 @@ interface RoleInvite {
 
 **`GET /api/admin/role-invites`** → `200 RoleInvite[]`, newest first.
 
-**`PUT /api/admin/roles-by-email`** with `{"email": "orpheus@hackclub.com", "role": "reviewer"}` (`participant`, `reviewer` or `admin`) sets the role of whoever has that Hack Club Auth email, ignoring case. If they've signed in, it changes now: `200 {"applied": "now", "user": AdminUser}`, and any role waiting for that email is dropped. If not, it waits: `201 {"applied": "on_sign_in", "invite": RoleInvite}`, and the first time they sign in they get it and the invite is used up, so a later change sticks. Setting the same email again replaces the role waiting; `participant` for someone who hasn't signed in drops it (`200 {"applied": "cleared"}`). Back to participant clears someone's review stages; a new reviewer starts on first reviews unless stages are set too (the same goes for `PATCH /api/admin/users/{id}`), and an admin ticks the fraud check and HQ sign-off. `422` for something that isn't a bare email address, an unknown role, an admin's own email with a role below admin, `superadmin`, or a superadmin's email (superadmins are set in main.go).
+**`PUT /api/admin/roles-by-email`** with `{"email": "orpheus@hackclub.com", "role": "reviewer"}` (`participant`, `reviewer` or `admin`; for a reviewer, also `can_review` for software and `can_hardware_review`) sets the role of whoever has that Hack Club Auth email, ignoring case. If they've signed in, it changes now: `200 {"applied": "now", "user": AdminUser}`, and any role waiting for that email is dropped. If not, it waits: `201 {"applied": "on_sign_in", "invite": RoleInvite}`, and the first time they sign in they get it and the invite is used up, so a later change sticks. Setting the same email again replaces the role waiting; `participant` for someone who hasn't signed in drops it (`200 {"applied": "cleared"}`). Back to participant clears someone's review stages; a new reviewer starts on software's first reviews unless stages are set too (the same goes for `PATCH /api/admin/users/{id}`), and an admin ticks the rest. With `can_review` or `can_hardware_review`, a reviewer gets exactly those first reviews, even if they're one already. `422` for a reviewer with neither, or either one on another role. `422` for something that isn't a bare email address, an unknown role, an admin's own email with a role below admin, `superadmin`, or a superadmin's email (superadmins are set in main.go).
 
 **`DELETE /api/admin/role-invites/{id}`** → `204`. `404` if it doesn't exist, including once it's been used.
 

@@ -438,7 +438,7 @@ func TestOldHardwarePicksJournalMd(t *testing.T) {
 	hackatime := e.ship(t, user, id)
 	e.review(t, id, "approved")
 	e.hackatime.set("U1", "board-fw", 5*3600)
-	// What migration 87 did, past the rules that came with it.
+	// What migration 89 did, past the rules that came with it.
 	ctx := context.Background()
 	if _, err := e.pool.Exec(ctx, "begin; set local session_replication_role = replica; update projects set hardware = true, journal_mode = null, journals_live_at = now(), category = null where id = "+itoa(id)+"; commit"); err != nil {
 		t.Fatal(err)

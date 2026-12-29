@@ -390,6 +390,7 @@ func TestRolesByEmail(t *testing.T) {
 		Role           string `json:"role"`
 		CanReview      bool   `json:"can_review"`
 		CanFraudReview bool   `json:"can_fraud_review"`
+		CanHardware    bool   `json:"can_hardware_review"`
 	}
 	var result struct {
 		Applied string  `json:"applied"`
@@ -433,7 +434,7 @@ func TestRolesByEmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	set(http.StatusOK, "heidi@example.com", "reviewer")
-	if result.Applied != "now" || result.User == nil || result.User.Role != "reviewer" || !result.User.CanReview || result.User.CanFraudReview {
+	if result.Applied != "now" || result.User == nil || result.User.Role != "reviewer" || !result.User.CanReview || result.User.CanFraudReview || result.User.CanHardware {
 		t.Fatalf("signed in: %+v %+v", result, result.User)
 	}
 	e.mustCall(t, admin, http.StatusOK, "GET", "/api/admin/role-invites", nil, &invites)
@@ -472,4 +473,57 @@ func TestRolesByEmail(t *testing.T) {
 
 	e.mustCall(t, admin, http.StatusNoContent, "DELETE", "/api/admin/role-invites/"+itoa(invites[0].ID), nil, nil)
 	e.mustCall(t, admin, http.StatusNotFound, "DELETE", "/api/admin/role-invites/"+itoa(invites[0].ID), nil, nil)
+}
+
+// A reviewer by email can be for software, hardware or both, whether they've
+// signed in yet or not.
+func TestReviewerKindsByEmail(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	type kinds struct {
+		Role     string `json:"role"`
+		Software bool   `json:"can_review"`
+		Hardware bool   `json:"can_hardware_review"`
+		Fraud    bool   `json:"can_fraud_review"`
+	}
+	var got struct {
+		User   *kinds `json:"user"`
+		Invite *kinds `json:"invite"`
+	}
+	set := func(want int, body map[string]any) {
+		t.Helper()
+		got.User, got.Invite = nil, nil
+		e.mustCall(t, admin, want, "PUT", "/api/admin/roles-by-email", body, &got)
+	}
+
+	set(http.StatusCreated, map[string]any{"email": "new@example.com", "role": "reviewer", "can_hardware_review": true})
+	if want := (kinds{Role: "reviewer", Hardware: true}); *got.Invite != want {
+		t.Errorf("a hardware invite: %+v", *got.Invite)
+	}
+	set(http.StatusCreated, map[string]any{"email": "new@example.com", "role": "reviewer"})
+	if want := (kinds{Role: "reviewer", Software: true}); *got.Invite != want {
+		t.Errorf("an invite that doesn't say: %+v, want software", *got.Invite)
+	}
+	set(http.StatusCreated, map[string]any{"email": "new@example.com", "role": "admin", "can_review": false})
+	if want := (kinds{Role: "admin"}); *got.Invite != want {
+		t.Errorf("an admin invite: %+v", *got.Invite)
+	}
+
+	// Someone signed in gets exactly what's picked, keeping their fraud check.
+	person := e.newStageReviewer(t, "UPERSON", true, true, false)
+	if _, err := e.pool.Exec(context.Background(), "update users set email = 'person@example.com' where id = $1", person.ID); err != nil {
+		t.Fatal(err)
+	}
+	set(http.StatusOK, map[string]any{"email": "person@example.com", "role": "reviewer", "can_review": false, "can_hardware_review": true})
+	if want := (kinds{Role: "reviewer", Hardware: true, Fraud: true}); *got.User != want {
+		t.Errorf("made hardware only: %+v", *got.User)
+	}
+	// Not saying leaves what a reviewer already has.
+	set(http.StatusOK, map[string]any{"email": "person@example.com", "role": "reviewer"})
+	if want := (kinds{Role: "reviewer", Hardware: true, Fraud: true}); *got.User != want {
+		t.Errorf("a reviewer already, not saying: %+v", *got.User)
+	}
+
+	set(http.StatusUnprocessableEntity, map[string]any{"email": "x@example.com", "role": "reviewer", "can_review": false})
+	set(http.StatusUnprocessableEntity, map[string]any{"email": "x@example.com", "role": "admin", "can_hardware_review": true})
 }

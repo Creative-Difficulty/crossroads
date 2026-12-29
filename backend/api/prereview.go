@@ -253,11 +253,12 @@ func prereviewLimit(r *http.Request) int32 {
 }
 
 // canSeePrereviews: the fraud check, HQ and admins always; reviewers with
-// only the Review permission when an admin turns that on (review settings).
-// Everything about pre-reviews (the tabs, the prompt, saving) follows it.
+// only first reviews (software, hardware or both) when an admin turns that
+// on (review settings). Everything about pre-reviews (the tabs, the prompt,
+// saving) follows it.
 func canSeePrereviews(u *db.User, settings db.ReviewSetting) bool {
 	p := permissionsOf(u)
-	return p.FraudReview || p.HardwareFraudReview || p.HQReview || (p.Review && settings.PrereviewsForReviewers)
+	return p.FraudReview || p.HardwareFraudReview || p.HQReview || ((p.Review || p.HardwareReview) && settings.PrereviewsForReviewers)
 }
 
 // canPrereview checks canSeePrereviews for the signed-in reviewer. If it

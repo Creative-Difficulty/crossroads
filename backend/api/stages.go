@@ -75,21 +75,27 @@ type permissions struct {
 	FraudReview         bool `json:"fraud_review"`
 	HQReview            bool `json:"hq_review"`
 	HardwareFraudReview bool `json:"hardware_fraud_review"`
+	HardwareReview      bool `json:"hardware_review"`
 }
 
 func permissionsOf(u *db.User) permissions {
 	if u.Role.IsAdmin() {
-		return permissions{true, true, true, true}
+		return permissions{true, true, true, true, true}
 	}
 	if u.Role != db.UserRoleReviewer {
 		return permissions{}
 	}
-	return permissions{u.CanReview, u.CanFraudReview, u.CanHqReview, u.CanHardwareFraudReview}
+	return stagesOf(u)
+}
+
+// stagesOf is the stages ticked for someone, whatever their role.
+func stagesOf(u *db.User) permissions {
+	return permissions{u.CanReview, u.CanFraudReview, u.CanHqReview, u.CanHardwareFraudReview, u.CanHardwareReview}
 }
 
 // any is whether p covers any stage at all.
 func (p permissions) any() bool {
-	return p.Review || p.FraudReview || p.HQReview || p.HardwareFraudReview
+	return p.Review || p.FraudReview || p.HQReview || p.HardwareFraudReview || p.HardwareReview
 }
 
 // canDecide says whether p covers a ship at status, of a hardware project
@@ -97,6 +103,9 @@ func (p permissions) any() bool {
 func (p permissions) canDecide(status db.SubmissionStatus, hardware bool) bool {
 	switch status {
 	case db.SubmissionStatusPending:
+		if hardware {
+			return p.HardwareReview
+		}
 		return p.Review
 	case db.SubmissionStatusFraudCheck:
 		if hardware {
@@ -109,10 +118,13 @@ func (p permissions) canDecide(status db.SubmissionStatus, hardware bool) bool {
 	return false
 }
 
-// stageLabel is stageLabels' name for a stage, telling the two fraud checks
-// apart.
+// stageLabel is stageLabels' name for a stage, telling software's first
+// review and fraud check from hardware's.
 func stageLabel(status db.SubmissionStatus, hardware bool) string {
-	if hardware && status == db.SubmissionStatusFraudCheck {
+	switch {
+	case hardware && status == db.SubmissionStatusPending:
+		return "hardware review"
+	case hardware && status == db.SubmissionStatusFraudCheck:
 		return "the hardware fraud check"
 	}
 	return stageLabels[status]

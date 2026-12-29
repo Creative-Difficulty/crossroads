@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/scherepi/crossroads-backend/db"
 )
 
 type hardwareProject struct {
@@ -308,5 +310,80 @@ func TestHardwareRepoEvidence(t *testing.T) {
 	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(software), nil, &detail)
 	if detail.Hardware != nil {
 		t.Errorf("a software ship has hardware evidence: %+v", detail.Hardware)
+	}
+}
+
+// First reviews of software and hardware are separate permissions: each
+// reviewer decides only their own kind, and is never handed the other.
+func TestSoftwareAndHardwareReviewers(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	setKinds := func(u *db.User, software, hardware bool) {
+		t.Helper()
+		if _, err := e.pool.Exec(context.Background(), "update users set can_review = $2, can_hardware_review = $3 where id = $1", u.ID, software, hardware); err != nil {
+			t.Fatal(err)
+		}
+		u.CanReview, u.CanHardwareReview = software, hardware
+	}
+	sw, hw := e.newStageReviewer(t, "USW", false, false, false), e.newStageReviewer(t, "UHW", false, false, false)
+	setKinds(sw, true, false)
+	setKinds(hw, false, true)
+	hq := e.newStageReviewer(t, "UHQ", false, false, true)
+
+	maker, other := e.newUser(t, "UMAKER"), e.newUser(t, "UMAKER2")
+	game := e.createProject(t, maker, projectNamed("game", "ht-game"))
+	board := e.createProject(t, other, hardwareNamed("board", "ht-board"))
+	gameShip := e.submitHours(t, maker, "UMAKER", game, "ht-game", 3600)
+	boardShip := e.submitHours(t, other, "UMAKER2", board, "ht-board", 3600)
+
+	// next is the ship Next gives, or 0 for none.
+	next := func(u *db.User, stage string) int64 {
+		t.Helper()
+		var got struct {
+			SubmissionID int64 `json:"submission_id"`
+		}
+		if status := e.call(t, u, "POST", "/api/review/next", map[string]any{"stage": stage}, &got); status != http.StatusOK && status != http.StatusNoContent {
+			t.Fatalf("Next in %s: got %d", stage, status)
+		}
+		return got.SubmissionID
+	}
+	for _, c := range []struct {
+		who          *db.User
+		mine, theirs int64
+		stage, not   string
+	}{{sw, gameShip, boardShip, "review", "hardware"}, {hw, boardShip, gameShip, "hardware", "review"}} {
+		if e.detail(t, c.who, c.theirs).CanDecide || !e.detail(t, c.who, c.mine).CanDecide {
+			t.Errorf("the %s reviewer can decide the wrong ships", c.stage)
+		}
+		e.mustCall(t, c.who, http.StatusForbidden, "POST", "/api/review/next", map[string]any{"stage": c.not}, nil)
+		e.mustCall(t, c.who, http.StatusForbidden, "POST", "/api/review/submissions/"+itoa(c.theirs)+"/claim", nil, nil)
+		if status, _ := e.decide(t, c.who, c.theirs, map[string]any{"action": "reject", "feedback": "No."}); status != http.StatusForbidden {
+			t.Errorf("the %s reviewer deciding the other kind: got %d, want 403", c.stage, status)
+		}
+		if got := next(c.who, c.stage); got != c.mine {
+			t.Errorf("Next in %s: got %d, want %d", c.stage, got, c.mine)
+		}
+	}
+
+	// Moving a ship to the queue they don't review lets go of it, so whoever
+	// does can take it.
+	e.mustCall(t, sw, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(game.ID), map[string]any{"hardware": true}, nil)
+	e.mustCall(t, hw, http.StatusOK, "POST", "/api/review/submissions/"+itoa(gameShip)+"/claim", nil, nil)
+	e.mustCall(t, hw, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(game.ID), map[string]any{"hardware": false, "category": "game"}, nil)
+	if got := next(sw, "review"); got != gameShip {
+		t.Errorf("Next in review after it moved back: got %d, want %d", got, gameShip)
+	}
+
+	// A ship sent back to someone who no longer reviews its kind isn't handed
+	// to them.
+	if status, result := e.decide(t, sw, gameShip, map[string]any{"action": "approve"}); status != http.StatusOK {
+		t.Fatalf("approving the game: %d %q", status, result.Error)
+	}
+	if status, result := e.decide(t, hq, gameShip, map[string]any{"action": "send_back", "internal_notes": "Look again."}); status != http.StatusOK {
+		t.Fatalf("sending it back: %d %q", status, result.Error)
+	}
+	setKinds(sw, false, true)
+	if got := next(sw, "hardware"); got != 0 {
+		t.Errorf("Next in hardware with a software ship sent back to them: got %d, want nothing", got)
 	}
 }

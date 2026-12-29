@@ -401,12 +401,14 @@ type MeJSON struct {
 	Address json.RawMessage `json:"address"`
 	// Which review stages they can decide: all of them for admins, none for
 	// participants.
-	CanReview      bool `json:"can_review"`
+	CanReview      bool `json:"can_review"` // software's first reviews
 	CanFraudReview bool `json:"can_fraud_review"`
 	CanHQReview    bool `json:"can_hq_review"`
 	// The hardware fraud check: hardware ships at the fraud check, which
 	// Hack Club's global fraud team doesn't take.
 	CanHardwareFraudReview bool `json:"can_hardware_fraud_review"`
+	// Hardware's first reviews.
+	CanHardwareReview bool `json:"can_hardware_review"`
 	// Whether they can see the Smugglers' Emporium (db.User.InEmporium).
 	Emporium bool `json:"emporium"`
 	// Whether name is one they chose rather than their Hack Club name.
@@ -439,7 +441,7 @@ func ToMeJSON(user *db.User) MeJSON {
 	}
 	return MeJSON{user.ID, user.Name, user.Email, user.SlackID, user.Role, user.Stamps, user.VerificationStatus, user.YswsEligible, nullableJSON(user.Address),
 		admin || reviewer && user.CanReview, admin || reviewer && user.CanFraudReview, admin || reviewer && user.CanHqReview,
-		admin || reviewer && user.CanHardwareFraudReview,
+		admin || reviewer && user.CanHardwareFraudReview, admin || reviewer && user.CanHardwareReview,
 		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage,
 		user.FeedbackDmsEnabled, user.SentBackDmsEnabled, user.ProfilePublicAt != nil,
 		AssistantsAllowed(user.Role), onboarding}

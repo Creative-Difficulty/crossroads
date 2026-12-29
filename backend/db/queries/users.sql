@@ -82,7 +82,7 @@ update users set emporium_access_at = $2, emporium_note = $3, emporium_granted_b
 returning *;
 
 -- name: SetUserPermissions :one
-update users set can_review = $2, can_fraud_review = $3, can_hq_review = $4, can_hardware_fraud_review = $5 where id = $1
+update users set can_review = $2, can_fraud_review = $3, can_hq_review = $4, can_hardware_fraud_review = $5, can_hardware_review = $6 where id = $1
 returning *;
 
 -- name: GetUserByEmail :one
@@ -98,10 +98,12 @@ order by role_invites.created_at desc;
 
 -- name: UpsertRoleInvite :one
 -- Inviting an email again changes the role it'll get.
-insert into role_invites (email, role, invited_by)
-values (lower(sqlc.arg(email)::text), sqlc.arg(role), sqlc.arg(invited_by))
+insert into role_invites (email, role, can_review, can_hardware_review, invited_by)
+values (lower(sqlc.arg(email)::text), sqlc.arg(role), sqlc.arg(can_review), sqlc.arg(can_hardware_review), sqlc.arg(invited_by))
 on conflict (email) do update set
     role = excluded.role,
+    can_review = excluded.can_review,
+    can_hardware_review = excluded.can_hardware_review,
     invited_by = excluded.invited_by,
     created_at = now()
 returning *;
@@ -117,11 +119,13 @@ delete from role_invites where id = $1;
 -- up the invite. No rows if there isn't one.
 with invite as (
     delete from role_invites where email = lower(sqlc.arg(email)::text)
-    returning role
+    returning role, can_review, can_hardware_review
 )
--- A new reviewer can do first reviews; an admin ticks the fraud check and
--- HQ sign-off for whoever should have them.
-update users set role = invite.role, can_review = users.can_review or invite.role = 'reviewer'
+-- A new reviewer starts on the first reviews they were invited for
+-- (software, hardware or both); an admin ticks the fraud checks and HQ
+-- sign-off for whoever should have them.
+update users set role = invite.role, can_review = users.can_review or invite.can_review,
+    can_hardware_review = users.can_hardware_review or invite.can_hardware_review
 from invite
 where users.id = sqlc.arg(id)
 returning users.*;

@@ -17,7 +17,7 @@
 	let roleDraft = $state({}); // user id → role
 	// Roles for people who haven't signed in yet, by email.
 	let invites = $state([]);
-	let invite = $state({ email: '', role: 'reviewer' });
+	let invite = $state({ email: '', as: 'software' }); // as: a key of BY_EMAIL
 
 	async function search(e) {
 		e?.preventDefault();
@@ -56,7 +56,8 @@
 	}
 	// Which review stages a reviewer can decide. Admins can decide all of them.
 	const PERMS = [
-		['can_review', 'Review'],
+		['can_review', 'Software review'],
+		['can_hardware_review', 'Hardware review'],
 		['can_fraud_review', 'Fraud check'],
 		['can_hardware_fraud_review', 'Hardware fraud check'],
 		['can_hq_review', 'HQ sign-off']
@@ -84,32 +85,45 @@
 
 	// A role by Hack Club Auth email: changes now if they've signed in, or
 	// waits for their first sign-in (PUT /admin/roles-by-email).
-	const ROLE_NAMES = { participant: 'a user', reviewer: 'a reviewer', admin: 'an admin' };
+	// A reviewer gets exactly the first reviews picked here.
+	const BY_EMAIL = {
+		participant: { label: 'User', sets: { role: 'participant' } },
+		software: { label: 'Software reviewer', sets: { role: 'reviewer', can_review: true } },
+		hardware: { label: 'Hardware reviewer', sets: { role: 'reviewer', can_hardware_review: true } },
+		both: { label: 'Software + hardware reviewer', sets: { role: 'reviewer', can_review: true, can_hardware_review: true } },
+		admin: { label: 'Admin', sets: { role: 'admin' } }
+	};
+	// What a person or an invite is, in words.
+	function roleName(u) {
+		if (u.role !== 'reviewer') return u.role === 'participant' ? 'user' : u.role;
+		return [u.can_review && 'software', u.can_hardware_review && 'hardware'].filter(Boolean).join(' + ') + ' reviewer';
+	}
 	async function setByEmail(e) {
 		e.preventDefault();
 		msg = null;
-		const { email, role } = invite;
+		const { email } = invite;
+		const { sets } = BY_EMAIL[invite.as];
 		const self = email.trim().toLowerCase() === session.me.email.toLowerCase();
-		if (self && role !== 'admin' && !confirm('This is you: you will lose access to Admin. Continue?')) return;
+		if (self && sets.role !== 'admin' && !confirm('This is you: you will lose access to Admin. Continue?')) return;
 		try {
-			const r = await api('PUT', '/admin/roles-by-email', invite);
+			const r = await api('PUT', '/admin/roles-by-email', { email, ...sets });
 			msg = {
 				tone: 'good',
 				text:
 					r.applied === 'now'
-						? `${r.user.name} is now ${ROLE_NAMES[r.user.role]}.${r.user.role === 'reviewer' && !r.user.can_fraud_review && !r.user.can_hardware_fraud_review && !r.user.can_hq_review ? ' They can do first reviews; tick other stages in the table.' : ''}`
+						? `${r.user.name}'s role is now ${roleName(r.user)}.${r.user.role === 'reviewer' && !r.user.can_fraud_review && !r.user.can_hardware_fraud_review && !r.user.can_hq_review ? ' They can do first reviews; tick other stages in the table.' : ''}`
 						: r.applied === 'on_sign_in'
-							? `${r.invite.email} will be ${ROLE_NAMES[r.invite.role]} when they first sign in.`
+							? `${r.invite.email} gets the ${roleName(r.invite)} role when they first sign in.`
 							: `${email.trim()} hasn't signed in yet, and no role is waiting for them now.`
 			};
-			invite = { email: '', role: invite.role };
+			invite = { email: '', as: invite.as };
 			await Promise.all([loadInvites(), search()]);
 		} catch (err) {
 			msg = { tone: 'warn', text: err.message };
 		}
 	}
 	async function removeInvite(i) {
-		if (!confirm(`Remove the ${i.role} invite for ${i.email}?`)) return;
+		if (!confirm(`Remove the ${roleName(i)} invite for ${i.email}?`)) return;
 		msg = null;
 		try {
 			await api('DELETE', `/admin/role-invites/${i.id}`);
@@ -126,8 +140,8 @@
 		<div><h2>Set a role by email</h2><p class="small muted">Their Hack Club Auth email. If they've signed in, it changes now; if not, they get it the first time they sign in.</p></div>
 		<form class="row" onsubmit={setByEmail}>
 			<input type="email" bind:value={invite.email} placeholder="orpheus@hackclub.com" required aria-label="Email" style="max-width: 320px" />
-			<select bind:value={invite.role} aria-label="Role" style="max-width: 160px">
-				<option value="participant">User</option><option value="reviewer">Reviewer</option><option value="admin">Admin</option>
+			<select bind:value={invite.as} aria-label="Role" style="max-width: 260px">
+				{#each Object.entries(BY_EMAIL) as [key, r]}<option value={key}>{r.label}</option>{/each}
 			</select>
 			<button class="btn primary">Set role</button>
 		</form>
@@ -234,7 +248,7 @@
 							{#each invites as i}
 								<tr>
 									<td class="small">{i.email}</td>
-									<td>{i.role}</td>
+									<td>{roleName(i)}</td>
 									<td class="small">{i.invited_by_name ?? '–'}, {date(i.created_at)}</td>
 									<td><button class="btn small ghost" onclick={() => removeInvite(i)}>Remove</button></td>
 								</tr>

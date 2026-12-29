@@ -10,7 +10,7 @@ import (
 )
 
 const getProjectWithOwner = `-- name: GetProjectWithOwner :one
-select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.journals_live_at, projects.journal_mode_fixed_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name
+select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.journals_live_at, projects.journal_mode_fixed_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name, users.can_hardware_review
 from projects
 join users on users.id = projects.user_id
 where projects.id = $1
@@ -81,6 +81,7 @@ func (q *Queries) GetProjectWithOwner(ctx context.Context, id int64) (GetProject
 		&i.User.LegalNameCustomized,
 		&i.User.HcaFirstName,
 		&i.User.HcaLastName,
+		&i.User.CanHardwareReview,
 	)
 	return i, err
 }
@@ -118,7 +119,7 @@ func (q *Queries) ListHackatimeLinksForProjects(ctx context.Context, projectIds 
 
 const listProjectsForSidekick = `-- name: ListProjectsForSidekick :many
 
-select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.journals_live_at, projects.journal_mode_fixed_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name, count(*) over () as total
+select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.journals_live_at, projects.journal_mode_fixed_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name, users.can_hardware_review, count(*) over () as total
 from projects
 join users on users.id = projects.user_id
 where exists (
@@ -221,6 +222,7 @@ func (q *Queries) ListProjectsForSidekick(ctx context.Context, arg ListProjectsF
 			&i.User.LegalNameCustomized,
 			&i.User.HcaFirstName,
 			&i.User.HcaLastName,
+			&i.User.CanHardwareReview,
 			&i.Total,
 		); err != nil {
 			return nil, err
@@ -234,7 +236,7 @@ func (q *Queries) ListProjectsForSidekick(ctx context.Context, arg ListProjectsF
 }
 
 const listProjectsWithOwnerByUser = `-- name: ListProjectsWithOwnerByUser :many
-select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.journals_live_at, projects.journal_mode_fixed_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name
+select projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, projects.moved_by_reviewer_at, projects.journal_mode, projects.journals_live_at, projects.journal_mode_fixed_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name, users.can_hardware_review
 from projects
 join users on users.id = projects.user_id
 where projects.user_id = $1 and projects.id <> $2
@@ -318,6 +320,7 @@ func (q *Queries) ListProjectsWithOwnerByUser(ctx context.Context, arg ListProje
 			&i.User.LegalNameCustomized,
 			&i.User.HcaFirstName,
 			&i.User.HcaLastName,
+			&i.User.CanHardwareReview,
 		); err != nil {
 			return nil, err
 		}

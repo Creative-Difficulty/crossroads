@@ -37,7 +37,9 @@
 		pay: { label: 'Compensation', blurb: "What your reviews have earned, what's been paid, and invoices if you're paid in dollars." }
 	});
 	const wanted = $derived(page.url.searchParams.get('stage'));
-	const stage = $derived(STAGES[wanted] || EXTRA[wanted] ? wanted : 'review');
+	// Someone who only reviews hardware starts on its queue.
+	const first = $derived(!canDecideStage(session.me, 'review') && canDecideStage(session.me, 'hardware') ? 'hardware' : 'review');
+	const stage = $derived(STAGES[wanted] || EXTRA[wanted] ? wanted : first);
 	const queue = $derived(!!STAGES[stage]);
 	// Feedback from HQ since the site was opened counts too. (The feedback tab
 	// does this itself, once it has checked it off.)

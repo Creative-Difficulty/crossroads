@@ -205,7 +205,7 @@
 			</div>
 			<div class="row between">
 				<p class="small muted">{data.trial.done} of {data.trial.needed} done.</p>
-				{#if !readOnly}<a class="btn primary small" href="/review?stage=review">Go to the review queue</a>{/if}
+				{#if !readOnly}<a class="btn primary small" href="/review">Go to the review queue</a>{/if}
 			</div>
 		</section>
 	{:else if data}

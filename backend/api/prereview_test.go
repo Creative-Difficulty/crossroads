@@ -112,7 +112,7 @@ func TestPrereviewsByPasting(t *testing.T) {
 	}
 }
 
-// Reviewers with only the Review permission see nothing of pre-reviews
+// Reviewers with only first reviews see nothing of pre-reviews
 // until an admin turns that on; the fraud check, HQ and admins always do.
 func TestPrereviewsHiddenFromBaseReviewers(t *testing.T) {
 	e := newEnv(t)
