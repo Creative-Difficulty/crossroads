@@ -226,6 +226,8 @@ var mcpCatalog = map[string]mcpEntry{
 	"POST /api/review/submissions/{submissionID}/hard-reject-check": {tool: "review_check_hard_reject", scope: auth.ScopeReviewWrite, confirm: true, required: []string{"verdict"},
 		desc:   "For HQ and admins: upholds, softens or requeues a hard reject. A requeue needs a note for the next reviewer.",
 		fields: map[string]map[string]any{"verdict": {"enum": []string{"uphold", "soften", "requeue"}}}},
+	"PATCH /api/review/users/{userID}/legal-name": {tool: "review_set_legal_name", scope: auth.ScopeReviewWrite, confirm: true, required: []string{"first_name", "last_name"},
+		desc: "For HQ and admins: corrects a maker's legal first and last name used for the Unified YSWS DB and fulfilment. Hack Club Auth sign-ins keep the correction."},
 	"PUT /api/review/compensation/method": {tool: "review_set_pay_method", scope: auth.ScopeReviewWrite, confirm: true,
 		desc: "How the reviewer is paid: tickets, or (for contractors an admin set up) usd.", fields: map[string]map[string]any{"method": {"enum": []string{"tickets", "usd"}}}},
 	"POST /api/review/compensation/invoices": {tool: "review_create_invoice", scope: auth.ScopeReviewWrite, confirm: true,

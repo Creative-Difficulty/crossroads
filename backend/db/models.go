@@ -1453,4 +1453,5 @@ type User struct {
 	FeedbackDmsEnabled     bool
 	SentBackDmsEnabled     bool
 	OnboardingStage        OnboardingStage
+	LegalNameCustomized    bool
 }

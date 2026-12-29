@@ -329,7 +329,7 @@ func (q *Queries) ListHCBGrantSettings(ctx context.Context) ([]HcbGrantSetting, 
 }
 
 const listHCBGrants = `-- name: ListHCBGrants :many
-select hcb_grants.id, hcb_grants.user_id, hcb_grants.shop_item_id, hcb_grants.email, hcb_grants.amount_cents, hcb_grants.status, hcb_grants.hcb_id, hcb_grants.error, hcb_grants.automatic, hcb_grants.sent_by, hcb_grants.created_at, hcb_grants.finished_at, hcb_grants.resolved_by, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, shop_items.name as item_name,
+select hcb_grants.id, hcb_grants.user_id, hcb_grants.shop_item_id, hcb_grants.email, hcb_grants.amount_cents, hcb_grants.status, hcb_grants.hcb_id, hcb_grants.error, hcb_grants.automatic, hcb_grants.sent_by, hcb_grants.created_at, hcb_grants.finished_at, hcb_grants.resolved_by, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, shop_items.name as item_name,
     (select array_agg(orders.id order by orders.id) from orders where orders.hcb_grant_id = hcb_grants.id)::bigint[] as order_ids
 from hcb_grants
 join users on users.id = hcb_grants.user_id
@@ -401,6 +401,7 @@ func (q *Queries) ListHCBGrants(ctx context.Context) ([]ListHCBGrantsRow, error)
 			&i.User.FeedbackDmsEnabled,
 			&i.User.SentBackDmsEnabled,
 			&i.User.OnboardingStage,
+			&i.User.LegalNameCustomized,
 			&i.ItemName,
 			&i.OrderIds,
 		); err != nil {

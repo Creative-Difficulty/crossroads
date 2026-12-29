@@ -99,6 +99,7 @@ var mcpRoutes = []mcpRoute{
 	{Method: "POST", Pattern: "/api/review/projects/{projectID}/excellence", Handler: "awardExcellence"},
 	{Method: "DELETE", Pattern: "/api/review/projects/{projectID}/excellence", Handler: "revokeExcellence"},
 	{Method: "PUT", Pattern: "/api/review/users/{userID}/note", Handler: "setReviewerNote", Body: "{\"additionalProperties\":false,\"properties\":{\"note\":{\"type\":\"string\"}},\"type\":\"object\"}"},
+	{Method: "PATCH", Pattern: "/api/review/users/{userID}/legal-name", Handler: "reviewerSetLegalName", Body: "{\"additionalProperties\":false,\"properties\":{\"first_name\":{\"type\":\"string\"},\"last_name\":{\"type\":\"string\"}},\"type\":\"object\"}"},
 	{Method: "GET", Pattern: "/api/review/templates", Handler: "listFeedbackTemplates"},
 	{Method: "POST", Pattern: "/api/review/templates", Handler: "createFeedbackTemplate", Body: "{\"additionalProperties\":false,\"properties\":{\"body\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"}},\"type\":\"object\"}"},
 	{Method: "PATCH", Pattern: "/api/review/templates/{templateID}", Handler: "updateFeedbackTemplate", Body: "{\"additionalProperties\":false,\"properties\":{\"body\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"}},\"type\":\"object\"}"},
