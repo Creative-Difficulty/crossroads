@@ -109,6 +109,13 @@
 					'.'
 			: ''
 	);
+	// What earlier stages cut while watching: their cuts aren't kept, only
+	// what they wrote, so the Lapse tab says it to whoever watches next.
+	const lapseCutBefore = $derived(
+		(d?.events ?? [])
+			.filter((e) => e.submission_id === sub?.id && e.deflation_reason?.includes('Cut while watching the timelapses: '))
+			.map((e) => ({ id: e.id, name: e.actor?.name, text: e.deflation_reason.slice(e.deflation_reason.indexOf('Cut while watching the timelapses: ') + 35) }))
+	);
 	// HQ: changing the first review as it signs off.
 	let editing = $state(false);
 	let editFeatures = $state('');
@@ -896,7 +903,7 @@
 							<p class="muted" role="status">Asking Lapse for their timelapses…</p>
 						{:else}
 							<!-- A JOURNAL.md ship claims no time to cut from: its reviewer counts the hours. -->
-							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} cuts={stage && d.can_decide && !journalMdShip ? lapseCuts : null} oncuts={setLapseCuts} />
+							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} cuts={stage && d.can_decide && !journalMdShip ? lapseCuts : null} oncuts={setLapseCuts} cutBefore={lapseCutBefore} />
 						{/if}
 					</div>
 				{:else if tab === 'journal'}

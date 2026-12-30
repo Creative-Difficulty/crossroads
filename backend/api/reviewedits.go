@@ -220,10 +220,10 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// They can't finish it in a queue they don't review, so they don't hold
-	// it there.
-	if moved && !permissionsOf(reviewer).canDecide(submissions[0].Status, to.Hardware()) {
-		if _, err := q.ReleaseClaim(r.Context(), db.ReleaseClaimParams{ID: submissions[0].ID, UserID: &reviewer.ID}); err != nil {
+	// It's in another queue now, for whoever reviews there: nobody holds it,
+	// the reviewer it was sent back to included.
+	if moved {
+		if err := q.ReleaseForMove(r.Context(), submissions[0].ID); err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}

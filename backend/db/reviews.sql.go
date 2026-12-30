@@ -1288,6 +1288,19 @@ func (q *Queries) ReleaseClaim(ctx context.Context, arg ReleaseClaimParams) (int
 	return result.RowsAffected(), nil
 }
 
+const releaseForMove = `-- name: ReleaseForMove :exec
+update submissions set claimed_by = null, claim_expires_at = null, returned_to = null
+where id = $1
+`
+
+// A ship that moved to the other queue goes back in it for anyone who reviews
+// there: nobody holds it, and it isn't waiting for the reviewer it was sent
+// back to, who may not review that queue.
+func (q *Queries) ReleaseForMove(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, releaseForMove, id)
+	return err
+}
+
 const saveSubmissionReview = `-- name: SaveSubmissionReview :one
 update submissions set
     status = $2,

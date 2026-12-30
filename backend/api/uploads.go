@@ -6,6 +6,7 @@ package api
 
 import (
 	"net/http"
+	"path"
 
 	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
@@ -57,7 +58,7 @@ func (a *API) deleteUpload(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
-	inUse, err := q.UploadInUse(r.Context(), db.UploadInUseParams{UserID: user.ID, Url: body.URL})
+	inUse, err := q.UploadInUse(r.Context(), db.UploadInUseParams{UserID: user.ID, Name: path.Base(key)})
 	if err != nil {
 		respond.ServerError(w, r, err)
 		return

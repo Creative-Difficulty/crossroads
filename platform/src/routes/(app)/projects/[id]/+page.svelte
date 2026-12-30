@@ -415,9 +415,9 @@
 								<p class="callout info small">A reviewer moved this project to hardware. Pick how it tracks its time before you ship it again.</p>
 							{:else}
 								<p class="callout info small">Hardware projects can track time in a journal now. Pick how this one does before you ship it{project.submissions.length ? ' again' : ''}.</p>
-								{#if project.locked_hackatime_projects}
-									<p class="small">Hackatime time you haven't shipped only keeps counting with Lapse / Hackatime. With a journal or a JOURNAL.md, write that work up there instead.</p>
-								{/if}
+							{/if}
+							{#if project.locked_hackatime_projects}
+								<p class="small">Hackatime time you haven't shipped only keeps counting with Lapse / Hackatime. With a journal or a JOURNAL.md, write that work up there instead.</p>
 							{/if}
 							<JournalModePicker bind:mode />
 							<div class="row"><button class="btn primary" disabled={busy || !mode} onclick={pickMode}>{busy ? 'Saving…' : 'Pick this'}</button></div>

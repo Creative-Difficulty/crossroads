@@ -4,11 +4,13 @@
 	// in Hackatime when they were published onto a Hackatime project, so it's
 	// evidence for the hours, never extra hours. Time that wasn't real work
 	// can be cut while watching (cuts, oncuts: see LapsePlayer); null cuts
-	// for those who can't decide the ship.
+	// for those who can't decide the ship. Cuts are the reviewer's own, for
+	// the stage they're at; cutBefore is what earlier stages wrote about
+	// theirs, which is already off the hours.
 	import { hours, date, clock, cutSeconds } from '#lib/format.js';
 	import LapsePlayer from './LapsePlayer.svelte';
 
-	let { lapse, submission, checks, hardware, cuts = null, oncuts } = $props();
+	let { lapse, submission, checks, hardware, cuts = null, oncuts, cutBefore = [] } = $props();
 	const cutOf = (id) => (cuts ?? []).filter((c) => c.lapse_id === id).reduce((n, c) => n + cutSeconds(c), 0);
 	const cutTotal = $derived((cuts ?? []).reduce((n, c) => n + cutSeconds(c), 0));
 	const lapseChecks = $derived((checks ?? []).filter((c) => c.id.startsWith('lapse_')));
@@ -54,6 +56,10 @@
 			Time in them that wasn't real work (idle, a tutorial, another project) can be cut as you watch: it comes off the hours, and goes into why they were deflated.
 		{/if}
 	</p>
+
+	{#each cutBefore as c (c.id)}
+		<p class="callout info small">Already cut{c.name ? ` by ${c.name}` : ''}, and off the hours you start from, so don't cut it again: {c.text}</p>
+	{/each}
 
 	{#if !lapse}
 		<p class="muted">No Lapse data.</p>

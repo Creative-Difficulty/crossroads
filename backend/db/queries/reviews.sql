@@ -182,6 +182,13 @@ returning *;
 update submissions set claimed_by = null, claim_expires_at = null
 where id = sqlc.arg(id) and (claimed_by = sqlc.arg(user_id) or sqlc.arg(anyone)::boolean);
 
+-- name: ReleaseForMove :exec
+-- A ship that moved to the other queue goes back in it for anyone who reviews
+-- there: nobody holds it, and it isn't waiting for the reviewer it was sent
+-- back to, who may not review that queue.
+update submissions set claimed_by = null, claim_expires_at = null, returned_to = null
+where id = $1;
+
 -- name: SkipSubmission :exec
 insert into review_skips (user_id, submission_id) values ($1, $2)
 on conflict (user_id, submission_id) do update set skipped_at = now();
