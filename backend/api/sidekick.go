@@ -806,7 +806,7 @@ func (a *API) skSubmitReviewAction(w http.ResponseWriter, r *http.Request, input
 		d = decision{Action: "reject", Stage: status, Feedback: in.FeedbackMessage, InternalNotes: in.InternalMessage}
 		// Anyone can reject a ship waiting for its first review; later stages
 		// take HQ powers.
-		perms = permissions{Review: true, FraudReview: in.IsHq, HQReview: in.IsHq}
+		perms = permissions{Review: true, FraudReview: in.IsHq, HQReview: in.IsHq, HardwareFraudReview: in.IsHq}
 	case "authorize":
 		if status == db.SubmissionStatusFraudCheck {
 			sidekickError(w, http.StatusConflict, "CONFLICT",
@@ -827,7 +827,7 @@ func (a *API) skSubmitReviewAction(w http.ResponseWriter, r *http.Request, input
 			return
 		}
 		d = decision{Action: "send_back", Stage: status, InternalNotes: cmpOrString(in.Message, "Sent back from Sidekick.")}
-		perms = permissions{FraudReview: true, HQReview: true}
+		perms = permissions{FraudReview: true, HQReview: true, HardwareFraudReview: true}
 	default:
 		sidekickError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Unknown review action "+in.Action+".")
 		return

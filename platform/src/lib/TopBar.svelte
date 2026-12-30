@@ -2,7 +2,6 @@
 	// The nav from the Figma "home" frame: a baked film strip (node 110:371) with the
 	// Hack Club crossing sign and name in its left window, links in the middle window, and the
 	// signed-in person in the right one.
-	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import film from './assets/film-nav.webp';
 	// The yellow "H C" railroad-crossing sign. The Figma's white crossbuck
@@ -47,50 +46,46 @@
 			savingName = false;
 		}
 	}
+	// The logo spins once around for each click, on top of going Home.
+	let turns = $state(0);
+
 	const active = (href) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
 
-	// The links under their name stay in the film strip's right window: with
-	// more of them than fit (admins and reviewers get extra), their text
-	// shrinks until they do. Never bigger than usual, so most people's are
-	// as they always were; never smaller than SMALLEST, and past that they
-	// go onto two lines instead.
-	const SMALLEST = 11; // px
-	let bar = $state();
-	let rightWindow = $state();
-	let linkRow = $state();
-	let fit = $state(1);
-	let wrap = $state(false);
-	function refit() {
-		if (!bar || !rightWindow || !linkRow) return;
-		const win = getComputedStyle(rightWindow);
-		// Narrow, the windows are laid out in the bar rather than over the strip.
-		const box = win.position === 'absolute' ? rightWindow : bar;
-		const style = getComputedStyle(box);
-		const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 4;
-		// Their size and width as usual, whatever they're shrunk to now.
-		const size = parseFloat(getComputedStyle(linkRow).fontSize) / fit;
-		// Measured link by link: each stays on one line, wrapped or not.
-		const parts = [...linkRow.children];
-		const natural = parts.reduce((w, el) => w + el.getBoundingClientRect().width, 0) / fit + 12 * (parts.length - 1);
-		const wanted = Math.min(1, room / natural);
-		wrap = wanted * size < SMALLEST;
-		fit = wrap ? SMALLEST / size : wanted;
+	// Their own pages (profile, orders, settings, and admin/review for staff)
+	// sit in a dropdown under their name instead of a row of tiny links.
+	let menuOpen = $state(false);
+	let menuEl = $state();
+	let menuBtn = $state();
+	function closeMenu(focusButton = false) {
+		menuOpen = false;
+		if (focusButton) menuBtn?.focus();
 	}
+	// Closed again after going anywhere.
 	$effect(() => {
-		if (!bar || !linkRow) return;
-		session.me; // again when the links change
-		const observer = new ResizeObserver(refit);
-		observer.observe(bar);
-		document.fonts?.ready.then(refit);
-		untrack(refit);
-		return () => observer.disconnect();
+		page.url.pathname;
+		menuOpen = false;
+	});
+	$effect(() => {
+		if (!menuOpen) return;
+		const onDown = (e) => {
+			if (!menuEl?.contains(e.target)) closeMenu();
+		};
+		const onKey = (e) => {
+			if (e.key === 'Escape') closeMenu(true);
+		};
+		document.addEventListener('pointerdown', onDown);
+		document.addEventListener('keydown', onKey);
+		return () => {
+			document.removeEventListener('pointerdown', onDown);
+			document.removeEventListener('keydown', onKey);
+		};
 	});
 </script>
 
-<header class="topbar" data-press style="background-image: url({film})" bind:this={bar}>
+<header class="topbar" data-press style="background-image: url({film})">
 	<div class="window w-left">
 		<!-- The logo and the name both go to Home when signed in, else the landing page. -->
-		<a class="brand-logo" href={session.me ? '/home' : '/'}><img src={logo} alt="Crossroads home" width="60" height="60" /></a>
+		<a class="brand-logo" href={session.me ? '/home' : '/'} onclick={() => turns++}><img src={logo} alt="Crossroads home" width="60" height="60" style:rotate="{turns * 360}deg" /></a>
 		<a class="brand" href={session.me ? '/home' : '/'}>Crossroads</a>
 	</div>
 	<nav class="window w-mid" aria-label="Main">
@@ -99,19 +94,27 @@
 		{/each}
 	</nav>
 	{#if session.me}
-		<div class="window w-right" bind:this={rightWindow}>
+		<div class="window w-right">
 			<div class="who">
 				<span class="wholine"><button class="name-btn" onclick={editName} title="Change your name" aria-haspopup="dialog">{shownName}</button> · {session.me.stamps}<StampIcon label="tickets" /></span>
-				<span class="links" class:wrap bind:this={linkRow} style="--fit: {fit}">
-					<a href="/people/{session.me.id}">Profile</a>
-					<a href="/people">People/Projects</a>
-					<a href="/shop/orders">Orders</a>
-					{#if session.me.emporium}<a href="/emporium" title="The Smugglers' Emporium">Emporium</a>{/if}
-					{#if isReviewer()}<a href="/review">Review</a>{/if}
-					{#if isAdmin()}<a href="/admin">Admin</a>{/if}
-					<a href="/settings">Settings</a>
-					<button class="link-btn" onclick={signOut}>Sign out</button>
-				</span>
+				<div class="menu" bind:this={menuEl}>
+					<button class="menu-btn" bind:this={menuBtn} aria-haspopup="true" aria-expanded={menuOpen} aria-controls="account-menu" onclick={() => (menuOpen = !menuOpen)}>
+						Menu <span class="caret" aria-hidden="true">▾</span>
+					</button>
+					{#if menuOpen}
+						<div class="menu-list" id="account-menu">
+							<a href="/people/{session.me.id}">Profile</a>
+							<a href="/people">People/Projects</a>
+							<a href="/shop/orders">Orders</a>
+							{#if session.me.emporium}<a href="/emporium" title="The Smugglers' Emporium">Emporium</a>{/if}
+							{#if isReviewer()}<a href="/review">Review</a>{/if}
+							{#if isAdmin()}<a href="/admin">Admin</a>{/if}
+							<a href="/settings">Settings</a>
+							<hr />
+							<button onclick={signOut}>Sign out</button>
+						</div>
+					{/if}
+				</div>
 			</div>
 		</div>
 	{/if}
@@ -139,6 +142,17 @@
 </dialog>
 
 <style>
+	/* A click's spin eases in, goes about 8 degrees past, then settles back.
+	   Pointing at it tips it back a little; that's transform, not rotate, so
+	   the two can run at once. */
+	.brand-logo img { transition: rotate 0.6s cubic-bezier(0.3, 0, 0.25, 1.2), transform 0.25s ease-out; }
+	@media (hover: hover) {
+		.brand-logo:hover img { transform: rotate(-12deg); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.brand-logo img { transition: none; }
+		.brand-logo:hover img { transform: none; }
+	}
 	/* The name reads as the name, not a link, until you point at it. */
 	.topbar .who .name-btn {
 		padding: 0;
@@ -158,10 +172,58 @@
 	}
 	.topbar .who .name-btn:hover { text-decoration-color: currentColor; }
 	.wholine { display: inline-flex; align-items: baseline; gap: 0.3em; }
-	/* Shrunk to fit their window, when there are too many (see refit). */
-	.topbar .who .links { gap: calc(12px * var(--fit, 1)); font-size: calc(0.85em * var(--fit, 1)); }
-	.links > * { white-space: nowrap; }
-	.topbar .who .links.wrap { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; max-width: 100%; }
+	/* Their own pages, in a dropdown under their name. */
+	.menu { position: relative; }
+	.topbar .who .menu-btn {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.3em;
+		padding: 2px 0;
+		font: inherit;
+		font-size: 0.85em;
+		background: none;
+		border: 0;
+		cursor: pointer;
+		text-decoration: underline transparent;
+		text-underline-offset: 3px;
+		transition: text-decoration-color 0.15s, color 0.15s;
+	}
+	.topbar .who .menu-btn:hover,
+	.topbar .who .menu-btn[aria-expanded='true'] { color: var(--text); text-decoration-color: currentColor; }
+	.caret { font-size: 0.8em; transition: rotate 0.15s; }
+	.menu-btn[aria-expanded='true'] .caret { rotate: 180deg; }
+	.menu-list {
+		position: absolute;
+		top: calc(100% + 8px);
+		right: 0;
+		z-index: 50;
+		display: flex;
+		flex-direction: column;
+		min-width: 200px;
+		padding: 8px;
+		background: var(--row-bg);
+		border-radius: 14px;
+		box-shadow: 0 16px 40px rgb(0 0 0 / 0.6);
+		font-size: 20px;
+		line-height: 1.2;
+	}
+	.topbar .who .menu-list > a,
+	.topbar .who .menu-list > button {
+		display: block;
+		padding: 8px 14px;
+		font: inherit;
+		color: var(--text);
+		text-align: left;
+		text-decoration: none;
+		white-space: nowrap;
+		background: none;
+		border: 0;
+		border-radius: 8px;
+		cursor: pointer;
+	}
+	.menu-list > a:hover, .menu-list > button:hover,
+	.menu-list > a:focus-visible, .menu-list > button:focus-visible { background: rgb(255 255 255 / 0.12); }
+	.menu-list hr { margin: 6px 8px; border-top-color: rgb(255 255 255 / 0.15); }
 	.name-dialog {
 		width: min(480px, calc(100vw - 32px));
 		padding: 24px 28px;

@@ -2,12 +2,14 @@
 	// The review queues: software and hardware ships waiting for a reviewer,
 	// and ships waiting for the fraud check and for HQ sign-off. See
 	// backend/api/stages.go for the rules.
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
-	import { session } from '#lib/session.svelte.js';
+	import { session, refresh } from '#lib/session.svelte.js';
 	import { hours, date, CATEGORY_LABELS } from '#lib/format.js';
-	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time } from '#lib/review.js';
+	import { STAGES, canDecideStage, canManageRejections, canPrereview, reasonLabel, time, legalName } from '#lib/review.js';
+	import LegalName from '#lib/review/LegalName.svelte';
 	import ReviewDashboard from '#lib/review/ReviewDashboard.svelte';
 	import ReviewBonuses from '#lib/review/ReviewBonuses.svelte';
 	import DerbyTagline from '#lib/review/DerbyTagline.svelte';
@@ -16,13 +18,18 @@
 	import Prereviews from '#lib/review/Prereviews.svelte';
 	import ReviewStats from '#lib/review/ReviewStats.svelte';
 	import HardRejectChecks from '#lib/review/HardRejectChecks.svelte';
+	import ReviewFeedback from '#lib/review/ReviewFeedback.svelte';
 	import Compensation from '#lib/review/Compensation.svelte';
+	import HardwareBank from '#lib/review/HardwareBank.svelte';
 	import { track } from '#lib/usage.js';
 	import { queueFilters, saveQueueFilters, filtersFor, nextFilters, filtering } from '#lib/review/filters.svelte.js';
 
-	// Besides the three queues: decided ships, (HQ and admins) every
+	const unseen = $derived(session.me?.unseen_feedback ?? 0);
+
+	// Besides the three queues: HQ's feedback on your reviews, decided ships, (HQ and admins) every
 	// rejection, pre-reviews, and the review stats.
 	const EXTRA = $derived({
+		feedback: { label: 'Review feedback', blurb: 'What HQ said about your reviews, with the review each is about.' },
 		past: { label: 'Past reviews', blurb: 'Ships that have been decided. Open one to see what happened.' },
 		...(canManageRejections(session.me) ? { rejected: { label: 'Rejected', blurb: 'Every rejected ship. Change a soft reject to hard or back, or undo a rejection.' } } : {}),
 		...(canManageRejections(session.me) ? { checks: { label: 'Hard reject check', blurb: "Reviewers' hard rejects, waiting for HQ or an admin to agree before they take effect." } } : {}),
@@ -33,6 +40,9 @@
 	const wanted = $derived(page.url.searchParams.get('stage'));
 	const stage = $derived(STAGES[wanted] || EXTRA[wanted] ? wanted : 'review');
 	const queue = $derived(!!STAGES[stage]);
+	// Feedback from HQ since the site was opened counts too. (The feedback tab
+	// does this itself, once it has checked it off.)
+	if (untrack(() => stage) !== 'feedback') refresh().catch(() => {});
 	const canDecide = $derived(queue && canDecideStage(session.me, stage));
 	// Which tabs reviewers use (see lib/usage.js).
 	$effect(() => track('page', `review.${stage}`, { page: 'review' }));
@@ -123,7 +133,7 @@
 	// time goes back to the queue's own order (Express first, then oldest).
 	const SORTS = {
 		project: (q) => q.project_name.toLowerCase(),
-		by: (q) => q.user_name.toLowerCase(),
+		by: (q) => legalName(q.first_name, q.last_name).toLowerCase() || '\uffff',
 		category: (q) => (q.category ? categoryLabel(q.category) : '\uffff'),
 		language: (q) => q.repo_language?.toLowerCase() ?? '\uffff',
 		claims: (q) => q.new_seconds,
@@ -209,13 +219,17 @@
 		</button>
 	{/each}
 	{#each Object.entries(EXTRA) as [key, s]}
-		<button role="tab" id="tab-{key}" aria-controls="review-panel" aria-selected={stage === key} tabindex={stage === key ? 0 : -1} class:active={stage === key} onclick={() => openTab(key)}>{s.label}</button>
+		<button role="tab" id="tab-{key}" aria-controls="review-panel" aria-selected={stage === key} tabindex={stage === key ? 0 : -1} class:active={stage === key} onclick={() => openTab(key)}>
+			{s.label}{#if key === 'feedback' && unseen}{' '}<span class="tab-count unseen">{unseen}<span class="visually-hidden"> new</span></span>{/if}
+		</button>
 	{/each}
 </div>
 
 <div id="review-panel" role="tabpanel" aria-labelledby="tab-{stage}">
 
-{#if stage === 'prereviews'}
+{#if stage === 'feedback'}
+	<ReviewFeedback />
+{:else if stage === 'prereviews'}
 	<Prereviews />
 {:else if stage === 'checks'}
 	<HardRejectChecks />
@@ -227,6 +241,7 @@
 	{#key stage}<PastReviews mode={stage} />{/key}
 {:else}
 <div class="stack">
+	{#if hardware && canDecide}<HardwareBank />{/if}
 	{#if !canDecide}
 		<p class="callout info small">You can look, but you can't decide ships in the {STAGES[stage].label.toLowerCase()} queue. An admin can give you that on the Admin page.</p>
 	{/if}
@@ -245,7 +260,7 @@
 				{#each returned as q (q.id)}
 					<li class:mine={q.returned.to_me}>
 						<div class="what">
-							<span>{q.project_name} <span class="muted small">by {q.user_name}</span></span>
+							<span>{q.project_name} <span class="muted small">by <LegalName first={q.first_name} last={q.last_name} /></span></span>
 							<span class="small">
 								<span class="muted">{q.returned.by || 'Someone'} at {FROM[q.returned.from] ?? 'a later stage'}, for {q.returned.to_me ? 'you' : q.returned.to.name}:</span>
 								{q.returned.note}
@@ -290,7 +305,7 @@
 
 	{#if shown.length}
 		<div class="card table-wrap">
-			<table>
+			<table class="queue">
 				<thead>
 					<tr>
 						{#snippet head(key, label, num = false)}
@@ -317,7 +332,7 @@
 									{/if}
 								</div>
 							</td>
-							<td>{q.user_name}{#if q.mine} <span class="badge">You</span>{/if}</td>
+							<td><LegalName first={q.first_name} last={q.last_name} />{#if q.mine} <span class="badge">You</span>{/if}</td>
 							<td class="small">{#if q.category}{categoryLabel(q.category)}{:else}<span class="muted">–</span>{/if}</td>
 							<td class="small">{#if q.repo_language}{q.repo_language}{:else}<span class="muted">–</span>{/if}</td>
 							<td class="num">{hours(q.new_seconds)}</td>
@@ -336,7 +351,7 @@
 								{:else}<span class="muted" aria-label="Nobody">–</span>{/if}
 								{#if q.skipped_by_me}<br /><span class="muted">You skipped it</span>{/if}
 							</td>
-							<td><a class="btn small {q.mine ? 'ghost' : 'primary'}" href="/review/{q.id}">{q.mine ? 'View' : 'Open'}</a></td>
+							<td class="open"><a class="btn small {q.mine ? 'ghost' : 'primary'}" href="/review/{q.id}">{q.mine ? 'View' : 'Open'}</a></td>
 						</tr>
 					{/each}
 				</tbody>
@@ -366,6 +381,12 @@
 	.chip-count { font-size: 0.8em; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.chip[aria-pressed='true'] .chip-count { color: inherit; }
 	/* Column heads that sort. */
+	/* The queue has up to ten columns: tighter than the site's tables, so it
+	   fits the card without scrolling sideways, and the button never wraps. */
+	.queue { font-size: 20px; }
+	.queue :is(th, td) { padding: 8px 10px; }
+	.queue thead th { font-size: 21px; }
+	.queue .open { width: 1%; white-space: nowrap; text-align: right; }
 	th .sort { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; white-space: nowrap; }
 	th .sort:hover { text-decoration: underline; }
 	th .arrow { display: inline-block; min-width: 1em; }
@@ -384,5 +405,7 @@
 		.returned li { grid-template-columns: minmax(0, 1fr) auto; }
 		.returned .claim { grid-column: 1 / -1; grid-row: 2; }
 	}
+	.tab-count.unseen { background: var(--new); color: #000; text-shadow: none; font-weight: 700; }
+	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.tab-count { display: inline-block; min-width: 1.6em; padding: 0 8px; border-radius: 999px; background: rgb(0 0 0 / 0.3); font-size: 0.8em; text-align: center; font-variant-numeric: tabular-nums; }
 </style>

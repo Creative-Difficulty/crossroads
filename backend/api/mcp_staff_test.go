@@ -242,7 +242,7 @@ func TestMCPAccountTools(t *testing.T) {
 	e := newMCPEnv(t)
 	user := e.newUser(t, "UACCOUNT")
 	reader := e.newToken(t, user, "account:read")
-	for _, name := range []string{"list_shop_items", "list_my_orders", "get_event_poll", "list_people"} {
+	for _, name := range []string{"list_shop_items", "list_my_orders", "list_people"} {
 		if text, isErr := e.tool(t, reader, name, map[string]any{}); isErr {
 			t.Errorf("%s: %s", name, text)
 		}

@@ -554,3 +554,18 @@ func TestNewPeopleKeepTheirHCANameWithoutAGoodSlackOne(t *testing.T) {
 		t.Errorf("without a Slack ID: name %q, asked Slack about %v", me["name"], slack.asked)
 	}
 }
+
+// Cancelling goes back to the half-made ticket on /start, and nowhere else.
+func TestCancellingFromStartGoesBackToIt(t *testing.T) {
+	identity := heidi()
+	a := newApp(t, &identity)
+	state := a.startLogin(t, "/start")
+	resp := a.do(t, "GET", "/auth/hcacallback?error=access_denied&state="+state)
+	if got := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || got != "/start?signin=cancelled" {
+		t.Errorf("from /start: %d %q", resp.StatusCode, got)
+	}
+	state = a.startLogin(t, "/shop")
+	if resp := a.do(t, "GET", "/auth/hcacallback?error=access_denied&state="+state); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("from /shop: %d, want 403", resp.StatusCode)
+	}
+}

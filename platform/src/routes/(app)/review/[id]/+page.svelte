@@ -8,9 +8,10 @@
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from '#lib/api.js';
 	import { session, isAdmin } from '#lib/session.svelte.js';
-	import { hours, date, slackProfile } from '#lib/format.js';
+	import { hours, clock, cutSeconds, date, slackProfile } from '#lib/format.js';
 	import HardRejectActions from '#lib/review/HardRejectActions.svelte';
-	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText } from '#lib/review.js';
+	import LegalName from '#lib/review/LegalName.svelte';
+	import { STAGES, canDecideStage, canHardReject, canManageRejections, reasonLabel, STATUS_LABELS, statusTone, EVENT_LABELS, eventLabel, time, toSeconds, toHours, fromHours, cutText, legalName } from '#lib/review.js';
 	import RejectionControls from '#lib/review/RejectionControls.svelte';
 	import FixLinks from '#lib/review/FixLinks.svelte';
 	import ExcellenceAward from '#lib/review/ExcellenceAward.svelte';
@@ -20,6 +21,8 @@
 	import PrereviewPanel from '#lib/review/PrereviewPanel.svelte';
 	import GitHubPanel from '#lib/review/GitHubPanel.svelte';
 	import HackatimePanel from '#lib/review/HackatimePanel.svelte';
+	import LapsePanel from '#lib/review/LapsePanel.svelte';
+	import HardwarePanel from '#lib/review/HardwarePanel.svelte';
 	import { usage, track } from '#lib/usage.js';
 
 	// The page comes in two parts.
@@ -31,7 +34,7 @@
 	//     filled in when it comes.
 	// Both start from the last answers, if this ship has been opened (or its
 	// link pointed at) before.
-	const EVIDENCE = ['checks', 'projects_sharing_links', 'hackatime', 'hackatime_error', 'github', 'github_error', 'unified_records', 'unified_person', 'unified_person_error', 'days', 'commit_seconds', 'after_last_commit_seconds', 'commit_time_error', 'window_start', 'telescreen_hackatime_url'];
+	const EVIDENCE = ['checks', 'projects_sharing_links', 'hackatime', 'hackatime_error', 'github', 'github_error', 'unified_records', 'unified_person', 'unified_person_error', 'days', 'commit_seconds', 'after_last_commit_seconds', 'commit_time_error', 'window_start', 'telescreen_hackatime_url', 'lapse', 'hardware'];
 	const NO_EVIDENCE = { ...Object.fromEntries(EVIDENCE.map((k) => [k, null])), checks: [], projects_sharing_links: [], days: [] };
 	const only = (from, keep) => Object.fromEntries(Object.entries(from).filter(([k]) => EVIDENCE.includes(k) === keep));
 	const corePath = (id) => `/review/submissions/${id}?evidence=0`;
@@ -58,6 +61,7 @@
 	let approvedHours = $state(0);
 	let feedback = $state('');
 	let notes = $state('');
+	let reviewerFeedback = $state(''); // HQ's, for the reviewer who approved it
 	// Ticked by default: a reviewer unticks it to skip the fraud check.
 	let sendToFraud = $state(true);
 	// Approving more hours than Hackatime tracked, with a reason.
@@ -66,6 +70,43 @@
 	// a stage approved fewer hours than came in.
 	let technicalFeatures = $state('');
 	let deflationReason = $state('');
+	// Time cut while watching the timelapses (LapsePanel): stretches of them in
+	// real time, taken off the hours as they're made and added to why the
+	// hours were deflated. Kept in this browser for the ship at this stage
+	// until the decision goes in, so a reload doesn't lose them.
+	let lapseCuts = $state([]);
+	const cutsKey = (ship, at) => `crossroads.lapse-cuts.${ship}.${at}`;
+	const cutLength = (list) => list.reduce((n, c) => n + cutSeconds(c), 0);
+	function storedCuts(ship, at) {
+		try {
+			const list = JSON.parse(localStorage.getItem(cutsKey(ship, at)) ?? '[]');
+			return Array.isArray(list) ? list : [];
+		} catch {
+			return [];
+		}
+	}
+	function setLapseCuts(next) {
+		const change = cutLength(next) - cutLength(lapseCuts);
+		lapseCuts = next;
+		try {
+			if (next.length) localStorage.setItem(cutsKey(sub.id, stage), JSON.stringify(next));
+			else localStorage.removeItem(cutsKey(sub.id, stage));
+		} catch {
+			// Private browsing: they last until the page closes.
+		}
+		if (change) approvedHours = toHours(Math.max(0, askedSeconds - change));
+	}
+	// The cuts as they go into the deflation reason.
+	const lapseCutText = $derived(
+		lapseCuts.length
+			? 'Cut while watching the timelapses: ' +
+					[...lapseCuts]
+						.sort((x, y) => x.name.localeCompare(y.name) || (x.estimate ? 1 : 0) - (y.estimate ? 1 : 0) || x.from - y.from)
+						.map((c) => `"${c.name}" ${c.estimate ? 'overall' : `${clock(c.from)}–${clock(c.to)}`} (${clock(cutSeconds(c))}${c.reason ? `, ${c.reason}` : ''})`)
+						.join('; ') +
+					'.'
+			: ''
+	);
 	// HQ: changing the first review as it signs off.
 	let editing = $state(false);
 	let editFeatures = $state('');
@@ -125,9 +166,25 @@
 	const FROM = { fraud_check: 'the fraud check', awaiting_hq: 'HQ sign-off' };
 	// Who "Back to review" returns it to.
 	const approvedBy = $derived(approval?.actor?.name ?? 'the reviewer');
+	// HQ writes feedback for that reviewer where other stages have notes. Not
+	// on their own review, and a hard reject still needs its reason as well.
+	const givesFeedback = $derived(stage === 'hq' && !sendingOn && !!approval?.actor && approval.actor.id !== session.me.id);
+	const showNotes = $derived(!givesFeedback || action === 'hard_reject');
 	const fraudPass = $derived(shipEvents.findLast((e) => e.kind === 'fraud_pass'));
+	// The maker as Hack Club Auth has them, which is what the Unified YSWS DB
+	// gets: "" if there's no name on file.
+	const makerName = $derived(d ? legalName(d.user.first_name, d.user.last_name) : '');
 	const failing = $derived(d?.checks.filter((c) => c.status !== 'pass') ?? []);
 	const passing = $derived(d?.checks.filter((c) => c.status === 'pass') ?? []);
+	// The shared-links check's summary names the other projects' makers by the
+	// names they chose, since it also goes to AI pre-reviews and Sidekick. Here
+	// they're named as everywhere else in review: as Hack Club Auth has them.
+	function checkSummary(c) {
+		const shared = d.projects_sharing_links;
+		if (c.id !== 'shared_links' || !shared?.length) return c.summary;
+		const by = shared.map((s) => `"${s.name}" by ${legalName(s.first_name, s.last_name) || 'someone with no name on file'}`);
+		return `Also used by ${by.join(', ')}. A copied project, or one project split up to be paid twice?`;
+	}
 	// How much of the time Hackatime has now it logged as AI coding, as a
 	// rounded percentage. Over AI_LIMIT, the rail shows it in red.
 	const AI_LIMIT = 30;
@@ -174,6 +231,9 @@
 					deflationReason = before.deflation_reason ?? '';
 				}
 			}
+			// Cuts made while watching, before a reload, come off again.
+			lapseCuts = storedCuts(core.submission.id, core.stage);
+			if (lapseCuts.length) approvedHours = toHours(Math.max(0, fromHours(approvedHours, start) - cutLength(lapseCuts)));
 		} catch (e) {
 			if (asked === id) error = e.message;
 		}
@@ -201,9 +261,10 @@
 		id;
 		result = null;
 		action = 'approve';
-		feedback = notes = '';
+		feedback = notes = reviewerFeedback = '';
 		sendToFraud = true;
 		overrideReason = technicalFeatures = deflationReason = '';
+		lapseCuts = [];
 		editing = false;
 		prefilled = null;
 		tab = 'checks';
@@ -259,7 +320,9 @@
 	// who moves it to the other queue carries on in theirs.
 	const queueStage = $derived.by(() => {
 		const s = (d?.can_decide && stage) || result?.stage || stage || 'review';
-		return s === 'review' && openedAs?.hardware ? 'hardware' : s;
+		if (openedAs?.hardware && s === 'review') return 'hardware';
+		if (openedAs?.hardware && s === 'fraud') return 'hardware_fraud';
+		return s;
 	});
 	// Next review: skip this ship if it's still waiting for you (so the queue
 	// doesn't hand it straight back), then claim the next one.
@@ -282,10 +345,20 @@
 	// The details under the summary, in tabs: the checks and notes first,
 	// then the pre-review, GitHub and Hackatime. Each ship opens on the first.
 	// The pre-review tab only for those an admin lets see them.
-	const ALL_TABS = [['checks', 'Checks & notes'], ['prereview', 'Pre-review'], ['github', 'GitHub'], ['hackatime', 'Hackatime']];
-	const TABS = $derived(d?.prereviews_visible ? ALL_TABS : ALL_TABS.filter(([key]) => key !== 'prereview'));
+	// Lapse: for hardware, and any ship with timelapses.
+	// Hardware: the repo's design files, Fabricate's checklist and the BOM.
+	const ALL_TABS = [['checks', 'Checks & notes'], ['prereview', 'Pre-review'], ['hardware', 'Hardware'], ['github', 'GitHub'], ['hackatime', 'Hackatime'], ['lapse', 'Lapse']];
+	const TABS = $derived(ALL_TABS.filter(([key]) => (key !== 'prereview' || d?.prereviews_visible) && (key !== 'lapse' || d?.project?.hardware || d?.lapse?.timelapses?.length) && (key !== 'hardware' || d?.project?.hardware)));
 	const AI_COUNTS = { none: 'no AI seen', low: 'a little AI', medium: 'some AI', high: 'mostly AI' };
 	let tab = $state('checks');
+	// On the Lapse tab with timelapses to watch, the project above folds into
+	// one line, so the videos get the room. Opening it lasts until the tab changes.
+	let projectOpen = $state(false);
+	const foldable = $derived(tab === 'lapse' && !!d?.lapse?.timelapses?.length);
+	$effect(() => {
+		tab;
+		projectOpen = false;
+	});
 	// Arrow keys move between tabs, as tablists do.
 	function tabKeys(e) {
 		const keys = TABS.map(([key]) => key);
@@ -324,7 +397,7 @@
 		e.preventDefault();
 		formError = '';
 		// A hard reject is a rejection that stops the project being shipped again.
-		const body = { action: action === 'hard_reject' ? 'reject' : action === 'send_back_queue' ? 'send_back' : action, stage: sub.status, new_seconds: sub.new_seconds, feedback: (!sendingOn && feedback) || undefined, internal_notes: notes || undefined };
+		const body = { action: action === 'hard_reject' ? 'reject' : action === 'send_back_queue' ? 'send_back' : action, stage: sub.status, new_seconds: sub.new_seconds, feedback: (!sendingOn && feedback) || undefined, internal_notes: (showNotes && notes) || undefined, reviewer_feedback: (givesFeedback && reviewerFeedback) || undefined };
 		if (action === 'hard_reject') body.block_resubmit = true;
 		if (action === 'send_back_queue') body.to_queue = true;
 		if (action === 'approve') {
@@ -339,7 +412,8 @@
 				formError = 'Say which technical features account for these hours.';
 				return;
 			}
-			if (deflatedBy > 0 && !deflationReason.trim()) {
+			const reason = [deflationReason.trim(), lapseCutText].filter(Boolean).join('\n');
+			if (deflatedBy > 0 && !reason) {
 				formError = `Say why you're cutting ${cutText(deflatedBy)}.`;
 				return;
 			}
@@ -355,7 +429,7 @@
 			if (cut > 0 && !confirm(`You're approving ${hours(body.approved_seconds)} of ${hours(before)}. The ${hours(cut)} you cut can't be shipped again. Go ahead?`)) return;
 			if (stage === 'review' && sendToFraud) body.send_to_fraud = true;
 			if (stage === 'review') body.technical_features = technicalFeatures.trim();
-			if (deflatedBy > 0) body.deflation_reason = deflationReason.trim();
+			if (deflatedBy > 0) body.deflation_reason = reason;
 			if (stage === 'hq' && editing) {
 				if (!editFeatures.trim()) {
 					formError = 'The technical features can\'t be empty: they go to the Unified YSWS DB.';
@@ -369,7 +443,12 @@
 		try {
 			result = await api('POST', `/review/submissions/${sub.id}`, body);
 			result.stage = stage;
-			feedback = notes = technicalFeatures = deflationReason = '';
+			if (action === 'approve' || action === 'reject' || action === 'hard_reject') {
+				try {
+					localStorage.removeItem(cutsKey(sub.id, stage));
+				} catch {}
+			}
+			feedback = notes = reviewerFeedback = technicalFeatures = deflationReason = '';
 			editing = false;
 			await load();
 		} catch (err) {
@@ -403,7 +482,7 @@
 	let emporiumBusy = $state(false);
 	async function letIntoEmporium() {
 		const note = `for ${d.project.name}`;
-		if (!confirm(`Let ${d.user.name} into the Smugglers' Emporium ${note}?`)) return;
+		if (!confirm(`Let ${makerName || 'them'} into the Smugglers' Emporium ${note}?`)) return;
 		emporiumBusy = true;
 		try {
 			const r = await api('PATCH', `/admin/users/${d.user.id}`, { emporium_access: true, emporium_note: note });
@@ -505,7 +584,21 @@
 
 		<div class="body">
 			<!-- What a reviewer needs for every ship, always in view. -->
-			<section class="base" aria-label="The project" data-track-view="project">
+			<section class="base" class:folded={foldable && !projectOpen} aria-label="The project" data-track-view="project">
+				{#if foldable}
+					<div class="fold-bar">
+						{#if !projectOpen}
+							<strong class="fold-name">{p.name}</strong>
+							<span class="badge {statusTone(sub.status)}">{STATUS_LABELS[sub.status] ?? sub.status}</span>
+							{#if reship}<span class="badge">Re-ship</span>{/if}
+							{#if !waiting && !evidenceError}<span class="small muted">{failing.length ? `${failing.length} check${failing.length === 1 ? '' : 's'} to look at` : 'All checks passed'}</span>{/if}
+						{/if}
+						<button class="btn small ghost fold-toggle" aria-expanded={projectOpen} data-track="project-info" onclick={() => (projectOpen = !projectOpen)}>
+							{projectOpen ? 'Hide project info' : 'Project info'}
+							<svg viewBox="0 0 16 16" aria-hidden="true"><path d={projectOpen ? 'M3.5 10L8 5.5l4.5 4.5' : 'M3.5 6L8 10.5 12.5 6'} /></svg>
+						</button>
+					</div>
+				{/if}
 				{#if p.screenshot_url}
 					<a class="shot" href={p.screenshot_url} target="_blank" rel="noreferrer" data-track="screenshot"><img src={p.screenshot_url} alt="Screenshot of {p.name}" /></a>
 				{/if}
@@ -535,13 +628,14 @@
 					<div class="links">
 						{#if p.demo_url}<a class="btn small primary" href={p.demo_url} target="_blank" rel="noreferrer" data-track="demo">Try the demo</a>{/if}
 						{#if p.repo_url}<a class="btn small ghost" href={p.repo_url} target="_blank" rel="noreferrer" data-track="repo">Repo</a>{/if}
+						{#if p.hardware && d.hardware?.fart_url}<a class="btn small ghost" href={d.hardware.fart_url} target="_blank" rel="noopener noreferrer" data-track="hw.fart">Open in FART</a>{/if}
 						<span class="muted small">shipped {date(sub.submitted_at)}{#if recounted}, time added {date(sub.counted_at)}{/if}</span>
-						{#if d.user.id !== session.me.id}<FixLinks project={p} onsaved={reloadAll} />{/if}
+						{#if d.user.id !== session.me.id}<FixLinks project={p} user={d.user} canEditName={session.me.can_hq_review} onsaved={reloadAll} />{/if}
 						<!-- Hard-rejected projects can't be featured, and nobody awards their own. -->
 						{#if d.excellence || (d.user.id !== session.me.id && !d.resubmit_block)}<ExcellenceAward project={p} bind:excellence={d.excellence} />{/if}
 					</div>
 					<div class="maker small">
-						<strong>{d.user.name}</strong>
+						<strong><LegalName first={d.user.first_name} last={d.user.last_name} /></strong>
 						<span class="muted">{#if d.user.slack_id}<a href={slackProfile(d.user.slack_id)} target="_blank" rel="noreferrer" title="Their Slack profile">{d.user.slack_id}</a>{:else}no Slack{/if} · {d.user.verification_status}{d.user.ysws_eligible ? ', YSWS-eligible' : ', not YSWS-eligible'}</span>
 						{#if d.telescreen_url}
 							<a href={d.telescreen_url} target="_blank" rel="noreferrer" title="Their page on Telescreen" data-track="telescreen">Telescreen</a>
@@ -578,12 +672,12 @@
 						<ul class="checks">
 							{#each failing as c (c.id)}
 								{@const state = c.status === 'inconclusive' ? 'unknown' : c.severity === 'info' || c.severity === 'warn' ? 'warn' : 'fail'}
-								<li class={state} title={c.summary}>
+								<li class={state} title={checkSummary(c)}>
 									{@render icon(state)}
 									<div>
 										<strong>{c.status === 'inconclusive' ? "Couldn't check: " : ''}{c.name}</strong>
 										{#if c.fraud}<span class="tag">fraud signal</span>{/if}
-										{#if c.summary}<p>{c.summary}</p>{/if}
+										{#if c.summary}<p>{checkSummary(c)}</p>{/if}
 									</div>
 								</li>
 							{/each}
@@ -605,6 +699,8 @@
 							{:else if key === 'checks'}<span class="count" class:bad={failing.length}>{failing.length ? `${failing.length} to look at` : 'all passed'}</span>
 							{:else if key === 'prereview'}<span class="count" class:bad={d.prereview?.ai_usage?.level === 'medium' || d.prereview?.ai_usage?.level === 'high'}>{d.prereview ? (AI_COUNTS[d.prereview.ai_usage?.level] ?? 'ready') : 'none yet'}</span>
 							{:else if key === 'github'}<span class="count">{d.github ? `${d.github.commits.length}${d.github.truncated ? '+' : ''} commits` : 'no data'}</span>
+							{:else if key === 'hardware'}<span class="count" class:bad={d.checks?.some((c) => c.id.startsWith('hw_') && c.status === 'fail' && c.severity === 'warn')}>{d.hardware ? `${d.hardware.files.counts.pcb ?? 0} PCB · ${(d.hardware.files.counts.cad ?? 0) + (d.hardware.files.counts.step ?? 0)} CAD` : 'no data'}</span>
+							{:else if key === 'lapse'}<span class="count" class:bad={d.checks?.some((c) => c.id.startsWith('lapse_') && c.status === 'fail')}>{d.lapse?.timelapses?.length ? hours(d.lapse.seconds) : 'none'}</span>
 							{:else}<span class="count">{d.hackatime ? hours(d.hackatime.seconds) : 'no data'}</span>{/if}
 						</button>
 					{/each}
@@ -628,14 +724,14 @@
 									{/if}
 								</div>
 								<div class="stack-sm">
-									<h2>{d.user.name}</h2>
+									<h2><LegalName first={d.user.first_name} last={d.user.last_name} /></h2>
 									<p class="small muted">{d.user.email}</p>
 									{#if noteDraft === null}
 										{#if d.user.reviewer_note}<p class="pre small note full">{d.user.reviewer_note}</p>{/if}
 										<button class="link-btn small" onclick={() => (noteDraft = d.user.reviewer_note ?? '')}>{d.user.reviewer_note ? 'Edit the note on them' : 'Add a note on them'}</button>
 									{:else}
 										<label class="field">
-											<span>Note on {d.user.name}</span>
+											<span>Note on {makerName || 'them'}</span>
 											<textarea bind:value={noteDraft} data-track="reviewer-note" style="min-height: 80px"></textarea>
 											<small>Reviewers only. Shown on all their ships.</small>
 										</label>
@@ -673,7 +769,7 @@
 											<div class="row between small">
 												<span>
 													{#if adminNote}<span class="admin-tag">Admin note</span>{/if}
-													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{ev.actor?.name ?? 'Someone'}</strong> {eventLabel(ev)}{/if}
+													{#if ev.kind === 'flagged'}<strong>{EVENT_LABELS.flagged}</strong>{:else}<strong>{#if ev.actor?.id === d.user.id}<LegalName first={d.user.first_name} last={d.user.last_name} />{:else}{ev.actor?.name ?? 'Someone'}{/if}</strong> {eventLabel(ev)}{/if}
 													{#if ev.seconds != null} · {hours(ev.seconds)}{/if}
 													<span class="muted"> · ship #{ev.submission_id}</span>
 												</span>
@@ -749,6 +845,22 @@
 								commitSeconds={d.commit_seconds} afterLastCommit={d.after_last_commit_seconds} commitTimeError={d.commit_time_error} />
 						{/if}
 					</div>
+				{:else if tab === 'hardware'}
+					<div class="tab-panel part" role="tabpanel" id="panel-hardware" data-track-view="tab.hardware" aria-labelledby="tab-hardware">
+						{#if waiting}
+							<p class="muted" role="status">Asking GitHub for the repo's files…</p>
+						{:else}
+							<HardwarePanel hardware={d.hardware} submissionId={sub.id} checks={d.checks} repoUrl={p.repo_url} demoUrl={p.demo_url} />
+						{/if}
+					</div>
+				{:else if tab === 'lapse'}
+					<div class="tab-panel part" role="tabpanel" id="panel-lapse" data-track-view="tab.lapse" aria-labelledby="tab-lapse">
+						{#if waiting}
+							<p class="muted" role="status">Asking Lapse for their timelapses…</p>
+						{:else}
+							<LapsePanel lapse={d.lapse} submission={sub} checks={d.checks} hardware={p.hardware} cuts={stage && d.can_decide ? lapseCuts : null} oncuts={setLapseCuts} />
+						{/if}
+					</div>
 				{:else}
 					<div class="tab-panel part" role="tabpanel" id="panel-hackatime" data-track-view="tab.hackatime" aria-labelledby="tab-hackatime">
 						{#if waiting}
@@ -792,7 +904,7 @@
 				{/if}
 				{#if stage && d.can_decide}
 					<form class="decision" onsubmit={decide} data-track-view="decision">
-						<h2>{STAGES[stage].label}</h2>
+						<h2>{STAGES[queueStage].label}</h2>
 						<div class="form-cols">
 							<div class="form-a">
 								{#if stage === 'review' && returnedBy}
@@ -881,8 +993,9 @@
 									{#if deflatedBy > 0}
 										<label class="field grow">
 											<span>Why deflated?</span>
-											<textarea bind:value={deflationReason} data-track="deflation-reason" required placeholder="For example: about 2 hours were a tutorial followed line by line."></textarea>
-											<small>Required. Reviewers only; goes to the Unified YSWS DB.</small>
+											<textarea bind:value={deflationReason} data-track="deflation-reason" required={!lapseCutText} placeholder={lapseCutText ? 'Anything to add to the Lapse cuts below.' : 'For example: about 2 hours were a tutorial followed line by line.'}></textarea>
+											{#if lapseCutText}<small class="pre">{lapseCutText}</small>{/if}
+											<small>{lapseCutText ? 'Your Lapse cuts go in with it, as above.' : 'Required.'} Reviewers only; goes to the Unified YSWS DB.</small>
 										</label>
 									{/if}
 									{#if canOverride}
@@ -907,16 +1020,25 @@
 										<small>Required. What accounts for the hours. Goes to the Unified YSWS DB.</small>
 									</label>
 								{/if}
-								<label class="field grow">
-									<span>{action === 'send_back' ? `What should ${approvedBy} change?` : action === 'send_back_queue' ? 'Why send it back?' : action === 'fraud_check' ? 'What should the fraud check look at?' : action === 'hard_reject' ? 'Why, for HQ and the admins' : stage === 'review' ? 'Additional justification' : stage === 'fraud' && action === 'approve' ? 'Review addition' : 'Notes'}</span>
-									<textarea bind:value={notes} data-track="notes" required={sendingOn || action === 'hard_reject'} placeholder={action === 'fraud_check' ? 'For example: most of the commits landed in one hour, and the repo was created last week.' : stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
-									<small>
-										{action === 'send_back' ? 'Required. They see it at the top of the review.' : action === 'send_back_queue' ? 'Required. Reviewers only; the next reviewer sees it on the timeline.' : action === 'fraud_check' ? 'Required. Reviewers only; the fraud check sees it on the timeline.' : action === 'hard_reject' ? 'Required.' : stage === 'review' && action === 'approve' ? 'Reviewers only. Goes to the Unified YSWS DB.' : stage === 'fraud' && action === 'approve' ? 'Reviewers only. HQ sees it, and it goes to the Unified YSWS DB.' : 'Reviewers only.'}
-									</small>
-								</label>
+								{#if showNotes}
+									<label class="field grow">
+										<span>{action === 'send_back' ? `What should ${approvedBy} change?` : action === 'send_back_queue' ? 'Why send it back?' : action === 'fraud_check' ? 'What should the fraud check look at?' : action === 'hard_reject' ? 'Why, for HQ and the admins' : stage === 'review' ? 'Additional justification' : stage === 'fraud' && action === 'approve' ? 'Review addition' : 'Notes'}</span>
+										<textarea bind:value={notes} data-track="notes" required={sendingOn || action === 'hard_reject'} placeholder={action === 'fraud_check' ? 'For example: most of the commits landed in one hour, and the repo was created last week.' : stage === 'review' && action === 'approve' ? 'What you checked: you ran it, the commits match the time, the demo works.' : stage === 'fraud' && action === 'approve' ? 'For example: the commits line up with the Hackatime heartbeats, and the repo is theirs.' : action === 'send_back' ? 'For example: the technical features don\'t say what took 12 hours.' : ''}></textarea>
+										<small>
+											{action === 'send_back' ? 'Required. They see it at the top of the review.' : action === 'send_back_queue' ? 'Required. Reviewers only; the next reviewer sees it on the timeline.' : action === 'fraud_check' ? 'Required. Reviewers only; the fraud check sees it on the timeline.' : action === 'hard_reject' ? 'Required.' : stage === 'review' && action === 'approve' ? 'Reviewers only. Goes to the Unified YSWS DB.' : stage === 'fraud' && action === 'approve' ? 'Reviewers only. HQ sees it, and it goes to the Unified YSWS DB.' : 'Reviewers only.'}
+										</small>
+									</label>
+								{/if}
+								{#if givesFeedback}
+									<label class="field grow">
+										<span>Feedback for {approvedBy}</span>
+										<textarea bind:value={reviewerFeedback} data-track="reviewer-feedback" maxlength="5000" placeholder="For example: good catch on the copied tutorial. Next time, say which hours it covers."></textarea>
+										<small>Optional. Other reviewers can see it; the maker can't.</small>
+									</label>
+								{/if}
 								{#if !sendingOn}
 									<label class="field grow">
-										<span>Feedback for them</span>
+										<span>{givesFeedback ? 'Feedback for the maker' : 'Feedback for them'}</span>
 										{#if templates.length}
 											<select onchange={useTemplate} aria-label="Insert a feedback template">
 												<option value="">Insert a template…</option>
@@ -941,13 +1063,13 @@
 						</div>
 					</form>
 				{:else if stage}
-					<h2>{STAGES[stage].label}</h2>
+					<h2>{STAGES[queueStage].label}</h2>
 					<p class="callout info small">{d.cant_decide_reason}</p>
 				{:else if sub.status === 'reject_check'}
 					<h2>Hard reject check</h2>
 					<p class="callout warn small">Hard-rejected, waiting for HQ or an admin to check it. Nothing has happened to the project yet, and its owner hasn't been told.</p>
 					{#if canManageRejections(session.me) && d.user.id !== session.me.id}
-						<HardRejectActions submissionId={sub.id} projectName={d.project.name} ownerName={d.user.name} held onchange={load} />
+						<HardRejectActions submissionId={sub.id} projectName={d.project.name} ownerName={makerName || undefined} held onchange={load} />
 					{/if}
 				{:else if !result}
 					<p class="callout info small">This ship has been decided: {STATUS_LABELS[sub.status] ?? sub.status}{sub.approved_seconds != null ? `, ${hours(sub.approved_seconds)}` : ''}.</p>
@@ -1060,6 +1182,13 @@
 		.base { grid-template-columns: minmax(0, 200px) minmax(0, 1.15fr) minmax(0, 1fr); }
 		.base:not(:has(.shot)) { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 	}
+	/* Folded (the Lapse tab): one line, the rest hidden but kept as it is. */
+	.fold-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+	.fold-name { font-size: 24px; line-height: 1.1; overflow-wrap: anywhere; }
+	.fold-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+	.fold-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+	.base.folded { padding-block: 10px; }
+	.base.folded > :not(.fold-bar) { display: none; }
 	.shot { display: block; align-self: start; border-radius: 10px; overflow: hidden; background: var(--deepest); }
 	.shot img { display: block; width: 100%; max-height: 180px; object-fit: contain; }
 	.summary { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

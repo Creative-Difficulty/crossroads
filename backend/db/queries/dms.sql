@@ -5,8 +5,13 @@ returning *;
 
 -- name: ListProjectDMsToSend :many
 -- DMs due a try, oldest first, with who they're for and whether they want
--- them.
-select sqlc.embed(project_dms), users.slack_id, users.name, users.dms_enabled
+-- them: the ones for reviewers have settings of their own.
+select sqlc.embed(project_dms), users.slack_id, users.name,
+    (case project_dms.kind
+        when 'review_feedback' then users.feedback_dms_enabled
+        when 'review_sent_back' then users.sent_back_dms_enabled
+        else users.dms_enabled
+    end)::boolean as dms_enabled
 from project_dms
 join users on users.id = project_dms.user_id
 where project_dms.sent_at is null and project_dms.abandoned_at is null

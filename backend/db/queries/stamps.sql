@@ -11,7 +11,7 @@ select * from stamp_ledger where user_id = $1 order by id desc;
 -- the tickets it was paid (see migration 43). Lock the owner first.
 insert into stamp_ledger (user_id, kind, amount, submission_id, created_by)
 select stamp_ledger.user_id, 'forfeit'::stamp_entry_kind, -sum(stamp_ledger.amount), stamp_ledger.submission_id,
-    sqlc.arg(created_by)::bigint
+    sqlc.narg(created_by)::bigint
 from stamp_ledger
 join submissions on submissions.id = stamp_ledger.submission_id
 where submissions.project_id = sqlc.arg(project_id)

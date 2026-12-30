@@ -41,6 +41,13 @@ insert into special_stamps (user_id, special_stamp_type_id, granted_by, seen_at)
 values ($1, $2, $3, null)
 returning *;
 
+-- name: GiveBoughtSpecialStamp :one
+-- The stamp a shop item comes with, for the order that bought it. It waits
+-- to be seen, like an admin's gift.
+insert into special_stamps (user_id, special_stamp_type_id, bought_with_order_id, seen_at)
+values ($1, $2, $3, null)
+returning *;
+
 -- name: MarkSpecialStampSeen :one
 update special_stamps set seen_at = coalesce(seen_at, now())
 where id = $1 and user_id = $2

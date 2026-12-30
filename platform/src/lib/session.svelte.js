@@ -1,6 +1,7 @@
 // The signed-in person, shared by every page. refresh() after anything that
 // changes their stamps or role.
 import { ApiError, get } from './api.js';
+import { setVisitor } from './analytics.js';
 
 export const session = $state({ me: null, loaded: false });
 
@@ -12,6 +13,7 @@ export async function refresh() {
 		session.me = null;
 	}
 	session.loaded = true;
+	setVisitor(session.me);
 	return session.me;
 }
 

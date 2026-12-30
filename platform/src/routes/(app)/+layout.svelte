@@ -9,7 +9,6 @@
 	import LandingPagePrompt from '#lib/LandingPagePrompt.svelte';
 	import PublicProfilesPrompt from '#lib/PublicProfilesPrompt.svelte';
 	import RailTrain from '#lib/RailTrain.svelte';
-	import EventPoll from '#lib/EventPoll.svelte';
 	import { rail, STATIONS } from '#lib/rail.svelte.js';
 	import { getAhead } from '#lib/ahead.js';
 
@@ -20,6 +19,14 @@
 	// Reviewing a ship takes the whole window: the page has its own slim bar
 	// instead of the site's.
 	const reviewing = $derived(page.route.id === '/(app)/review/[id]');
+	// Someone new picks up their ticket before they see Home. Only Home: a
+	// link to anything else (a stamp to claim, say) still goes where it says.
+	const unticketed = $derived(session.me?.onboarding === 'new' && page.url.pathname === '/home');
+	$effect(() => {
+		if (unticketed) goto('/start', { replace: true });
+	});
+	// While they're setting up, /start asks what these two dialogs do.
+	const settled = $derived(session.me?.onboarding === 'done');
 
 	// From the first move between pages on, the train rolls in when it appears.
 	beforeNavigate(() => {
@@ -49,18 +56,17 @@
 		<!-- The top bar doesn't wait to know who's signed in: it's there as
 		     soon as the page is, and fills in its right-hand side after. -->
 		<TopBar />
-		{#if session.me}
+		{#if session.me && !unticketed}
 			<!-- The train is the first thing on Home, Shop and Boxes, at the same
-			     place and size on each, so moving between them only slides it.
-			     On Home the departure-date poll opens above it, pushing it down;
-			     it stays mounted, folded, on the other two so it can animate. -->
-			{#if station}<EventPoll open={station === '/home'} />{/if}
+			     place and size on each, so moving between them only slides it. -->
 			{#if station}<RailTrain at={station} />{/if}
 			<main class="main">
 				{@render children()}
 			</main>
-			<PublicProfilesPrompt />
-			<LandingPagePrompt />
+			{#if settled}
+				<PublicProfilesPrompt />
+				<LandingPagePrompt />
+			{/if}
 			<DevPanel onchange={refresh} />
 		{/if}
 	{/if}

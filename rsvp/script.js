@@ -14,6 +14,13 @@ const status = document.getElementById('status')
 
 let sending = false
 
+// Plausible (see index.html). Never sends the email or name.
+const track = (name) => {
+  try {
+    window.plausible?.(name)
+  } catch {}
+}
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault()
   if (sending || scene.classList.contains('printed')) return
@@ -33,12 +40,14 @@ form.addEventListener('submit', async (event) => {
     if (!response.ok) throw new Error(`RSVP failed with ${response.status}`)
   } catch (err) {
     console.error(err)
+    track('RSVP Failed')
     error.hidden = false
     return
   } finally {
     sending = false
   }
 
+  track('RSVP')
   error.hidden = true
   emailInput.readOnly = true
   nameInput.readOnly = true

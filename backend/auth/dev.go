@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/scherepi/crossroads-backend/db"
@@ -76,13 +77,14 @@ func (a *Auth) DevLogin(w http.ResponseWriter, r *http.Request) {
 		_, err = a.Queries.SetUserRole(r.Context(), db.SetUserRoleParams{ID: user.ID, Role: role})
 	}
 	if err == nil && role != "" {
-		stages := cmp.Or(q.Get("stages"), "review,fraud,hq")
+		stages := strings.Split(cmp.Or(q.Get("stages"), "review,fraud,hq,hardware_fraud"), ",")
 		reviewer := role == db.UserRoleReviewer
 		_, err = a.Queries.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
-			ID:             user.ID,
-			CanReview:      reviewer && strings.Contains(stages, "review"),
-			CanFraudReview: reviewer && strings.Contains(stages, "fraud"),
-			CanHqReview:    reviewer && strings.Contains(stages, "hq"),
+			ID:                     user.ID,
+			CanReview:              reviewer && slices.Contains(stages, "review"),
+			CanFraudReview:         reviewer && slices.Contains(stages, "fraud"),
+			CanHqReview:            reviewer && slices.Contains(stages, "hq"),
+			CanHardwareFraudReview: reviewer && slices.Contains(stages, "hardware_fraud"),
 		})
 	}
 	var token string

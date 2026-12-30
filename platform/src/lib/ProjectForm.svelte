@@ -6,9 +6,11 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, get, peek } from './api.js';
+	import { event } from './analytics.js';
 	import { PROJECT_CATEGORIES, hours, inReview } from './format.js';
 	import ImageDrop from './ImageDrop.svelte';
 	import AssistantPrompt from './AssistantPrompt.svelte';
+	import { session } from './session.svelte.js';
 
 	let { project: projectProp = null } = $props();
 	// The form starts from the project once; edits live in the fields below.
@@ -54,6 +56,7 @@
 		if (!editing) for (const k of ['repo_url', 'demo_url', 'screenshot_url', 'category']) if (!body[k]) delete body[k];
 		try {
 			const saved = editing ? await api('PATCH', `/projects/${project.id}`, body) : await api('POST', '/projects', body);
+			if (!editing) event('Project Created', { kind: hardware ? 'hardware' : body.category || 'none' });
 			goto(`/projects/${saved.id}`);
 		} catch (err) {
 			error = err.message;
@@ -119,7 +122,7 @@
 			</div>
 		</section>
 
-		{#if !editing}<AssistantPrompt kind="create_project" />{/if}
+		{#if !editing && session.me?.assistants}<AssistantPrompt kind="create_project" />{/if}
 
 		<section class="card-grey stack">
 			<div class="f-label">Hackatime Project(s)</div>

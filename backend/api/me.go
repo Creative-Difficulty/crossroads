@@ -16,6 +16,9 @@ import (
 //     use, don't change.
 //   - "dms_enabled": whether Tickets, Please DMs them about their projects
 //     (dms.go).
+//   - "feedback_dms_enabled", "sent_back_dms_enabled": whether it DMs them,
+//     as a reviewer, HQ's feedback and reviews sent back to change
+//     (reviewfeedback.go).
 //   - "on_landing_page": whether they ride the landing page's trains
 //     (riders.go).
 func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
@@ -25,13 +28,15 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 		Name          optional[string] `json:"name"`
 		DMsEnabled    *bool            `json:"dms_enabled"`
 		OnLandingPage *bool            `json:"on_landing_page"`
+		FeedbackDMs   *bool            `json:"feedback_dms_enabled"`
+		SentBackDMs   *bool            `json:"sent_back_dms_enabled"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	settings := body.DMsEnabled != nil || body.OnLandingPage != nil
+	settings := body.DMsEnabled != nil || body.OnLandingPage != nil || body.FeedbackDMs != nil || body.SentBackDMs != nil
 	if !body.Name.Set && !settings {
-		respond.Error(w, http.StatusUnprocessableEntity, "Send what to change: name, dms_enabled or on_landing_page.")
+		respond.Error(w, http.StatusUnprocessableEntity, "Send what to change: name, dms_enabled, feedback_dms_enabled, sent_back_dms_enabled or on_landing_page.")
 		return
 	}
 	params := db.SetUserNameParams{ID: user.ID}
@@ -68,6 +73,7 @@ func (a *API) updateMe(w http.ResponseWriter, r *http.Request) {
 	if settings {
 		if updated, err = q.SetUserSettings(ctx, db.SetUserSettingsParams{
 			ID: user.ID, DmsEnabled: body.DMsEnabled, OnLandingPage: body.OnLandingPage,
+			FeedbackDmsEnabled: body.FeedbackDMs, SentBackDmsEnabled: body.SentBackDMs,
 		}); err != nil {
 			respond.ServerError(w, r, err)
 			return

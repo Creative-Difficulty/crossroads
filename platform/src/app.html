@@ -8,6 +8,47 @@
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 		<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,200..900;1,200..900&family=Crimson+Text:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&family=Cute+Font&family=Cutive+Mono&family=Doto:ROND,wght@0,400&display=swap" rel="stylesheet" />
+		<!-- Privacy-friendly analytics by Plausible. Custom events: #lib/analytics.js -->
+		<script async src="https://plausible.io/js/pa-lxEpsX1hVsOjIpxrMmHBB.js"></script>
+		<script>
+			window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
+			(function () {
+				// Ids and claim codes never leave the page: /projects/42 is sent as
+				// /projects/:id and /claim/<code> as /claim/:code. Query strings
+				// are dropped except campaign tags (utm_*, ref, source), so
+				// sources still show where people came from.
+				var KEEP = /^(utm_[a-z]+|ref|source)$/;
+				function scrub(href) {
+					try {
+						var u = new URL(href);
+						var path = u.pathname
+							.replace(/^\/claim\/[^/]+/, '/claim/:code')
+							.replace(/^\/assistant-actions\/[^/]+/, '/assistant-actions/:id')
+							.replace(/\/\d+(?=\/|$)/g, '/:id');
+						var q = new URLSearchParams();
+						u.searchParams.forEach(function (v, k) { if (KEEP.test(k)) q.set(k, v); });
+						var qs = q.toString();
+						return u.origin + path + (qs ? '?' + qs : '');
+					} catch (e) {
+						return href;
+					}
+				}
+				plausible.init({
+					outboundLinks: true,
+					fileDownloads: true,
+					formSubmissions: true,
+					customProperties: function () {
+						return window.__crossroadsVisitor || { role: 'unknown' };
+					},
+					transformRequest: function (payload) {
+						payload.u = scrub(payload.u);
+						// The referrer can be one of our own pages too.
+						if (payload.r && payload.r.indexOf(location.origin) === 0) payload.r = scrub(payload.r);
+						return payload;
+					}
+				});
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

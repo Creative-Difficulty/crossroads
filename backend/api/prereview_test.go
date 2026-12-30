@@ -207,7 +207,7 @@ func TestPrereviewsFromTheScript(t *testing.T) {
 	if status := send("GET", "secret", nil, &batch); status != http.StatusOK || len(batch.Ships) != 1 || batch.Ships[0].ID != ship {
 		t.Fatalf("batch: %d %+v", status, batch)
 	}
-	if !strings.Contains(batch.Instructions, "cloned in the current working directory") || !strings.Contains(batch.Ships[0].Context, "Project: p-U1") {
+	if !strings.Contains(batch.Instructions, "cloned for you") || !strings.Contains(batch.Ships[0].Context, "Project: p-U1") {
 		t.Errorf("the batch's instructions or context are off: %q", batch.Instructions[:80])
 	}
 	var saved prereviewSaved

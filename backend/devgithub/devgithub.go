@@ -13,7 +13,9 @@
 //	no-readme                  there's no README
 //	team                       someone else made a third of the commits
 //	cad                        only CAD models (a word of its own: not "arcade")
-//	pcb                        a KiCad board and its firmware
+//	pcb                        a KiCad board, its gerbers and firmware, with a
+//	                           picture in the README
+//	mesh                       only STL meshes: no CAD source, no PCB
 package devgithub
 
 import (
@@ -193,6 +195,9 @@ func (f *Fake) readme(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := fmt.Sprintf(readme, chi.URLParam(r, "repo"))
+	if words(r, "pcb") {
+		text += "\n![The board, assembled](renders/board.png)\n"
+	}
 	if has(r, "template") {
 		text = templateReadme
 	}
@@ -209,17 +214,26 @@ func (f *Fake) tree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	files := []string{"README.md", "src/main.ts", "src/app.ts", "package.json"}
-	switch words := strings.Split(strings.ToLower(chi.URLParam(r, "repo")), "-"); {
-	case slices.Contains(words, "cad"):
+	switch {
+	case words(r, "cad"):
 		files = []string{"README.md", "LICENSE", "models/body.step", "models/body.stl", "renders/front.png"}
-	case slices.Contains(words, "pcb"):
-		files = []string{"README.md", "pcb/board.kicad_pcb", "pcb/board.kicad_sch", "firmware/main.c", "case/case.stl"}
+	case words(r, "pcb"):
+		files = []string{"README.md", "pcb/board.kicad_pcb", "pcb/board.kicad_sch", "pcb/board.kicad_pro", "production/gerbers.zip",
+			"firmware/main.c", "case/case.stl", "case/case.f3d", "renders/board.png"}
+	case words(r, "mesh"):
+		files = []string{"README.md", "models/thing.stl", "models/thing-lid.stl"}
 	}
 	tree := []map[string]string{}
 	for _, file := range files {
 		tree = append(tree, map[string]string{"path": file, "type": "blob"})
 	}
 	respond.JSON(w, http.StatusOK, map[string]any{"tree": tree, "truncated": false})
+}
+
+// words is whether word is one of the words of the repo's name, split at
+// dashes: "cad" isn't in "arcade".
+func words(r *http.Request, word string) bool {
+	return slices.Contains(strings.Split(strings.ToLower(chi.URLParam(r, "repo")), "-"), word)
 }
 
 func hash(s string) uint32 {

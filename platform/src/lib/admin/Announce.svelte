@@ -274,7 +274,7 @@
 											<label class="field"><span>Path on Crossroads</span><input bind:value={button.page} placeholder="/projects/12" /></label>
 										{/if}
 										{#if button.target === 'stamp'}
-											<small class="muted">Each person can claim it once, while its supply lasts. Give a stamp type a claim code under Special stamp types.</small>
+											<small class="muted">Each person can claim it once, while its supply lasts. Give a stamp type a claim code under Stamps and boxes.</small>
 										{/if}
 										<div class="row">
 											<button type="button" class="link-btn small" onclick={() => block.buttons.splice(j, 1)}>Remove this button</button>

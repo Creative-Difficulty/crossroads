@@ -11,7 +11,7 @@ import (
 )
 
 const adminListOrders = `-- name: AdminListOrders :many
-select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at
+select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at, shop_items.featured, shop_items.special_stamp_type_id, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name
 from orders
 join shop_items on shop_items.id = orders.shop_item_id
 join users on users.id = orders.user_id
@@ -75,6 +75,8 @@ func (q *Queries) AdminListOrders(ctx context.Context, status *OrderStatus) ([]A
 			&i.ShopItem.TakesCoupons,
 			&i.ShopItem.DiscountPercent,
 			&i.ShopItem.DiscountEndsAt,
+			&i.ShopItem.Featured,
+			&i.ShopItem.SpecialStampTypeID,
 			&i.User.ID,
 			&i.User.HcaID,
 			&i.User.SlackID,
@@ -104,6 +106,13 @@ func (q *Queries) AdminListOrders(ctx context.Context, status *OrderStatus) ([]A
 			&i.User.ProfileHtml,
 			&i.User.Corkboard,
 			&i.User.ProfilePublicAt,
+			&i.User.CanHardwareFraudReview,
+			&i.User.FeedbackDmsEnabled,
+			&i.User.SentBackDmsEnabled,
+			&i.User.OnboardingStage,
+			&i.User.LegalNameCustomized,
+			&i.User.HcaFirstName,
+			&i.User.HcaLastName,
 		); err != nil {
 			return nil, err
 		}
@@ -259,33 +268,35 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 
 const createShopItem = `-- name: CreateShopItem :one
 insert into shop_items (kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, position, batch_size, batch_step,
-    emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
-returning id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at
+    emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+returning id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id
 `
 
 type CreateShopItemParams struct {
-	Kind              ShopItemKind
-	Name              string
-	Description       string
-	ImageUrl          *string
-	Price             int32
-	StipendCents      *int32
-	Stock             *int32
-	MaxPerUser        *int32
-	Active            bool
-	Position          int32
-	BatchSize         *int32
-	BatchStep         *int32
-	Emporium          bool
-	GrantCents        *int32
-	GrantCentsPerHour *int32
-	RegionRule        string
-	RegionCountries   []string
-	Category          *string
-	TakesCoupons      bool
-	DiscountPercent   *int32
-	DiscountEndsAt    *time.Time
+	Kind               ShopItemKind
+	Name               string
+	Description        string
+	ImageUrl           *string
+	Price              int32
+	StipendCents       *int32
+	Stock              *int32
+	MaxPerUser         *int32
+	Active             bool
+	Position           int32
+	BatchSize          *int32
+	BatchStep          *int32
+	Emporium           bool
+	GrantCents         *int32
+	GrantCentsPerHour  *int32
+	RegionRule         string
+	RegionCountries    []string
+	Category           *string
+	TakesCoupons       bool
+	DiscountPercent    *int32
+	DiscountEndsAt     *time.Time
+	Featured           bool
+	SpecialStampTypeID *int64
 }
 
 func (q *Queries) CreateShopItem(ctx context.Context, arg CreateShopItemParams) (ShopItem, error) {
@@ -311,6 +322,8 @@ func (q *Queries) CreateShopItem(ctx context.Context, arg CreateShopItemParams) 
 		arg.TakesCoupons,
 		arg.DiscountPercent,
 		arg.DiscountEndsAt,
+		arg.Featured,
+		arg.SpecialStampTypeID,
 	)
 	var i ShopItem
 	err := row.Scan(
@@ -338,6 +351,8 @@ func (q *Queries) CreateShopItem(ctx context.Context, arg CreateShopItemParams) 
 		&i.TakesCoupons,
 		&i.DiscountPercent,
 		&i.DiscountEndsAt,
+		&i.Featured,
+		&i.SpecialStampTypeID,
 	)
 	return i, err
 }
@@ -375,7 +390,7 @@ func (q *Queries) GetPriceLock(ctx context.Context, userID int64) (Order, error)
 }
 
 const getShopItem = `-- name: GetShopItem :one
-select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at from shop_items where id = $1
+select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id from shop_items where id = $1
 `
 
 func (q *Queries) GetShopItem(ctx context.Context, id int64) (ShopItem, error) {
@@ -406,12 +421,14 @@ func (q *Queries) GetShopItem(ctx context.Context, id int64) (ShopItem, error) {
 		&i.TakesCoupons,
 		&i.DiscountPercent,
 		&i.DiscountEndsAt,
+		&i.Featured,
+		&i.SpecialStampTypeID,
 	)
 	return i, err
 }
 
 const getTicket = `-- name: GetTicket :one
-select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at from shop_items where kind = 'ticket' and active order by position, id limit 1
+select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id from shop_items where kind = 'ticket' and active order by position, id limit 1
 `
 
 // The ticket the shop sells, which price locks apply to: the first active
@@ -444,6 +461,8 @@ func (q *Queries) GetTicket(ctx context.Context) (ShopItem, error) {
 		&i.TakesCoupons,
 		&i.DiscountPercent,
 		&i.DiscountEndsAt,
+		&i.Featured,
+		&i.SpecialStampTypeID,
 	)
 	return i, err
 }
@@ -463,7 +482,7 @@ func (q *Queries) HasTicket(ctx context.Context, userID int64) (bool, error) {
 }
 
 const listAllShopItems = `-- name: ListAllShopItems :many
-select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at from shop_items order by position, price, id
+select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id from shop_items order by position, price, id
 `
 
 func (q *Queries) ListAllShopItems(ctx context.Context) ([]ShopItem, error) {
@@ -500,6 +519,8 @@ func (q *Queries) ListAllShopItems(ctx context.Context) ([]ShopItem, error) {
 			&i.TakesCoupons,
 			&i.DiscountPercent,
 			&i.DiscountEndsAt,
+			&i.Featured,
+			&i.SpecialStampTypeID,
 		); err != nil {
 			return nil, err
 		}
@@ -512,7 +533,7 @@ func (q *Queries) ListAllShopItems(ctx context.Context) ([]ShopItem, error) {
 }
 
 const listEmporiumItems = `-- name: ListEmporiumItems :many
-select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at from shop_items where active and emporium order by position, price, id
+select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id from shop_items where active and emporium order by position, price, id
 `
 
 func (q *Queries) ListEmporiumItems(ctx context.Context) ([]ShopItem, error) {
@@ -549,6 +570,8 @@ func (q *Queries) ListEmporiumItems(ctx context.Context) ([]ShopItem, error) {
 			&i.TakesCoupons,
 			&i.DiscountPercent,
 			&i.DiscountEndsAt,
+			&i.Featured,
+			&i.SpecialStampTypeID,
 		); err != nil {
 			return nil, err
 		}
@@ -561,7 +584,7 @@ func (q *Queries) ListEmporiumItems(ctx context.Context) ([]ShopItem, error) {
 }
 
 const listOrders = `-- name: ListOrders :many
-select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at
+select orders.id, orders.user_id, orders.shop_item_id, orders.price, orders.status, orders.shipping_address, orders.notes, orders.created_at, orders.updated_at, orders.airtable_record_id, orders.airtable_synced_at, orders.locked_price, orders.quantity, orders.grant_cents, orders.hcb_grant_id, orders.hcb_manual_only, shop_items.id, shop_items.kind, shop_items.name, shop_items.description, shop_items.image_url, shop_items.price, shop_items.stipend_cents, shop_items.stock, shop_items.max_per_user, shop_items.active, shop_items.created_at, shop_items.updated_at, shop_items.position, shop_items.batch_size, shop_items.batch_step, shop_items.emporium, shop_items.grant_cents, shop_items.grant_cents_per_hour, shop_items.region_rule, shop_items.region_countries, shop_items.category, shop_items.takes_coupons, shop_items.discount_percent, shop_items.discount_ends_at, shop_items.featured, shop_items.special_stamp_type_id
 from orders
 join shop_items on shop_items.id = orders.shop_item_id
 where orders.user_id = $1
@@ -623,6 +646,8 @@ func (q *Queries) ListOrders(ctx context.Context, userID int64) ([]ListOrdersRow
 			&i.ShopItem.TakesCoupons,
 			&i.ShopItem.DiscountPercent,
 			&i.ShopItem.DiscountEndsAt,
+			&i.ShopItem.Featured,
+			&i.ShopItem.SpecialStampTypeID,
 		); err != nil {
 			return nil, err
 		}
@@ -635,7 +660,7 @@ func (q *Queries) ListOrders(ctx context.Context, userID int64) ([]ListOrdersRow
 }
 
 const listShopItems = `-- name: ListShopItems :many
-select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at from shop_items where active and not emporium order by position, price, id
+select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id from shop_items where active and not emporium order by position, price, id
 `
 
 // The shop: what's on sale, without the Emporium's.
@@ -673,6 +698,8 @@ func (q *Queries) ListShopItems(ctx context.Context) ([]ShopItem, error) {
 			&i.TakesCoupons,
 			&i.DiscountPercent,
 			&i.DiscountEndsAt,
+			&i.Featured,
+			&i.SpecialStampTypeID,
 		); err != nil {
 			return nil, err
 		}
@@ -749,7 +776,7 @@ func (q *Queries) LockOrder(ctx context.Context, id int64) (Order, error) {
 }
 
 const lockShopItem = `-- name: LockShopItem :one
-select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at from shop_items where id = $1 for update
+select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id from shop_items where id = $1 for update
 `
 
 func (q *Queries) LockShopItem(ctx context.Context, id int64) (ShopItem, error) {
@@ -780,12 +807,14 @@ func (q *Queries) LockShopItem(ctx context.Context, id int64) (ShopItem, error) 
 		&i.TakesCoupons,
 		&i.DiscountPercent,
 		&i.DiscountEndsAt,
+		&i.Featured,
+		&i.SpecialStampTypeID,
 	)
 	return i, err
 }
 
 const lockTicket = `-- name: LockTicket :one
-select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at from shop_items where kind = 'ticket' and active order by position, id limit 1 for update
+select id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id from shop_items where kind = 'ticket' and active order by position, id limit 1 for update
 `
 
 func (q *Queries) LockTicket(ctx context.Context) (ShopItem, error) {
@@ -816,6 +845,8 @@ func (q *Queries) LockTicket(ctx context.Context) (ShopItem, error) {
 		&i.TakesCoupons,
 		&i.DiscountPercent,
 		&i.DiscountEndsAt,
+		&i.Featured,
+		&i.SpecialStampTypeID,
 	)
 	return i, err
 }
@@ -871,7 +902,7 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 
 const setUserVerification = `-- name: SetUserVerification :one
 update users set verification_status = $2, ysws_eligible = $3 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage, legal_name_customized, hca_first_name, hca_last_name
 `
 
 type SetUserVerificationParams struct {
@@ -913,6 +944,13 @@ func (q *Queries) SetUserVerification(ctx context.Context, arg SetUserVerificati
 		&i.ProfileHtml,
 		&i.Corkboard,
 		&i.ProfilePublicAt,
+		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
+		&i.OnboardingStage,
+		&i.LegalNameCustomized,
+		&i.HcaFirstName,
+		&i.HcaLastName,
 	)
 	return i, err
 }
@@ -938,34 +976,36 @@ update shop_items set
     stipend_cents = $7, stock = $8, max_per_user = $9, active = $10, position = $11,
     batch_size = $12, batch_step = $13, emporium = $14, grant_cents = $15, grant_cents_per_hour = $16,
     region_rule = $17, region_countries = $18, category = $19, takes_coupons = $20,
-    discount_percent = $21, discount_ends_at = $22
+    discount_percent = $21, discount_ends_at = $22, featured = $23, special_stamp_type_id = $24
 where id = $1
-returning id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at
+returning id, kind, name, description, image_url, price, stipend_cents, stock, max_per_user, active, created_at, updated_at, position, batch_size, batch_step, emporium, grant_cents, grant_cents_per_hour, region_rule, region_countries, category, takes_coupons, discount_percent, discount_ends_at, featured, special_stamp_type_id
 `
 
 type UpdateShopItemParams struct {
-	ID                int64
-	Kind              ShopItemKind
-	Name              string
-	Description       string
-	ImageUrl          *string
-	Price             int32
-	StipendCents      *int32
-	Stock             *int32
-	MaxPerUser        *int32
-	Active            bool
-	Position          int32
-	BatchSize         *int32
-	BatchStep         *int32
-	Emporium          bool
-	GrantCents        *int32
-	GrantCentsPerHour *int32
-	RegionRule        string
-	RegionCountries   []string
-	Category          *string
-	TakesCoupons      bool
-	DiscountPercent   *int32
-	DiscountEndsAt    *time.Time
+	ID                 int64
+	Kind               ShopItemKind
+	Name               string
+	Description        string
+	ImageUrl           *string
+	Price              int32
+	StipendCents       *int32
+	Stock              *int32
+	MaxPerUser         *int32
+	Active             bool
+	Position           int32
+	BatchSize          *int32
+	BatchStep          *int32
+	Emporium           bool
+	GrantCents         *int32
+	GrantCentsPerHour  *int32
+	RegionRule         string
+	RegionCountries    []string
+	Category           *string
+	TakesCoupons       bool
+	DiscountPercent    *int32
+	DiscountEndsAt     *time.Time
+	Featured           bool
+	SpecialStampTypeID *int64
 }
 
 func (q *Queries) UpdateShopItem(ctx context.Context, arg UpdateShopItemParams) (ShopItem, error) {
@@ -992,6 +1032,8 @@ func (q *Queries) UpdateShopItem(ctx context.Context, arg UpdateShopItemParams) 
 		arg.TakesCoupons,
 		arg.DiscountPercent,
 		arg.DiscountEndsAt,
+		arg.Featured,
+		arg.SpecialStampTypeID,
 	)
 	var i ShopItem
 	err := row.Scan(
@@ -1019,6 +1061,8 @@ func (q *Queries) UpdateShopItem(ctx context.Context, arg UpdateShopItemParams) 
 		&i.TakesCoupons,
 		&i.DiscountPercent,
 		&i.DiscountEndsAt,
+		&i.Featured,
+		&i.SpecialStampTypeID,
 	)
 	return i, err
 }

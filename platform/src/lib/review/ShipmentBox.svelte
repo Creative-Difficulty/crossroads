@@ -240,4 +240,4 @@
 		.box:hover .shaker { animation: none; }
 		.open.animate * { animation-duration: 1ms !important; animation-delay: 0ms !important; }
 	}
-</style>
+</style>      

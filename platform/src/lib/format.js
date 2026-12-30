@@ -5,6 +5,16 @@ export function hours(seconds) {
 	return (Number.isInteger(h) ? h : h.toFixed(1)) + 'h';
 }
 
+// A position or length in real time, to the minute: "1h 05m", "12m".
+export function clock(seconds) {
+	const minutes = Math.round(seconds / 60), h = Math.floor(minutes / 60), m = minutes % 60;
+	return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+// How much a Lapse cut takes off (review/LapsePlayer.svelte): a stretch
+// from–to, or an overall deflation of seconds estimated for the timelapse.
+export const cutSeconds = (c) => (c.estimate ? c.seconds : c.to - c.from);
+
 export function date(iso) {
 	if (!iso) return '–';
 	return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

@@ -69,7 +69,8 @@ const listReviews = `-- name: ListReviews :many
 select
     d.id, d.created_at, d.kind, d.stage, d.seconds, d.submission_id,
     users.id as reviewer_id, users.name as reviewer_name,
-    projects.name as project_name, makers.name as maker_name, submissions.new_seconds,
+    projects.name as project_name, makers.name as maker_name,
+    makers.first_name as maker_first_name, makers.last_name as maker_last_name, submissions.new_seconds,
     (d.stage = 'pending' and exists (
         select 1 from ship_events later
         where later.submission_id = d.submission_id and later.kind = 'sent_back' and later.id > d.id
@@ -92,18 +93,20 @@ type ListReviewsParams struct {
 }
 
 type ListReviewsRow struct {
-	ID            int64
-	CreatedAt     time.Time
-	Kind          ShipEventKind
-	Stage         SubmissionStatus
-	Seconds       *int32
-	SubmissionID  int64
-	ReviewerID    int64
-	ReviewerName  string
-	ProjectName   string
-	MakerName     string
-	NewSeconds    int32
-	LaterSentBack bool
+	ID             int64
+	CreatedAt      time.Time
+	Kind           ShipEventKind
+	Stage          SubmissionStatus
+	Seconds        *int32
+	SubmissionID   int64
+	ReviewerID     int64
+	ReviewerName   string
+	ProjectName    string
+	MakerName      string
+	MakerFirstName string
+	MakerLastName  string
+	NewSeconds     int32
+	LaterSentBack  bool
 }
 
 // Every review in [starts, ends), oldest first, optionally by one person:
@@ -128,6 +131,8 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 			&i.ReviewerName,
 			&i.ProjectName,
 			&i.MakerName,
+			&i.MakerFirstName,
+			&i.MakerLastName,
 			&i.NewSeconds,
 			&i.LaterSentBack,
 		); err != nil {
@@ -244,9 +249,12 @@ select
     coalesce(sum(submissions.new_seconds) filter (where d.stage = 'pending'), 0)::bigint as seconds_first_reviewed,
     max(d.created_at)::timestamptz as last_review_at,
     -- What the dashboard and the bonuses count, in quarters: a soft reject
-    -- (a hard one its check softened included) is a quarter of a review,
-    -- and redos don't count. Same as ReviewPointsUpTo.
-    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+    -- (a hard one its check softened included) is a quarter of a review, a
+    -- final check (fraud check or HQ sign-off, since review_settings'
+    -- final_checks_half_from) half of one, and redos don't count. Same as
+    -- ReviewPointsUpTo.
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1
+        when d.stage in ('fraud_check', 'awaiting_hq') and d.created_at >= (select final_checks_half_from from review_settings) then 2 else 4 end)
         filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
 join users on users.id = d.actor_id
@@ -329,7 +337,8 @@ const reviewsPerDay = `-- name: ReviewsPerDay :many
 select
     to_char(d.created_at at time zone 'America/New_York', 'YYYY-MM-DD')::text as day,
     count(*)::bigint as reviews,
-    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1 else 4 end)
+    coalesce(sum(case when d.kind = 'rejection' and (not d.blocks_resubmit or (c.verdict is not null and c.verdict <> 'upheld')) then 1
+        when d.stage in ('fraud_check', 'awaiting_hq') and d.created_at >= (select final_checks_half_from from review_settings) then 2 else 4 end)
         filter (where not d.redo), 0)::bigint as quarters
 from ship_events d
 left join hard_reject_checks c on c.ship_event_id = d.id
@@ -434,7 +443,14 @@ func (q *Queries) ShipFunnel(ctx context.Context, arg ShipFunnelParams) (ShipFun
 const waitingByStage = `-- name: WaitingByStage :many
 
 with waiting as (
-    select s.id, s.status, projects.name as project_name,
+    select s.id, projects.name as project_name,
+        (case
+            when s.status = 'pending' and projects.hardware then 'hardware'
+            when s.status = 'pending' then 'review'
+            when s.status = 'fraud_check' and projects.hardware then 'hardware_fraud'
+            when s.status = 'fraud_check' then 'fraud'
+            else 'hq'
+        end)::text as stage,
         greatest(s.submitted_at, coalesce((
             select max(e.created_at) from ship_events e
             where e.submission_id = s.id and e.kind in ('approval', 'fraud_pass', 'sent_back', 'reopened', 'flagged')
@@ -443,37 +459,41 @@ with waiting as (
     join projects on projects.id = s.project_id
     where s.status in ('pending', 'fraud_check', 'awaiting_hq')
 ), oldest as (
-    select distinct on (w.status) w.status, w.id, w.project_name, w.entered_at
+    select distinct on (w.stage) w.stage, w.id, w.project_name, w.entered_at
     from waiting w
-    order by w.status, w.entered_at, w.id
+    order by w.stage, w.entered_at, w.id
 )
 select
-    w.status::text as stage,
+    w.stage::text as stage,
     count(*)::bigint as waiting,
     (percentile_cont(0.5) within group (order by extract(epoch from now() - w.entered_at)))::float8 as median_wait_seconds,
+    avg(extract(epoch from now() - w.entered_at))::float8 as average_wait_seconds,
     o.id as oldest_id,
     o.project_name as oldest_project,
     extract(epoch from now() - o.entered_at)::bigint as oldest_wait_seconds
 from waiting w
-join oldest o on o.status = w.status
-group by w.status, o.id, o.project_name, o.entered_at
-order by w.status
+join oldest o on o.stage = w.stage
+group by w.stage, o.id, o.project_name, o.entered_at
+order by w.stage
 `
 
 type WaitingByStageRow struct {
-	Stage             string
-	Waiting           int64
-	MedianWaitSeconds float64
-	OldestID          int64
-	OldestProject     string
-	OldestWaitSeconds int64
+	Stage              string
+	Waiting            int64
+	MedianWaitSeconds  float64
+	AverageWaitSeconds float64
+	OldestID           int64
+	OldestProject      string
+	OldestWaitSeconds  int64
 }
 
-// The review page's Review stats tab (api/reviewstats.go, reviewInsights).
-// What's waiting at each stage now: how many, the median wait and the
-// oldest. A ship's wait at a stage starts when it got there: its last
-// approval, pass, send-back, reopening or flag, or when it was shipped.
-// Stages with nothing waiting aren't listed.
+// The review page's Review stats tab and the admin page's (api/reviewstats.go,
+// reviewInsights).
+// What's waiting in each queue now: how many, the median and average wait
+// and the oldest. The first review and the fraud check are two queues each,
+// software (review, fraud) and hardware (hardware, hardware_fraud); then hq. A ship's wait at a stage starts
+// when it got there: its last approval, pass, send-back, reopening or flag,
+// or when it was shipped. Queues with nothing waiting aren't listed.
 func (q *Queries) WaitingByStage(ctx context.Context) ([]WaitingByStageRow, error) {
 	rows, err := q.db.Query(ctx, waitingByStage)
 	if err != nil {
@@ -487,6 +507,7 @@ func (q *Queries) WaitingByStage(ctx context.Context) ([]WaitingByStageRow, erro
 			&i.Stage,
 			&i.Waiting,
 			&i.MedianWaitSeconds,
+			&i.AverageWaitSeconds,
 			&i.OldestID,
 			&i.OldestProject,
 			&i.OldestWaitSeconds,

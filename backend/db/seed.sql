@@ -33,8 +33,8 @@ begin
     if current_setting('cluster_name') = 'pg-crossroads-db' then
         raise exception 'This is the production database. The seed only goes into development ones.';
     end if;
-    -- (Migration 60 makes the Stamp of Excellence type, so that one doesn't count.)
-    if exists (select 1 from special_stamp_types where not reviewer_award) or exists (select 1 from box_types)
+    -- (Migrations 61 and 77 make the Stamp of Excellence and Nothing types, so those don't count.)
+    if exists (select 1 from special_stamp_types where not reviewer_award and name <> 'Nothing') or exists (select 1 from box_types)
         or exists (select 1 from milestones) or exists (select 1 from shop_items)
         or exists (select 1 from projects join users on users.id = projects.user_id where users.hca_id like 'dev-%') then
         raise exception 'This database already has data. Reset it first (planning/DEVELOPMENT.md, "Fake data").';
@@ -86,6 +86,9 @@ on conflict (hca_id) do update set
     role = excluded.role,
     verification_status = excluded.verification_status,
     ysws_eligible = excluded.ysws_eligible;
+
+-- They've all been here a while, so none of them gets the new people's /start.
+update users set onboarding_stage = 'done' where hca_id like 'dev-%';
 
 -- Rita can decide every review stage. For a reviewer who can only do some,
 -- sign in with /dev/login?name=…&role=reviewer&stages=fraud (or hq).

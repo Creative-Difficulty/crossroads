@@ -139,7 +139,7 @@ func (a *API) projectExcellence(r *http.Request, q *db.Queries, projectID int64)
 // it. → 201 excellenceJSON; 409 if it already has one.
 func (a *API) awardExcellence(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
-	if p := permissionsOf(reviewer); !p.Review && !p.FraudReview && !p.HQReview {
+	if p := permissionsOf(reviewer); !p.any() {
 		respond.Error(w, http.StatusForbidden, "Only reviewers can award the Stamp of Excellence.")
 		return
 	}

@@ -2,8 +2,14 @@
 	// What people can choose for themselves (PATCH /me). Each setting saves as
 	// soon as it's changed. Their name is in the top bar: clicking it changes it.
 	import { api } from '#lib/api.js';
-	import { session, refresh } from '#lib/session.svelte.js';
+	import { session, refresh, isReviewer } from '#lib/session.svelte.js';
 	import AssistantSettings from '#lib/AssistantSettings.svelte';
+
+	// For reviewers, from Tickets, Please too.
+	const REVIEWER_DMS = [
+		['feedback_dms_enabled', 'DMs about review feedback', 'A Slack DM when HQ leaves you feedback on a review. It\'s on the review page either way.'],
+		['sent_back_dms_enabled', 'DMs about reviews sent back', 'A Slack DM when HQ or the fraud check sends a review back for you to change.']
+	];
 
 	let saving = $state('');
 	let error = $state('');
@@ -37,6 +43,24 @@
 		</label>
 		<p class="small muted">A Slack DM when a project of yours is approved, isn't, or can be shipped again.</p>
 	</div>
+	{#if isReviewer()}
+		<div class="card">
+			{#each REVIEWER_DMS as [setting, label, blurb]}
+				<div class="choice">
+					<label class="check">
+						<input
+							type="checkbox"
+							checked={session.me[setting]}
+							disabled={saving === setting}
+							onchange={(e) => save(setting, e.currentTarget.checked)}
+						/>
+						<span class="setting">{label}</span>
+					</label>
+					<p class="small muted">{blurb}</p>
+				</div>
+			{/each}
+		</div>
+	{/if}
 	<div class="card">
 		<label class="check">
 			<input
@@ -52,11 +76,14 @@
 			needs a picture you've put up yourself, not Slack's default.
 		</p>
 	</div>
-	<AssistantSettings />
+	{#if session.me.assistants}<AssistantSettings />{/if}
 </div>
 
 <style>
 	.settings { max-width: 760px; }
 	.settings p { margin: 0; }
 	.setting { font-size: 28px; }
+	/* Two settings in one card: each keeps its own words close. */
+	.choice { display: flex; flex-direction: column; gap: 8px; }
+	.choice + .choice { margin-top: 12px; }
 </style>

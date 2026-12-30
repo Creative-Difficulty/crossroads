@@ -27,7 +27,7 @@ import (
 // the maker sees, saying what it was before. Not a review: it isn't paid.
 func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
-	if p := permissionsOf(reviewer); !p.Review && !p.FraudReview && !p.HQReview {
+	if p := permissionsOf(reviewer); !p.any() {
 		respond.Error(w, http.StatusForbidden, "Only reviewers can change a project's details.")
 		return
 	}
@@ -36,13 +36,43 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		DemoURL       *string `json:"demo_url"`
-		ScreenshotURL *string `json:"screenshot_url"`
-		Category      *string `json:"category"`
-		Hardware      *bool   `json:"hardware"`
+		DemoURL        *string `json:"demo_url"`
+		ScreenshotURL  *string `json:"screenshot_url"`
+		Category       *string `json:"category"`
+		Hardware       *bool   `json:"hardware"`
+		FirstName      *string `json:"first_name"`
+		LastName       *string `json:"last_name"`
+		ResetLegalName bool    `json:"reset_legal_name"`
 	}
 	if !decode(w, r, &body) {
 		return
+	}
+	nameChanged := body.ResetLegalName || body.FirstName != nil || body.LastName != nil
+	var legalFirst, legalLast string
+	if nameChanged {
+		if !permissionsOf(reviewer).HQReview {
+			respond.Error(w, http.StatusForbidden, "Only HQ reviewers can change a maker's legal name.")
+			return
+		}
+		if body.ResetLegalName && (body.FirstName != nil || body.LastName != nil) {
+			respond.Error(w, http.StatusUnprocessableEntity, "Send either reset_legal_name or a new legal name, not both.")
+			return
+		}
+		if !body.ResetLegalName {
+			if body.FirstName == nil || body.LastName == nil {
+				respond.Error(w, http.StatusUnprocessableEntity, "Send both first_name and last_name.")
+				return
+			}
+			var ok bool
+			if legalFirst, ok = auth.CleanName(*body.FirstName); !ok {
+				respond.Error(w, http.StatusUnprocessableEntity, "Enter a first name under 50 characters.")
+				return
+			}
+			if legalLast, ok = auth.CleanName(*body.LastName); !ok {
+				respond.Error(w, http.StatusUnprocessableEntity, "Enter a last name under 50 characters.")
+				return
+			}
+		}
 	}
 	for _, v := range []*string{body.DemoURL, body.ScreenshotURL} {
 		if v != nil && strings.TrimSpace(*v) == "" {
@@ -144,6 +174,18 @@ func (a *API) reviewerEditProject(w http.ResponseWriter, r *http.Request) {
 		message := "A reviewer changed " + strings.Join(changes, " and ") + "."
 		if _, err := q.AddShipEvent(r.Context(), db.AddShipEventParams{SubmissionID: submissions[0].ID, Kind: db.ShipEventKindComment,
 			ActorID: &reviewer.ID, Stage: submissions[0].Status, Message: &message}); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+	}
+	if nameChanged {
+		var err error
+		if body.ResetLegalName {
+			_, err = q.ResetUserLegalName(r.Context(), found.UserID)
+		} else {
+			_, err = q.SetUserLegalName(r.Context(), db.SetUserLegalNameParams{ID: found.UserID, FirstName: legalFirst, LastName: legalLast})
+		}
+		if err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}

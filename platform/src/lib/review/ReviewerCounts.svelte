@@ -6,6 +6,7 @@
 	import { get } from '../api.js';
 	import { hours, slackProfile } from '../format.js';
 	import { ZONE } from './period.js';
+	import LegalName from './LegalName.svelte';
 
 	let { reviewers, query, base, canOpen = () => true } = $props();
 
@@ -93,7 +94,7 @@
 												<td>{STAGE[e.stage] ?? e.stage}</td>
 												<td>{DECISION[e.kind] ?? e.kind}</td>
 												<td><a href="/review/{e.submission_id}">#{e.submission_id}</a></td>
-												<td>{e.project_name} <span class="muted">by {e.maker_name}</span></td>
+												<td>{e.project_name} <span class="muted">by <LegalName first={e.maker_first_name} last={e.maker_last_name} /></span></td>
 												<td class="num">{hours(e.new_seconds)}</td>
 												<td class="num">{e.seconds == null ? '–' : hours(e.seconds)}</td>
 												<td>{#if e.later_sent_back}<span class="badge warn">Sent back later</span>{/if}</td>

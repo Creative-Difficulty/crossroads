@@ -1,5 +1,5 @@
 <script>
-	// The Orders tab's grants (Fulfilment.svelte), sent as HCB card grants
+	// The admin page's Shop → Grants, sent as HCB card grants
 	// (backend/api/hcbgrants.go): grants to check, the grant order queue, the
 	// grants sent, and the HCB connection and automatic sending.
 	import { onMount } from 'svelte';
@@ -118,7 +118,7 @@
 	{#if data}
 		<p class="small muted">
 			Grants go out as HCB card grants from <strong>{data.org}</strong>: one person's pending orders of one grant item make one card
-			grant, with that item's settings from the Shop items tab. HCB takes the money out of the org and emails the person straight away;
+			grant, with that item's settings from Shop items. HCB takes the money out of the org and emails the person straight away;
 			they make the card themselves.
 		</p>
 		{#if !data.available}

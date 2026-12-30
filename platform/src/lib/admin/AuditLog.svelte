@@ -86,7 +86,9 @@
 						? `from box #${d.box_id} (${d.box_type}, ${d.box_milestone ? `the ${d.box_milestone} milestone` : 'an admin gave it'})`
 						: d.source === 'claim'
 							? 'from a claim link'
-							: 'given by an admin';
+							: d.source === 'shop'
+								? `with ${d.item ?? 'a shop item'} (order #${d.order_id})`
+								: 'given by an admin';
 				return `${d.special_stamp_type} (${d.rarity}) ${from}`;
 			}
 			case 'special_stamp.used':

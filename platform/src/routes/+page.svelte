@@ -3,7 +3,7 @@
 	// crossroads-draft). Positions are design pixels; --u scales them to the viewport, and
 	// below about 780px wide the page stops shrinking and crops the sides instead.
 	// The film strips are film.svg, redrawn from the Figma strip without its colour bleed.
-	// "Get Started" goes to /signin.
+	// "Get Started" goes to /start.
 	import arrowUp from '#lib/assets/landing/arrow-up.svg';
 	import arrowDown from '#lib/assets/landing/arrow-down.svg';
 	import fadeLine from '#lib/assets/landing/fade-line.svg';
@@ -22,13 +22,12 @@
 	import Postcard from '#lib/Postcard.svelte';
 	import { fade } from 'svelte/transition';
 	import { goto } from '$app/navigation';
-	import { get, signIn, isDevMode } from '#lib/api.js';
+	import { get } from '#lib/api.js';
 	import { refresh } from '#lib/session.svelte.js';
 
-	// "Get Started": signed in goes home; signed out goes straight into Hack Club
-	// sign-in and comes back home. With the backend in DEV_MODE the real sign-in
-	// has no credentials, so it goes to /signin for the dev sign-in instead. The
-	// href stays /signin so the link still works without JavaScript.
+	// "Get Started": signed in goes home; signed out goes to /start, which has a
+	// few questions before signing in, and a way past them for anyone who's been
+	// here before. The href is /start too, so it works without JavaScript.
 	let starting = false;
 	async function getStarted(event) {
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
@@ -36,11 +35,9 @@
 		if (starting) return;
 		starting = true;
 		try {
-			if (await refresh()) return goto('/home');
-			if (await isDevMode()) return goto('/signin?next=%2Fhome');
-			signIn('/home');
+			goto((await refresh()) ? '/home' : '/start');
 		} catch {
-			goto('/signin');
+			goto('/start');
 		} finally {
 			starting = false;
 		}
@@ -354,7 +351,7 @@
 		</p>
 
 		<img class="line abs" src={arrowUp} alt="" style="--x: 841.113; --y: 664.17; --w: 29.887; --h: 5.774; --angle: 90deg" />
-		<a class="button centered" href="/signin" onclick={getStarted} style="--x: 856; --y: 688"><span>Get Started</span></a>
+		<a class="button centered" href="/start" onclick={getStarted} style="--x: 856; --y: 688"><span>Get Started</span></a>
 		<img class="drop-line" src={fadeLine} alt="" />
 
 		<!-- Everything under the first film strip flows down the page, so as the
@@ -398,7 +395,7 @@
 			<div class="tail">
 				{@render film(reels[1], 0)}
 				<img class="line abs" src={arrowDown} alt="" style="--x: 772.056; --y: 379.057; --w: 169.887; --h: 5.774; --angle: -90deg" />
-				<a class="button centered" href="/signin" onclick={getStarted} style="--x: 856; --y: 487"><span>Get Started</span></a>
+				<a class="button centered" href="/start" onclick={getStarted} style="--x: 856; --y: 487"><span>Get Started</span></a>
 				<p class="doto centered nowrap" style="--x: 856.5; --y: 684; --size: 16"><a href="https://forms.hackclub.com/bounty" target="_blank">Fulfillment Bounty</a> + <a href="https://hackclub.com/privacy-and-terms" target="_blank">Privacy and Terms</a></p>
 			</div>
 		</div>

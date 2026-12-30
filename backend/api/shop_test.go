@@ -193,7 +193,7 @@ func TestPhysicalItemsNeedAnAddress(t *testing.T) {
 	e := newEnv(t)
 	admin := e.newAdmin(t)
 	hoodie := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Hoodie", "price": 100})
-	stipend := e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "$50 travel stipend", "price": 100, "stipend_cents": 5000})
+	stipend := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "$50 travel stipend", "price": 100, "grant_cents": 5000, "grant_cents_per_hour": nil})
 	user := e.verifiedUser(t, admin, "U1", 1000)
 
 	if status, _ := e.buy(t, user, hoodie, nil); status != http.StatusUnprocessableEntity {
@@ -213,6 +213,91 @@ func TestPhysicalItemsNeedAnAddress(t *testing.T) {
 	if status, _ := e.buy(t, user, stipend, nil); status != http.StatusCreated {
 		t.Errorf("stipend: got %d, want 201", status)
 	}
+}
+
+func TestDigitalItemsWorkLikePhysicalOnes(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	game := e.newItem(t, admin, map[string]any{"kind": "digital", "name": "A game", "price": 100, "discount_percent": 10})
+	user := e.verifiedUser(t, admin, "U1", 1000)
+
+	if status, _ := e.buy(t, user, game, nil); status != http.StatusUnprocessableEntity {
+		t.Errorf("no address: got %d, want 422", status)
+	}
+	status, o := e.buy(t, user, game, address)
+	if status != http.StatusCreated || o.ShippingAddress["city"] != "Shelburne" || o.Price != 90 {
+		t.Errorf("with an address: got %d %+v", status, o)
+	}
+
+	// Physical and digital switch, even once bought; nothing else does.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "physical"}, nil)
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "digital"}, nil)
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(game.ID), map[string]any{"kind": "ticket", "max_per_user": 1, "discount_percent": nil}, nil)
+	grant := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Grant", "price": 100, "grant_cents": 500})
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(grant.ID), map[string]any{"kind": "digital", "grant_cents": nil}, nil)
+}
+
+func TestFeaturedItems(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	mug := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Mug", "price": 100})
+	var got struct {
+		Featured bool `json:"featured"`
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(mug.ID), map[string]any{"featured": true}, &got)
+	if !got.Featured {
+		t.Error("featured didn't stick")
+	}
+	var items []struct {
+		Featured bool `json:"featured"`
+	}
+	e.mustCall(t, admin, http.StatusOK, "GET", "/api/shop/items", nil, &items)
+	if len(items) != 1 || !items[0].Featured {
+		t.Errorf("the shop lists %+v", items)
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(mug.ID), map[string]any{"name": "Big mug"}, &got)
+	if !got.Featured {
+		t.Error("editing something else unfeatured it")
+	}
+}
+
+func TestItemsThatComeWithAStamp(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	var nothing stampType
+	e.mustCall(t, admin, http.StatusCreated, "POST", "/api/admin/special-stamp-types", map[string]any{"name": "Nothing", "rarity": "rare", "supply_cap": 1}, &nothing)
+	item := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Nothing", "price": 10, "special_stamp_type_id": nothing.ID})
+	user := e.verifiedUser(t, admin, "U1", 100)
+
+	var o struct {
+		ID           int64         `json:"id"`
+		SpecialStamp *specialStamp `json:"special_stamp"`
+	}
+	e.mustCall(t, user, http.StatusCreated, "POST", "/api/shop/items/"+itoa(item.ID)+"/orders", address, &o)
+	if o.SpecialStamp == nil || o.SpecialStamp.Type.Name != "Nothing" || o.SpecialStamp.SeenAt != nil {
+		t.Fatalf("the order came with %+v, want an unseen Nothing stamp", o.SpecialStamp)
+	}
+	var mine []specialStamp
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/special-stamps", nil, &mine)
+	if len(mine) != 1 || mine[0].ID != o.SpecialStamp.ID {
+		t.Errorf("their stamps are %+v", mine)
+	}
+
+	// Once the supply's gone, the order still goes through, without one.
+	o.SpecialStamp = nil
+	e.mustCall(t, user, http.StatusCreated, "POST", "/api/shop/items/"+itoa(item.ID)+"/orders", address, &o)
+	if o.SpecialStamp != nil {
+		t.Errorf("got a stamp past the supply cap: %+v", o.SpecialStamp)
+	}
+
+	// The stamp has to exist, and can't be the Stamp of Excellence.
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": 999999}, nil)
+	var award int64
+	if err := e.pool.QueryRow(context.Background(), "select id from special_stamp_types where reviewer_award").Scan(&award); err != nil {
+		t.Fatal(err)
+	}
+	e.mustCall(t, admin, http.StatusUnprocessableEntity, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": award}, nil)
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(item.ID), map[string]any{"special_stamp_type_id": nil}, nil)
 }
 
 func TestPhysicalItemsShipToTheHCAAddressByDefault(t *testing.T) {
@@ -280,7 +365,8 @@ func TestAdminShopItemRules(t *testing.T) {
 
 	for _, body := range []map[string]any{
 		{"kind": "ticket", "name": "Ticket", "price": 600, "max_per_user": 2},
-		{"kind": "stipend", "name": "Stipend", "price": 100},
+		{"kind": "stipend", "name": "Stipend", "price": 100, "stipend_cents": 500}, // a grant now
+		{"kind": "physical", "name": "Mug", "price": 100, "grant_cents_per_hour": 650},
 		{"kind": "physical", "name": "Mug", "price": 100, "stipend_cents": 500},
 		{"kind": "physical", "name": "Mug", "price": 0},
 		{"kind": "spaceship", "name": "Rocket", "price": 100},
@@ -314,7 +400,7 @@ func TestItemCategories(t *testing.T) {
 	}
 
 	keyboard := e.newItem(t, admin, map[string]any{"kind": "physical", "name": "Keyboard", "price": 300, "category": "peripherals"})
-	e.newItem(t, admin, map[string]any{"kind": "stipend", "name": "Travel stipend", "price": 300, "stipend_cents": 5000})
+	e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Travel stipend", "price": 300, "grant_cents": 5000, "grant_cents_per_hour": nil})
 	var items []shopItem
 	e.mustCall(t, user, http.StatusOK, "GET", "/api/shop/items", nil, &items)
 	if len(items) != 2 || items[0].Category == nil || *items[0].Category != "peripherals" || items[1].Category != nil {
@@ -346,4 +432,55 @@ func TestStampAdjustments(t *testing.T) {
 		t.Errorf("balance is %d, want -30", got)
 	}
 	e.mustCall(t, e.newReviewer(t), http.StatusForbidden, "POST", path, map[string]any{"amount": 50, "note": "x"}, nil)
+}
+
+// A grant without a rate, which is how they're made unless given one, costs
+// its price a piece, and pieces stack.
+func TestFixedPriceGrants(t *testing.T) {
+	e := newEnv(t)
+	admin := e.newAdmin(t)
+	user := e.verifiedUser(t, admin, "U1", 1000)
+	travel := e.newItem(t, admin, map[string]any{"kind": "grant", "name": "Travel stipend", "price": 300, "grant_cents": 20000, "stock": 5})
+
+	var items []struct {
+		ID                int64  `json:"id"`
+		Price             int    `json:"price"`
+		GrantCents        *int   `json:"grant_cents"`
+		GrantCentsPerHour *int   `json:"grant_cents_per_hour"`
+		Kind              string `json:"kind"`
+	}
+	e.mustCall(t, user, http.StatusOK, "GET", "/api/shop/items", nil, &items)
+	if len(items) != 1 || items[0].Price != 300 || items[0].GrantCents == nil || *items[0].GrantCents != 20000 || items[0].GrantCentsPerHour != nil {
+		t.Fatalf("shop lists %+v", items)
+	}
+
+	var o struct {
+		order
+		Quantity   int  `json:"quantity"`
+		GrantCents *int `json:"grant_cents"`
+	}
+	if status := e.call(t, user, "POST", "/api/shop/items/"+itoa(travel.ID)+"/orders", map[string]any{"quantity": 3}, &o); status != http.StatusCreated {
+		t.Fatalf("taking three: got %d %q", status, o.Error)
+	}
+	if o.Price != 900 || o.Quantity != 3 || o.GrantCents == nil || *o.GrantCents != 60000 || e.stamps(t, user) != 100 {
+		t.Errorf("three pieces: %+v, %d stamps left", o, e.stamps(t, user))
+	}
+
+	// Editing it keeps its price, unless it's given a rate.
+	var edited struct {
+		Price int `json:"price"`
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(travel.ID), map[string]any{"price": 350}, &edited)
+	if edited.Price != 350 {
+		t.Errorf("after setting the price: %+v", edited)
+	}
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(travel.ID), map[string]any{"grant_cents_per_hour": 1000}, &edited)
+	if edited.Price != 20000*e.api.StampsPerHour/1000 {
+		t.Errorf("with a rate of $10 an hour: %+v", edited)
+	}
+	// Taking the rate off again leaves the price it had, set by hand.
+	e.mustCall(t, admin, http.StatusOK, "PATCH", "/api/admin/shop-items/"+itoa(travel.ID), map[string]any{"grant_cents_per_hour": nil, "price": 400}, &edited)
+	if edited.Price != 400 {
+		t.Errorf("back to a set price: %+v", edited)
+	}
 }

@@ -38,6 +38,7 @@
 	--info: #6aa6f5;
 	--info-bg: #1d2a3d;
 	--danger: #ff6b55;
+	--new: #f2cf6c; /* something unread: the gold of the crossing sign and first place */
 
 	--radius: 24px;
 	/* One shape for the project postcard, shown and being edited. */
@@ -148,7 +149,6 @@ img { max-width: 100%; }
 .topbar .nav.active { opacity: 1; }
 .topbar .nav:hover { opacity: 1; text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
 .topbar .who { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; font-size: max(17px, calc(28 * var(--u))); }
-.topbar .who .links { display: flex; gap: 12px; font-size: 0.85em; }
 .topbar .who a, .topbar .who button { color: var(--muted); }
 
 /* ---------- Page frame ---------- */

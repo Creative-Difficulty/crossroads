@@ -58,6 +58,7 @@
 	const PERMS = [
 		['can_review', 'Review'],
 		['can_fraud_review', 'Fraud check'],
+		['can_hardware_fraud_review', 'Hardware fraud check'],
 		['can_hq_review', 'HQ sign-off']
 	];
 	function setPerm(u, key, value) {
@@ -96,7 +97,7 @@
 				tone: 'good',
 				text:
 					r.applied === 'now'
-						? `${r.user.name} is now ${ROLE_NAMES[r.user.role]}.${r.user.role === 'reviewer' && !r.user.can_fraud_review && !r.user.can_hq_review ? ' They can do first reviews; tick other stages in the table.' : ''}`
+						? `${r.user.name} is now ${ROLE_NAMES[r.user.role]}.${r.user.role === 'reviewer' && !r.user.can_fraud_review && !r.user.can_hardware_fraud_review && !r.user.can_hq_review ? ' They can do first reviews; tick other stages in the table.' : ''}`
 						: r.applied === 'on_sign_in'
 							? `${r.invite.email} will be ${ROLE_NAMES[r.invite.role]} when they first sign in.`
 							: `${email.trim()} hasn't signed in yet, and no role is waiting for them now.`

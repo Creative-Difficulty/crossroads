@@ -28,10 +28,12 @@ import (
 	"github.com/scherepi/crossroads-backend/devgithub"
 	"github.com/scherepi/crossroads-backend/devhackatime"
 	"github.com/scherepi/crossroads-backend/devhcb"
+	"github.com/scherepi/crossroads-backend/devlapse"
 	"github.com/scherepi/crossroads-backend/github"
 	"github.com/scherepi/crossroads-backend/hackatime"
 	"github.com/scherepi/crossroads-backend/hca"
 	"github.com/scherepi/crossroads-backend/hcb"
+	"github.com/scherepi/crossroads-backend/lapse"
 	"github.com/scherepi/crossroads-backend/linkcheck"
 	"github.com/scherepi/crossroads-backend/respond"
 	"github.com/scherepi/crossroads-backend/robert"
@@ -278,10 +280,21 @@ func main() {
 		})
 		hcbKey = api.HCBTokenKey(cmp.Or(os.Getenv("HCB_TOKEN_KEY"), hcbSecret))
 	}
+	// Lapse timelapses for reviewers: read-only, public and unlisted ones
+	// only, so it needs no key. LAPSE_PROGRAM_KEY, a program key from Lapse's
+	// admins with timelapse:read and admin:read, makes it find unlisted ones
+	// without the maker linking them. Dev mode fakes it (devlapse/), with a
+	// made-up key, so the real one never goes there.
+	lapseConfig := lapse.Config{BaseURL: os.Getenv("LAPSE_API_URL"), ProgramKey: os.Getenv("LAPSE_PROGRAM_KEY")}
+	if devMode {
+		lapseConfig.BaseURL = "http://localhost" + addr + "/dev/lapse"
+		lapseConfig.ProgramKey = "pk_lapse_dev"
+	}
 	apiRoutes := &api.API{
 		Pool:          pool,
 		Queries:       db.New(pool),
 		Hackatime:     hackatime.New(hackatimeConfig),
+		Lapse:         lapse.New(lapseConfig),
 		HCA:           hcaClient,
 		StampsPerHour: stampsPerHour,
 		Uploads:       uploadStore,
@@ -348,6 +361,8 @@ func main() {
 	go apiRoutes.RunReviewBonuses(ctx, time.Minute)
 	// New ships offered to the reviewers waiting for one (api/offers.go).
 	go apiRoutes.RunOffers(ctx, 2*time.Second)
+	// Hard rejects nobody checked in two days are upheld (api/hardrejects.go).
+	go apiRoutes.RunHardRejectAutoUphold(ctx, 10*time.Minute)
 	// Repo languages GitHub couldn't give when a project shipped, for the
 	// review queue's filter (api/languages.go).
 	go apiRoutes.RunRepoLanguages(ctx, 30*time.Minute)
@@ -403,6 +418,7 @@ func main() {
 		r.Get("/dev/login", a.DevLogin)
 		r.Mount("/dev/github", (&devgithub.Fake{Created: hoursStart.AddDate(0, 0, -30), HoursStart: hoursStart}).Routes())
 		r.Mount("/dev/hcb", devhcb.New().Routes())
+		r.Mount("/dev/lapse", devlapse.New().Routes())
 		r.Mount("/dev/hackatime", devhackatime.New(cmp.Or(os.Getenv("DEV_HACKATIME_FILE"), "data/devhackatime.json")).Routes())
 		r.With(auth.RequireUser).Post("/dev/box", apiRoutes.DevGrantBox)
 		r.With(auth.RequireUser).Post("/dev/stamp", apiRoutes.DevGiveStamp)

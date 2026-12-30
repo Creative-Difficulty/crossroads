@@ -5,8 +5,9 @@
 	// /review/hard-rejects, backend/api/hardrejects.go.
 	import { get } from '#lib/api.js';
 	import { hours, date } from '#lib/format.js';
-	import { STAGES } from '#lib/review.js';
+	import { STAGES, legalName } from '#lib/review.js';
 	import HardRejectActions from '#lib/review/HardRejectActions.svelte';
+	import LegalName from '#lib/review/LegalName.svelte';
 
 	let items = $state(null);
 	let error = $state('');
@@ -25,7 +26,8 @@
 <div class="stack">
 	<p class="small muted">
 		A reviewer's hard reject waits here until HQ or an admin checks it. Until then nothing happens to the project, and its maker sees it as
-		still in review.
+		still in review. If an admin has turned it on in the review settings, one nobody checks within 2 days is agreed with
+		automatically.
 	</p>
 	{#if error}<p class="callout warn small" role="alert">{error}</p>{/if}
 
@@ -37,7 +39,7 @@
 						<div class="what">
 							<div class="head">
 								<a href="/review/{i.submission_id}">{i.project_name}</a>
-								<span class="small muted">by {i.owner_name} · {hours(i.new_seconds)} claimed</span>
+								<span class="small muted">by <LegalName first={i.owner_first_name} last={i.owner_last_name} /> · {hours(i.new_seconds)} claimed</span>
 								{#if !i.held}<span class="badge warn small" title="Made before hard reject checks existed, so it already took effect.">Already in effect</span>{/if}
 								{#if i.shipped_again}<span class="badge small">Shipped again since</span>{/if}
 							</div>
@@ -48,7 +50,7 @@
 							{#if i.feedback}<p class="small"><span class="muted">To the maker:</span> {i.feedback}</p>{/if}
 						</div>
 						<div class="act">
-							<HardRejectActions submissionId={i.submission_id} projectName={i.project_name} ownerName={i.owner_name} held={i.held} forfeited={i.forfeited_stamps} onchange={load} />
+							<HardRejectActions submissionId={i.submission_id} projectName={i.project_name} ownerName={legalName(i.owner_first_name, i.owner_last_name) || undefined} held={i.held} forfeited={i.forfeited_stamps} onchange={load} />
 							<a class="btn small ghost" href="/review/{i.submission_id}">Open the ship</a>
 						</div>
 					</li>

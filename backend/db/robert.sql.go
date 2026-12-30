@@ -211,15 +211,18 @@ func (q *Queries) LockRobertProject(ctx context.Context, submissionID int64) (Ro
 const queueRobertProjects = `-- name: QueueRobertProjects :exec
 
 insert into robert_projects (submission_id)
-select id from submissions where status = 'fraud_check'
+select s.id from submissions s join projects p on p.id = s.project_id
+where s.status = 'fraud_check' and not p.hardware
 on conflict (submission_id) do update set closed_at = null, check_at = now()
 where robert_projects.closed_at is not null
 `
 
 // Robert (Primary Reviews), Hack Club's Fraud Squad (api/robert.go).
-// Every ship at the fraud check gets a row, to go to Robert. A ship back at
-// the fraud check after being sent back already has one; if it was closed
-// when the ship was decided, and that was undone, it's opened again.
+// Every software ship at the fraud check gets a row, to go to Robert. A ship
+// back at the fraud check after being sent back already has one; if it was
+// closed when the ship was decided, and that was undone, it's opened again.
+// Hardware ships never go: the Fraud Squad doesn't take hardware, so they
+// have a fraud queue of their own (stages.go).
 func (q *Queries) QueueRobertProjects(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, queueRobertProjects)
 	return err

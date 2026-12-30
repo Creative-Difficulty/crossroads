@@ -126,7 +126,7 @@ export function buttonUrl(button, { publicUrl, stampTypes }) {
 	if (button.target === 'stamp') {
 		const type = stampTypes.find((t) => t.id === button.stampTypeId);
 		if (!type) return { problem: 'pick the stamp it gives.' };
-		if (!type.claim_code) return { problem: `${type.name} has no claim code. Give it one under Special stamp types.` };
+		if (!type.claim_code) return { problem: `${type.name} has no claim code. Give it one under Stamps and boxes.` };
 		return { url: `${publicUrl}/claim/${type.claim_code}` };
 	}
 	const url = button.url.trim();

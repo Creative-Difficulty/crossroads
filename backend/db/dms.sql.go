@@ -143,7 +143,12 @@ func (q *Queries) ListProjectDMs(ctx context.Context, projectID int64) ([]Projec
 }
 
 const listProjectDMsToSend = `-- name: ListProjectDMsToSend :many
-select project_dms.id, project_dms.user_id, project_dms.project_id, project_dms.submission_id, project_dms.kind, project_dms.text, project_dms.created_at, project_dms.attempts, project_dms.error, project_dms.next_try_at, project_dms.sent_at, project_dms.channel_id, project_dms.message_ts, project_dms.abandoned_at, users.slack_id, users.name, users.dms_enabled
+select project_dms.id, project_dms.user_id, project_dms.project_id, project_dms.submission_id, project_dms.kind, project_dms.text, project_dms.created_at, project_dms.attempts, project_dms.error, project_dms.next_try_at, project_dms.sent_at, project_dms.channel_id, project_dms.message_ts, project_dms.abandoned_at, users.slack_id, users.name,
+    (case project_dms.kind
+        when 'review_feedback' then users.feedback_dms_enabled
+        when 'review_sent_back' then users.sent_back_dms_enabled
+        else users.dms_enabled
+    end)::boolean as dms_enabled
 from project_dms
 join users on users.id = project_dms.user_id
 where project_dms.sent_at is null and project_dms.abandoned_at is null
@@ -160,7 +165,7 @@ type ListProjectDMsToSendRow struct {
 }
 
 // DMs due a try, oldest first, with who they're for and whether they want
-// them.
+// them: the ones for reviewers have settings of their own.
 func (q *Queries) ListProjectDMsToSend(ctx context.Context) ([]ListProjectDMsToSendRow, error) {
 	rows, err := q.db.Query(ctx, listProjectDMsToSend)
 	if err != nil {

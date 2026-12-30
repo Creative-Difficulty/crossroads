@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { api } from '#lib/api.js';
+	import { event } from '#lib/analytics.js';
 
 	let claimed = $state(null);
 	let error = $state('');
@@ -12,6 +13,7 @@
 	onMount(async () => {
 		try {
 			claimed = await api('POST', '/special-stamps/claims', { code: page.params.code });
+			event('Stamp Claimed');
 		} catch (e) {
 			error = e.message;
 		}

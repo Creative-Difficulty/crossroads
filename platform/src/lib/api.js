@@ -2,6 +2,8 @@
 // Every error the backend returns is written for people, so pages show
 // err.message as is. See planning/INTEGRATING.md, section 3.
 
+import { event, signInStarted } from './analytics.js';
+
 export class ApiError extends Error {
 	constructor(status, message) {
 		super(message);
@@ -96,10 +98,12 @@ export async function uploadImage(file) {
 
 // Sign-in is a full-page redirect through Hack Club Auth.
 export function signIn(next = '/home') {
+	signInStarted(location.pathname.split('/')[1] || 'landing');
 	location.href = '/auth/login?next=' + encodeURIComponent(next);
 }
 
 export async function signOut() {
+	event('Signed Out');
 	await fetch('/auth/logout', { method: 'POST' });
 	location.href = '/';
 }

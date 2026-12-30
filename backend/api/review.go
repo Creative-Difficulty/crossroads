@@ -90,7 +90,9 @@ type queueItemJSON struct {
 	RepoLanguage      *string    `json:"repo_language"` // null if GitHub hasn't said
 	Hardware          bool       `json:"hardware"`
 	UserID            int64      `json:"user_id"`
-	UserName          string     `json:"user_name"`
+	UserName          string     `json:"user_name"`  // can be one they chose
+	FirstName         string     `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName          string     `json:"last_name"`
 	SlackID           *string    `json:"slack_id"`
 	Status            string     `json:"status"`
 	HackatimeProjects []string   `json:"hackatime_projects"`
@@ -123,10 +125,11 @@ type returnedJSON struct {
 }
 
 type queueCountsJSON struct {
-	Review   int64 `json:"review"` // software ships waiting for a reviewer
-	Hardware int64 `json:"hardware"`
-	Fraud    int64 `json:"fraud"`
-	HQ       int64 `json:"hq"`
+	Review        int64 `json:"review"` // software ships waiting for a reviewer
+	Hardware      int64 `json:"hardware"`
+	Fraud         int64 `json:"fraud"` // software ships at the fraud check
+	HardwareFraud int64 `json:"hardware_fraud"`
+	HQ            int64 `json:"hq"`
 }
 
 func (a *API) queueCounts(r *http.Request) (queueCountsJSON, error) {
@@ -138,6 +141,8 @@ func (a *API) queueCounts(r *http.Request) (queueCountsJSON, error) {
 			counts.Hardware += row.Count
 		case row.Status == db.SubmissionStatusPending:
 			counts.Review += row.Count
+		case row.Status == db.SubmissionStatusFraudCheck && row.Hardware:
+			counts.HardwareFraud += row.Count
 		case row.Status == db.SubmissionStatusFraudCheck:
 			counts.Fraud += row.Count
 		case row.Status == db.SubmissionStatusAwaitingHq:
@@ -148,21 +153,25 @@ func (a *API) queueCounts(r *http.Request) (queueCountsJSON, error) {
 }
 
 // stageParam reads a queue name: "review" (software ships waiting for a
-// reviewer), "hardware" (hardware ones), "fraud" or "hq". hardware says which
-// of the first two it is, and is nil for the later stages, which hold both.
-// If ok is false, it has already responded.
+// reviewer), "hardware" (hardware ones), "fraud" (software ships at the fraud
+// check), "hardware_fraud" (hardware ones) or "hq". hardware says which kind
+// of ship the queue holds, and is nil for HQ's, which holds both. If ok is
+// false, it has already responded.
 func stageParam(w http.ResponseWriter, name string) (status db.SubmissionStatus, hardware *bool, ok bool) {
 	switch name {
 	case "", "review":
 		return db.SubmissionStatusPending, new(false), true
 	case "hardware":
 		return db.SubmissionStatusPending, new(true), true
+	case "fraud":
+		return db.SubmissionStatusFraudCheck, new(false), true
+	case "hardware_fraud":
+		return db.SubmissionStatusFraudCheck, new(true), true
+	case "hq":
+		return db.SubmissionStatusAwaitingHq, nil, true
 	}
-	status, ok = stageStatuses[name]
-	if !ok {
-		respond.Error(w, http.StatusUnprocessableEntity, `stage has to be "review", "hardware", "fraud" or "hq".`)
-	}
-	return status, nil, ok
+	respond.Error(w, http.StatusUnprocessableEntity, `stage has to be "review", "hardware", "fraud", "hardware_fraud" or "hq".`)
+	return "", nil, false
 }
 
 // reviewQueue is GET /review/queue?stage=review|hardware|fraud|hq: the ships
@@ -199,6 +208,8 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 			Hardware:          row.Hardware,
 			UserID:            row.UserID,
 			UserName:          row.UserName,
+			FirstName:         row.FirstName,
+			LastName:          row.LastName,
 			SlackID:           row.SlackID,
 			Status:            string(row.Status),
 			HackatimeProjects: row.HackatimeProjects,
@@ -262,8 +273,8 @@ func (a *API) claimNext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !permissionsOf(reviewer).canDecide(status) {
-		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabels[status]+".")
+	if !permissionsOf(reviewer).canDecide(status, hardware != nil && *hardware) {
+		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabel(status, hardware != nil && *hardware)+".")
 		return
 	}
 	s, err := a.Queries.ClaimNextSubmission(r.Context(), db.ClaimNextSubmissionParams{
@@ -307,8 +318,8 @@ func (a *API) claimSubmission(w http.ResponseWriter, r *http.Request) {
 	case !inReview(row.Submission.Status):
 		respond.Error(w, http.StatusConflict, "This submission has already been "+string(row.Submission.Status)+".")
 		return
-	case !permissionsOf(reviewer).canDecide(row.Submission.Status):
-		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabels[row.Submission.Status]+".")
+	case !permissionsOf(reviewer).canDecide(row.Submission.Status, row.Project.Hardware):
+		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabel(row.Submission.Status, row.Project.Hardware)+".")
 		return
 	}
 	if row.Submission.Offering && row.Submission.Status == db.SubmissionStatusPending {
@@ -415,13 +426,16 @@ func (a *API) skipSubmission(w http.ResponseWriter, r *http.Request) {
 }
 
 type reviewUserJSON struct {
-	ID                 int64   `json:"id"`
-	Name               string  `json:"name"`
-	Email              string  `json:"email"`
-	SlackID            *string `json:"slack_id"`
-	VerificationStatus string  `json:"verification_status"`
-	YSWSEligible       bool    `json:"ysws_eligible"`
-	ReviewerNote       *string `json:"reviewer_note"`
+	ID                  int64   `json:"id"`
+	Name                string  `json:"name"`       // can be one they chose
+	FirstName           string  `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName            string  `json:"last_name"`
+	LegalNameCustomized bool    `json:"legal_name_customized"`
+	Email               string  `json:"email"`
+	SlackID             *string `json:"slack_id"`
+	VerificationStatus  string  `json:"verification_status"`
+	YSWSEligible        bool    `json:"ysws_eligible"`
+	ReviewerNote        *string `json:"reviewer_note"`
 	// Whether they're in the Smugglers' Emporium, and why, so an admin can
 	// let them in for a project worth it.
 	InEmporium   bool    `json:"in_emporium"`
@@ -429,12 +443,14 @@ type reviewUserJSON struct {
 }
 
 type sharedLinkProjectJSON struct {
-	ID       int64   `json:"id"`
-	Name     string  `json:"name"`
-	RepoURL  *string `json:"repo_url"`
-	DemoURL  *string `json:"demo_url"`
-	UserID   int64   `json:"user_id"`
-	UserName string  `json:"user_name"`
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	RepoURL   *string `json:"repo_url"`
+	DemoURL   *string `json:"demo_url"`
+	UserID    int64   `json:"user_id"`
+	UserName  string  `json:"user_name"`
+	FirstName string  `json:"first_name"` // legal, from Hack Club Auth (see reviewUserJSON)
+	LastName  string  `json:"last_name"`
 }
 
 type reviewHackatimeJSON struct {
@@ -656,8 +672,8 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		cantDecide = "It's been " + string(s.Status) + "."
 	case row.User.ID == viewer.ID:
 		cantDecide = "It's your own project."
-	case !permissionsOf(viewer).canDecide(s.Status):
-		cantDecide = "You can't decide ships at " + stageLabels[s.Status] + "."
+	case !permissionsOf(viewer).canDecide(s.Status, row.Project.Hardware):
+		cantDecide = "You can't decide ships at " + stageLabel(s.Status, row.Project.Hardware) + "."
 	case s.Offering && s.Status == db.SubmissionStatusPending && claim == nil:
 		cantDecide = assigningMessage
 	case claim != nil && claim.UserID != viewer.ID:
@@ -679,6 +695,11 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		ProjectsSharingLinks []sharedLinkProjectJSON `json:"projects_sharing_links"`
 		Hackatime            *reviewHackatimeJSON    `json:"hackatime"`
 		HackatimeError       string                  `json:"hackatime_error,omitempty"`
+		// The project's Lapse timelapses (lapse.go).
+		Lapse *lapseReportJSON `json:"lapse"`
+		// A hardware project's design files and bill of materials
+		// (hardwarechecks.go); null for software, and when GitHub couldn't say.
+		Hardware *hardwareReportJSON `json:"hardware"`
 		// The repo on GitHub, and its commits during this ship; null when the
 		// repo isn't on GitHub, or GitHub couldn't be asked (GitHubError).
 		GitHub      *github.Report `json:"github"`
@@ -723,7 +744,9 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		Project:       project,
 		ResubmitBlock: block,
 		User: reviewUserJSON{
-			ID: row.User.ID, Name: row.User.Name, Email: row.User.Email, SlackID: row.User.SlackID,
+			ID: row.User.ID, Name: row.User.Name, FirstName: row.User.FirstName, LastName: row.User.LastName,
+			LegalNameCustomized: row.User.LegalNameCustomized,
+			Email:               row.User.Email, SlackID: row.User.SlackID,
 			VerificationStatus: row.User.VerificationStatus, YSWSEligible: row.User.YswsEligible, ReviewerNote: row.User.ReviewerNote,
 			InEmporium: row.User.InEmporium(), EmporiumNote: row.User.EmporiumNote,
 		},
@@ -732,6 +755,8 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		ProjectsSharingLinks:   report.SharedLinks,
 		Hackatime:              report.Hackatime,
 		HackatimeError:         report.HackatimeError,
+		Lapse:                  report.Lapse,
+		Hardware:               report.Hardware,
 		GitHub:                 report.GitHub,
 		GitHubError:            report.GitHubError,
 		UnifiedRecords:         report.Unified,
@@ -786,6 +811,8 @@ func (a *API) reviewSubmission(w http.ResponseWriter, r *http.Request) {
 		respondProblem(w, r, err)
 		return
 	}
+	// The ship that takes the hardware queue under the bank's line unlocks it.
+	a.UnlockHardwareBanks(r.Context())
 	boxes := []boxJSON{}
 	for _, b := range out.Boxes {
 		boxes = append(boxes, toBoxJSON(b, nil))

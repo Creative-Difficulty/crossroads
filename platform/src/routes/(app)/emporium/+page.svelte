@@ -5,6 +5,7 @@
 	// here or in the shop: an item's emporium flag says which.
 	import { onMount } from 'svelte';
 	import { api, get, peek } from '#lib/api.js';
+	import { event } from '#lib/analytics.js';
 	import { session, refresh } from '#lib/session.svelte.js';
 	import { stampHours, homeCountry } from '#lib/format.js';
 	import StampIcon from '#lib/StampIcon.svelte';
@@ -19,6 +20,8 @@
 	let dialog;
 	let pending = $state(null); // { item, pieces }
 	let other = $state(null); // a different address for physical items; null ships to the Hack Club one
+	// Digital items are sold just like physical ones.
+	const shipped = (item) => item.kind === 'physical' || item.kind === 'digital';
 	let dialogError = $state('');
 	let buying = $state(false);
 	let pieces = $state({}); // grant id -> pieces chosen
@@ -48,7 +51,9 @@
 	const goods = $derived((items ?? []).filter((i) => i.kind !== 'grant'));
 	// When every grant pays the same, the rate is said once, over them all.
 	const sharedRate = $derived(
-		grants.length > 0 && grants.every((g) => g.grant_cents_per_hour === grants[0].grant_cents_per_hour && g.grant_cents === grants[0].grant_cents)
+		grants.length > 0 &&
+			grants[0].grant_cents_per_hour != null &&
+			grants.every((g) => g.grant_cents_per_hour === grants[0].grant_cents_per_hour && g.grant_cents === grants[0].grant_cents)
 			? grants[0]
 			: null
 	);
@@ -63,8 +68,9 @@
 		'$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
 	// What n pieces of a grant cost: the stamps for the approved hours they're
-	// worth, rounded up, as the backend charges (api/shop.go grantPrice).
-	const grantPrice = (g, n) => Math.ceil((n * g.grant_cents * rate) / g.grant_cents_per_hour);
+	// worth, rounded up, or, for a grant without a rate, its price a piece, as
+	// the backend charges (api/shop.go grantPrice).
+	const grantPrice = (g, n) => (g.grant_cents_per_hour == null ? n * g.price : Math.ceil((n * g.grant_cents * rate) / g.grant_cents_per_hour));
 	// The most pieces they could get now: what they can afford, what's left, and 200 at once.
 	function mostPieces(g) {
 		let n = Math.min(200, g.stock ?? 200);
@@ -91,7 +97,7 @@
 		// full is the price before the item's discount and a discount stamp: a grant's stamp takes 10% off the whole order.
 		const full = item.kind === 'grant' ? grantPrice(item, n) : fullPrice(item);
 		pending = { item, pieces: n, full, price: item.kind === 'grant' ? couponPrice(item, full) : item.price };
-		other = item.kind === 'physical' && !session.me.address ? blank() : null;
+		other = shipped(item) && !session.me.address ? blank() : null;
 		dialogError = '';
 		message = null;
 		dialog.showModal();
@@ -103,8 +109,9 @@
 		dialogError = '';
 		buying = true;
 		try {
-			const body = item.kind === 'grant' ? { quantity: n } : item.kind === 'physical' && other ? { shipping_address: other } : undefined;
+			const body = item.kind === 'grant' ? { quantity: n } : shipped(item) && other ? { shipping_address: other } : undefined;
 			const order = await api('POST', `/shop/items/${item.id}/orders`, body);
+			event('Shop Order', { store: 'emporium', kind: item.kind ?? 'item', item: item.name });
 			message = {
 				tone: 'good',
 				text:
@@ -112,6 +119,7 @@
 						? `Done: a ${dollars(order.grant_cents)} grant (order #${order.id}). We'll be in touch about getting it to you. Track it in My orders.`
 						: `Ordered ${item.name} (order #${order.id}). Track it in My orders.`
 			};
+			if (order.special_stamp) message.text += ` It came with the ${order.special_stamp.type.name} stamp: open it on Home.`;
 			dialog.close();
 			await Promise.all([load(), refresh(), coupons.load()]);
 		} catch (err) {
@@ -175,11 +183,12 @@
 			{@const cost = couponPrice(g, full)}
 			{@const reason = soldOutReason(g)}
 			<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
-			<li class="grant" aria-labelledby="grant-{g.id}" data-coupon-item={takesCoupons(g) && !g.coupon ? g.id : undefined} class:coupon-over={coupons.drag?.over === g.id}>
+			<li class="grant" class:sold-out={g.stock === 0} aria-labelledby="grant-{g.id}" data-coupon-item={takesCoupons(g) && !g.coupon ? g.id : undefined} class:coupon-over={coupons.drag?.over === g.id}>
 				<div class="grant-text">
 					<CouponSpot {coupons} item={g} />
 					<h3 id="grant-{g.id}">{g.name}</h3>
-					{#if !sharedRate}<p class="rate"><b>{dollars(g.grant_cents_per_hour)}</b> for every approved hour, in {dollars(g.grant_cents)} pieces.</p>{/if}
+					{#if g.grant_cents_per_hour == null}<p class="rate"><b>{dollars(g.grant_cents)}</b> for {g.price} stamps, as many as you like.</p>
+					{:else if !sharedRate}<p class="rate"><b>{dollars(g.grant_cents_per_hour)}</b> for every approved hour, in {dollars(g.grant_cents)} pieces.</p>{/if}
 					{#if g.description}<p class="muted">{g.description}</p>{/if}
 					{#if g.stock != null}<p class="small muted">{dollars(g.stock * g.grant_cents)} left in the pot.</p>{/if}
 				</div>
@@ -227,7 +236,7 @@
 						{@const reason = soldOutReason(item)}
 						{@const short = item.price - stamps}
 						<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
-						<li data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+						<li class:sold-out={item.stock === 0} data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
 							<div class="thumb-spot">
 								<div class="thumb">{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}</div>
 								<CouponSpot {coupons} {item} />
@@ -274,13 +283,13 @@
 			</dl>
 			{#if item.coupon}<p class="small">Your {item.coupon.type.name} stamp takes {item.coupon.percent}% off. Buying this uses it up.</p>{/if}
 			{#if item.kind === 'grant'}
-				<p class="small">That's {stampHours(pending.price, rate)} of approved time at {dollars(item.grant_cents_per_hour)} an hour. We'll send it once an admin processes the order.</p>
+				<p class="small">That's {stampHours(pending.price, rate)} of approved time{item.grant_cents_per_hour == null ? '' : ` at ${dollars(item.grant_cents_per_hour)} an hour`}. We'll send it once an admin processes the order.</p>
 			{/if}
 			{#if ticketAfter(pending.price)}
 				{@const short = ticketAfter(pending.price)}
 				<p class="callout warn">Your rail pass costs {ticket.price}. After this you'd need {short} more tickets (about {hoursFor(short)} approved hours) to buy it.</p>
 			{/if}
-			{#if item.kind === 'physical'}
+			{#if shipped(item)}
 				<div class="stack-sm">
 					<span class="ship-label">Ship to</span>
 					{#if other}
@@ -306,6 +315,8 @@
 </dialog>
 
 <style>
+	/* Sold out: greyed out, the disabled button saying so. */
+	.sold-out .thumb-spot, .sold-out .what, .sold-out .cost-col, .sold-out .grant-text { filter: grayscale(1); opacity: 0.5; }
 	/* Lamplight in a back room: a darker veil over the photo, warm brass
 	   for what matters, and the shop's own cards and buttons underneath. */
 	.emporium {

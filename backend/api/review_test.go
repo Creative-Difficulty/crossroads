@@ -203,6 +203,69 @@ func TestReviewQueueOrder(t *testing.T) {
 	}
 }
 
+// Reviewers judge whether a maker's name is real, so review gives the legal
+// one from Hack Club Auth, which the Unified YSWS DB gets, beside the name
+// they chose for the site.
+func TestReviewGivesTheLegalName(t *testing.T) {
+	e := newEnv(t)
+	reviewer := e.newReviewer(t)
+	user := e.newUser(t, "U1")
+	if _, err := e.pool.Exec(context.Background(),
+		"update users set name = 'orpheus', name_customized = true, first_name = 'Ada', last_name = 'Lovelace' where id = $1", user.ID); err != nil {
+		t.Fatal(err)
+	}
+	p := e.createProject(t, user, completeProject("racer"))
+	id := e.submitHours(t, user, "U1", p, "racer", 3600)
+	type named struct {
+		UserName  string `json:"user_name"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	}
+	want := named{"orpheus", "Ada", "Lovelace"}
+
+	var queue struct {
+		Items []named `json:"items"`
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/queue", nil, &queue)
+	if len(queue.Items) != 1 || queue.Items[0] != want {
+		t.Errorf("queue: got %+v, want %+v", queue.Items, want)
+	}
+	var ship struct {
+		User struct {
+			Name      string `json:"name"`
+			FirstName string `json:"first_name"`
+			LastName  string `json:"last_name"`
+		} `json:"user"`
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(id)+"?evidence=0", nil, &ship)
+	if got := (named{ship.User.Name, ship.User.FirstName, ship.User.LastName}); got != want {
+		t.Errorf("review page: got %+v, want %+v", got, want)
+	}
+
+	e.approveAllTheWay(t, reviewer, id)
+	var past struct {
+		Items []named `json:"items"`
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/past", nil, &past)
+	if len(past.Items) != 1 || past.Items[0] != want {
+		t.Errorf("past reviews: got %+v, want %+v", past.Items, want)
+	}
+	var log []struct {
+		MakerName      string `json:"maker_name"`
+		MakerFirstName string `json:"maker_first_name"`
+		MakerLastName  string `json:"maker_last_name"`
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/reviews", nil, &log)
+	if len(log) == 0 {
+		t.Fatal("review log is empty")
+	}
+	for _, r := range log {
+		if got := (named{r.MakerName, r.MakerFirstName, r.MakerLastName}); got != want {
+			t.Errorf("review log: got %+v, want %+v", got, want)
+		}
+	}
+}
+
 func TestApprovalPaysStamps(t *testing.T) {
 	e := newEnv(t)
 	reviewer := e.newReviewer(t)
@@ -251,10 +314,12 @@ func TestRoundingNeverLosesStamps(t *testing.T) {
 	p := e.createProject(t, user, completeProject("racer"))
 
 	// Three 20-minute approvals at 10 stamps an hour are worth 3.33 each.
+	// (Each ship claims an hour, the least one can; the reviewer approves 20
+	// minutes of it.)
 	var paid []int
-	for _, total := range []int{1200, 2400, 3600} {
+	for _, total := range []int{3600, 7200, 10800} {
 		id := e.submitHours(t, user, "U1", p, "racer", total)
-		_, result := e.decide(t, reviewer, id, map[string]any{"action": "approve"})
+		_, result := e.decide(t, reviewer, id, map[string]any{"action": "approve", "approved_seconds": 1200, "feedback": "Only counted 20 minutes"})
 		paid = append(paid, result.StampsPaid)
 	}
 	if paid[0] != 3 || paid[1] != 3 || paid[2] != 4 || e.stamps(t, user) != 10 {

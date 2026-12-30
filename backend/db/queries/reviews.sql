@@ -21,6 +21,8 @@ select
     ) else 0 end::bigint as forfeited_stamps,
     users.id as user_id,
     users.name as user_name,
+    users.first_name,
+    users.last_name,
     coalesce(decider.name, '')::text as decided_by_name,
     exists (
         select 1 from submissions newer
@@ -66,6 +68,8 @@ select
     projects.hardware,
     users.id as user_id,
     users.name as user_name,
+    users.first_name,
+    users.last_name,
     users.slack_id,
     coalesce(reviewer.name, '')::text as reviewer_name,
     coalesce(claimer.name, '')::text as claimed_by_name,
@@ -257,7 +261,8 @@ returning *;
 -- name: ListProjectsSharingLinks :many
 -- Other projects, anyone's, with the same repo or demo link as these, ignoring
 -- the scheme, www., case, trailing slashes and a .git suffix.
-select projects.id, projects.name, projects.repo_url, projects.demo_url, users.id as user_id, users.name as user_name
+select projects.id, projects.name, projects.repo_url, projects.demo_url, users.id as user_id, users.name as user_name,
+    users.first_name, users.last_name
 from projects
 join users on users.id = projects.user_id
 where projects.id <> sqlc.arg(project_id)
@@ -323,7 +328,8 @@ update review_settings set
     fraud_check_everything = $1,
     large_ship_seconds = $2,
     long_day_seconds = $3,
-    prereviews_for_reviewers = $4
+    prereviews_for_reviewers = $4,
+    auto_uphold_hard_rejects = $5
 returning *;
 
 -- name: SetReviewerNote :one

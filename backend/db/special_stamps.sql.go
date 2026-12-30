@@ -29,7 +29,7 @@ insert into special_stamps (user_id, special_stamp_type_id, granted_by, awarded_
     project_id, pos_x, pos_y, placed_at, seen_at)
 values ($1, $2, $3, $4,
     $4, $5, $6, now(), now())
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type AwardSpecialStampParams struct {
@@ -72,6 +72,7 @@ func (q *Queries) AwardSpecialStamp(ctx context.Context, arg AwardSpecialStampPa
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -104,7 +105,7 @@ func (q *Queries) ClaimSpecialStampSupply(ctx context.Context, id int64) (Specia
 }
 
 const couponOnItem = `-- name: CouponOnItem :one
-select id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed from special_stamps
+select id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id from special_stamps
 where user_id = $1 and shop_item_id = $2 and order_id is null
 for update
 `
@@ -137,6 +138,7 @@ func (q *Queries) CouponOnItem(ctx context.Context, arg CouponOnItemParams) (Spe
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -144,7 +146,7 @@ func (q *Queries) CouponOnItem(ctx context.Context, arg CouponOnItemParams) (Spe
 const createClaimedSpecialStamp = `-- name: CreateClaimedSpecialStamp :one
 insert into special_stamps (user_id, special_stamp_type_id, claimed)
 values ($1, $2, true)
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type CreateClaimedSpecialStampParams struct {
@@ -174,6 +176,7 @@ func (q *Queries) CreateClaimedSpecialStamp(ctx context.Context, arg CreateClaim
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -181,7 +184,7 @@ func (q *Queries) CreateClaimedSpecialStamp(ctx context.Context, arg CreateClaim
 const createSpecialStamp = `-- name: CreateSpecialStamp :one
 insert into special_stamps (user_id, special_stamp_type_id, box_id)
 values ($1, $2, $3)
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type CreateSpecialStampParams struct {
@@ -213,6 +216,7 @@ func (q *Queries) CreateSpecialStamp(ctx context.Context, arg CreateSpecialStamp
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -262,7 +266,7 @@ func (q *Queries) CreateSpecialStampType(ctx context.Context, arg CreateSpecialS
 }
 
 const getClaimedSpecialStamp = `-- name: GetClaimedSpecialStamp :one
-select id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed from special_stamps
+select id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id from special_stamps
 where user_id = $1 and special_stamp_type_id = $2 and claimed
 `
 
@@ -294,12 +298,13 @@ func (q *Queries) GetClaimedSpecialStamp(ctx context.Context, arg GetClaimedSpec
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
 
 const getProjectAward = `-- name: GetProjectAward :one
-select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, users.name as awarded_by_name
+select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamps.bought_with_order_id, users.name as awarded_by_name
 from special_stamps
 left join users on users.id = special_stamps.granted_by
 where special_stamps.awarded_project_id = $1
@@ -333,6 +338,7 @@ func (q *Queries) GetProjectAward(ctx context.Context, awardedProjectID *int64) 
 		&i.SpecialStamp.OrderID,
 		&i.SpecialStamp.AwardedProjectID,
 		&i.SpecialStamp.Seed,
+		&i.SpecialStamp.BoughtWithOrderID,
 		&i.AwardedByName,
 	)
 	return i, err
@@ -411,10 +417,51 @@ func (q *Queries) GetSpecialStampTypeByClaimCode(ctx context.Context, claimCode 
 	return i, err
 }
 
+const giveBoughtSpecialStamp = `-- name: GiveBoughtSpecialStamp :one
+insert into special_stamps (user_id, special_stamp_type_id, bought_with_order_id, seen_at)
+values ($1, $2, $3, null)
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
+`
+
+type GiveBoughtSpecialStampParams struct {
+	UserID             int64
+	SpecialStampTypeID int64
+	BoughtWithOrderID  *int64
+}
+
+// The stamp a shop item comes with, for the order that bought it. It waits
+// to be seen, like an admin's gift.
+func (q *Queries) GiveBoughtSpecialStamp(ctx context.Context, arg GiveBoughtSpecialStampParams) (SpecialStamp, error) {
+	row := q.db.QueryRow(ctx, giveBoughtSpecialStamp, arg.UserID, arg.SpecialStampTypeID, arg.BoughtWithOrderID)
+	var i SpecialStamp
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.SpecialStampTypeID,
+		&i.BoxID,
+		&i.GrantedBy,
+		&i.SubmissionID,
+		&i.AcquiredAt,
+		&i.ProjectID,
+		&i.PosX,
+		&i.PosY,
+		&i.Rotation,
+		&i.PlacedAt,
+		&i.Claimed,
+		&i.SeenAt,
+		&i.ShopItemID,
+		&i.OrderID,
+		&i.AwardedProjectID,
+		&i.Seed,
+		&i.BoughtWithOrderID,
+	)
+	return i, err
+}
+
 const giveSpecialStamp = `-- name: GiveSpecialStamp :one
 insert into special_stamps (user_id, special_stamp_type_id, granted_by, seen_at)
 values ($1, $2, $3, null)
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type GiveSpecialStampParams struct {
@@ -446,12 +493,13 @@ func (q *Queries) GiveSpecialStamp(ctx context.Context, arg GiveSpecialStampPara
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
 
 const listCoupons = `-- name: ListCoupons :many
-select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
+select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamps.bought_with_order_id, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
 from special_stamps
 join special_stamp_types on special_stamp_types.id = special_stamps.special_stamp_type_id
 where special_stamps.user_id = $1 and special_stamps.shop_item_id is not null and special_stamps.order_id is null
@@ -491,6 +539,7 @@ func (q *Queries) ListCoupons(ctx context.Context, userID int64) ([]ListCouponsR
 			&i.SpecialStamp.OrderID,
 			&i.SpecialStamp.AwardedProjectID,
 			&i.SpecialStamp.Seed,
+			&i.SpecialStamp.BoughtWithOrderID,
 			&i.SpecialStampType.ID,
 			&i.SpecialStampType.Name,
 			&i.SpecialStampType.Description,
@@ -515,7 +564,7 @@ func (q *Queries) ListCoupons(ctx context.Context, userID int64) ([]ListCouponsR
 }
 
 const listProjectStamps = `-- name: ListProjectStamps :many
-select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
+select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamps.bought_with_order_id, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
 from special_stamps
 join special_stamp_types on special_stamp_types.id = special_stamps.special_stamp_type_id
 where special_stamps.project_id = $1
@@ -556,6 +605,7 @@ func (q *Queries) ListProjectStamps(ctx context.Context, projectID *int64) ([]Li
 			&i.SpecialStamp.OrderID,
 			&i.SpecialStamp.AwardedProjectID,
 			&i.SpecialStamp.Seed,
+			&i.SpecialStamp.BoughtWithOrderID,
 			&i.SpecialStampType.ID,
 			&i.SpecialStampType.Name,
 			&i.SpecialStampType.Description,
@@ -639,7 +689,7 @@ func (q *Queries) ListSpecialStampTypes(ctx context.Context) ([]ListSpecialStamp
 }
 
 const listSpecialStamps = `-- name: ListSpecialStamps :many
-select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
+select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamps.bought_with_order_id, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
 from special_stamps
 join special_stamp_types on special_stamp_types.id = special_stamps.special_stamp_type_id
 where special_stamps.user_id = $1
@@ -679,6 +729,7 @@ func (q *Queries) ListSpecialStamps(ctx context.Context, userID int64) ([]ListSp
 			&i.SpecialStamp.OrderID,
 			&i.SpecialStamp.AwardedProjectID,
 			&i.SpecialStamp.Seed,
+			&i.SpecialStamp.BoughtWithOrderID,
 			&i.SpecialStampType.ID,
 			&i.SpecialStampType.Name,
 			&i.SpecialStampType.Description,
@@ -703,7 +754,7 @@ func (q *Queries) ListSpecialStamps(ctx context.Context, userID int64) ([]ListSp
 }
 
 const listStampsOnProjects = `-- name: ListStampsOnProjects :many
-select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
+select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamps.bought_with_order_id, special_stamp_types.id, special_stamp_types.name, special_stamp_types.description, special_stamp_types.image_url, special_stamp_types.rarity, special_stamp_types.effect, special_stamp_types.supply_cap, special_stamp_types.issued_count, special_stamp_types.created_at, special_stamp_types.updated_at, special_stamp_types.claim_code, special_stamp_types.reviewer_award
 from special_stamps
 join special_stamp_types on special_stamp_types.id = special_stamps.special_stamp_type_id
 where special_stamps.project_id = any($1::bigint[])
@@ -745,6 +796,7 @@ func (q *Queries) ListStampsOnProjects(ctx context.Context, projectIds []int64) 
 			&i.SpecialStamp.OrderID,
 			&i.SpecialStamp.AwardedProjectID,
 			&i.SpecialStamp.Seed,
+			&i.SpecialStamp.BoughtWithOrderID,
 			&i.SpecialStampType.ID,
 			&i.SpecialStampType.Name,
 			&i.SpecialStampType.Description,
@@ -769,7 +821,7 @@ func (q *Queries) ListStampsOnProjects(ctx context.Context, projectIds []int64) 
 }
 
 const lockSpecialStamp = `-- name: LockSpecialStamp :one
-select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamp_types.effect
+select special_stamps.id, special_stamps.user_id, special_stamps.special_stamp_type_id, special_stamps.box_id, special_stamps.granted_by, special_stamps.submission_id, special_stamps.acquired_at, special_stamps.project_id, special_stamps.pos_x, special_stamps.pos_y, special_stamps.rotation, special_stamps.placed_at, special_stamps.claimed, special_stamps.seen_at, special_stamps.shop_item_id, special_stamps.order_id, special_stamps.awarded_project_id, special_stamps.seed, special_stamps.bought_with_order_id, special_stamp_types.effect
 from special_stamps
 join special_stamp_types on special_stamp_types.id = special_stamps.special_stamp_type_id
 where special_stamps.id = $1 and special_stamps.user_id = $2
@@ -808,6 +860,7 @@ func (q *Queries) LockSpecialStamp(ctx context.Context, arg LockSpecialStampPara
 		&i.SpecialStamp.OrderID,
 		&i.SpecialStamp.AwardedProjectID,
 		&i.SpecialStamp.Seed,
+		&i.SpecialStamp.BoughtWithOrderID,
 		&i.Effect,
 	)
 	return i, err
@@ -816,7 +869,7 @@ func (q *Queries) LockSpecialStamp(ctx context.Context, arg LockSpecialStampPara
 const markSpecialStampSeen = `-- name: MarkSpecialStampSeen :one
 update special_stamps set seen_at = coalesce(seen_at, now())
 where id = $1 and user_id = $2
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type MarkSpecialStampSeenParams struct {
@@ -846,13 +899,14 @@ func (q *Queries) MarkSpecialStampSeen(ctx context.Context, arg MarkSpecialStamp
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
 
 const moveSpecialStamp = `-- name: MoveSpecialStamp :one
 update special_stamps set pos_x = $2, pos_y = $3 where id = $1
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type MoveSpecialStampParams struct {
@@ -884,6 +938,7 @@ func (q *Queries) MoveSpecialStamp(ctx context.Context, arg MoveSpecialStampPara
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -891,7 +946,7 @@ func (q *Queries) MoveSpecialStamp(ctx context.Context, arg MoveSpecialStampPara
 const peelCoupon = `-- name: PeelCoupon :one
 update special_stamps set shop_item_id = null, placed_at = null
 where id = $1
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 // Takes a coupon off its item, back into the box.
@@ -917,6 +972,7 @@ func (q *Queries) PeelCoupon(ctx context.Context, id int64) (SpecialStamp, error
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -969,7 +1025,7 @@ const placeSpecialStamp = `-- name: PlaceSpecialStamp :one
 update special_stamps
 set project_id = $2, pos_x = $3, pos_y = $4, placed_at = now()
 where id = $1
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type PlaceSpecialStampParams struct {
@@ -1007,6 +1063,7 @@ func (q *Queries) PlaceSpecialStamp(ctx context.Context, arg PlaceSpecialStampPa
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -1060,7 +1117,7 @@ func (q *Queries) ReturnSpecialStampSupply(ctx context.Context, id int64) error 
 
 const revokeProjectAward = `-- name: RevokeProjectAward :one
 delete from special_stamps where awarded_project_id = $1
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 func (q *Queries) RevokeProjectAward(ctx context.Context, awardedProjectID *int64) (SpecialStamp, error) {
@@ -1085,6 +1142,7 @@ func (q *Queries) RevokeProjectAward(ctx context.Context, awardedProjectID *int6
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -1092,7 +1150,7 @@ func (q *Queries) RevokeProjectAward(ctx context.Context, awardedProjectID *int6
 const stickCoupon = `-- name: StickCoupon :one
 update special_stamps set shop_item_id = $2, placed_at = now()
 where id = $1
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 type StickCouponParams struct {
@@ -1123,6 +1181,7 @@ func (q *Queries) StickCoupon(ctx context.Context, arg StickCouponParams) (Speci
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }
@@ -1141,7 +1200,7 @@ func (q *Queries) SubmissionHasSpecialStamp(ctx context.Context, submissionID *i
 const unplaceSpecialStamp = `-- name: UnplaceSpecialStamp :one
 update special_stamps set project_id = null, pos_x = null, pos_y = null, placed_at = null
 where id = $1
-returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed
+returning id, user_id, special_stamp_type_id, box_id, granted_by, submission_id, acquired_at, project_id, pos_x, pos_y, rotation, placed_at, claimed, seen_at, shop_item_id, order_id, awarded_project_id, seed, bought_with_order_id
 `
 
 // Takes a stamp off its project, back into its owner's box. Only a Stamp of
@@ -1168,6 +1227,7 @@ func (q *Queries) UnplaceSpecialStamp(ctx context.Context, id int64) (SpecialSta
 		&i.OrderID,
 		&i.AwardedProjectID,
 		&i.Seed,
+		&i.BoughtWithOrderID,
 	)
 	return i, err
 }

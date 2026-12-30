@@ -620,9 +620,10 @@ type adminUserJSON struct {
 	YSWSEligible       bool        `json:"ysws_eligible"`
 	// Which review stages a reviewer can decide. Admins can decide all of
 	// them whatever these say.
-	CanReview      bool `json:"can_review"`
-	CanFraudReview bool `json:"can_fraud_review"`
-	CanHQReview    bool `json:"can_hq_review"`
+	CanReview              bool `json:"can_review"`
+	CanFraudReview         bool `json:"can_fraud_review"`
+	CanHQReview            bool `json:"can_hq_review"`
+	CanHardwareFraudReview bool `json:"can_hardware_fraud_review"`
 	// Whether an admin let them into the Smugglers' Emporium, when and why.
 	// Reviewers and admins are in anyway (in_emporium).
 	EmporiumAccessAt *time.Time `json:"emporium_access_at"`
@@ -632,20 +633,21 @@ type adminUserJSON struct {
 
 func toAdminUserJSON(u db.User) adminUserJSON {
 	return adminUserJSON{
-		ID:                 u.ID,
-		Name:               u.Name,
-		Email:              u.Email,
-		SlackID:            u.SlackID,
-		Role:               u.Role,
-		Stamps:             u.Stamps,
-		VerificationStatus: u.VerificationStatus,
-		YSWSEligible:       u.YswsEligible,
-		CanReview:          u.CanReview,
-		CanFraudReview:     u.CanFraudReview,
-		CanHQReview:        u.CanHqReview,
-		EmporiumAccessAt:   u.EmporiumAccessAt,
-		EmporiumNote:       u.EmporiumNote,
-		InEmporium:         u.InEmporium(),
+		ID:                     u.ID,
+		Name:                   u.Name,
+		Email:                  u.Email,
+		SlackID:                u.SlackID,
+		Role:                   u.Role,
+		Stamps:                 u.Stamps,
+		VerificationStatus:     u.VerificationStatus,
+		YSWSEligible:           u.YswsEligible,
+		CanReview:              u.CanReview,
+		CanFraudReview:         u.CanFraudReview,
+		CanHQReview:            u.CanHqReview,
+		CanHardwareFraudReview: u.CanHardwareFraudReview,
+		EmporiumAccessAt:       u.EmporiumAccessAt,
+		EmporiumNote:           u.EmporiumNote,
+		InEmporium:             u.InEmporium(),
 	}
 }
 
@@ -681,12 +683,13 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Role           *db.UserRole `json:"role"`
-		CanReview      *bool        `json:"can_review"`
-		CanFraudReview *bool        `json:"can_fraud_review"`
-		CanHQReview    *bool        `json:"can_hq_review"`
-		EmporiumAccess *bool        `json:"emporium_access"`
-		EmporiumNote   *string      `json:"emporium_note"` // why: the project that earned it
+		Role                   *db.UserRole `json:"role"`
+		CanReview              *bool        `json:"can_review"`
+		CanFraudReview         *bool        `json:"can_fraud_review"`
+		CanHQReview            *bool        `json:"can_hq_review"`
+		CanHardwareFraudReview *bool        `json:"can_hardware_fraud_review"`
+		EmporiumAccess         *bool        `json:"emporium_access"`
+		EmporiumNote           *string      `json:"emporium_note"` // why: the project that earned it
 	}
 	if !decode(w, r, &body) {
 		return
@@ -720,14 +723,15 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Role != nil {
-		user = withRole(user, *body.Role, body.CanReview == nil && body.CanFraudReview == nil && body.CanHQReview == nil)
+		user = withRole(user, *body.Role, body.CanReview == nil && body.CanFraudReview == nil && body.CanHQReview == nil && body.CanHardwareFraudReview == nil)
 	}
-	for field, value := range map[*bool]*bool{&user.CanReview: body.CanReview, &user.CanFraudReview: body.CanFraudReview, &user.CanHqReview: body.CanHQReview} {
+	for field, value := range map[*bool]*bool{&user.CanReview: body.CanReview, &user.CanFraudReview: body.CanFraudReview, &user.CanHqReview: body.CanHQReview,
+		&user.CanHardwareFraudReview: body.CanHardwareFraudReview} {
 		if value != nil {
 			*field = *value
 		}
 	}
-	if user.Role == db.UserRoleParticipant && (user.CanReview || user.CanFraudReview || user.CanHqReview) {
+	if user.Role == db.UserRoleParticipant && (user.CanReview || user.CanFraudReview || user.CanHqReview || user.CanHardwareFraudReview) {
 		respond.Error(w, http.StatusUnprocessableEntity, "Make them a reviewer before giving them review stages.")
 		return
 	}
@@ -744,6 +748,7 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err = q.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
 		ID: userID, CanReview: user.CanReview, CanFraudReview: user.CanFraudReview, CanHqReview: user.CanHqReview,
+		CanHardwareFraudReview: user.CanHardwareFraudReview,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -785,12 +790,15 @@ type reviewSettingsJSON struct {
 	LongDaySeconds int32 `json:"long_day_seconds"`
 	// Reviewers with only the Review permission see pre-reviews; the
 	// fraud check, HQ and admins always do (prereview.go).
-	PrereviewsForReviewers bool      `json:"prereviews_for_reviewers"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	PrereviewsForReviewers bool `json:"prereviews_for_reviewers"`
+	// Hard rejects nobody has checked in two days are upheld by themselves
+	// (hardrejects.go).
+	AutoUpholdHardRejects bool      `json:"auto_uphold_hard_rejects"`
+	UpdatedAt             time.Time `json:"updated_at"`
 }
 
 func toReviewSettingsJSON(s db.ReviewSetting) reviewSettingsJSON {
-	return reviewSettingsJSON{s.FraudCheckEverything, s.LargeShipSeconds, s.LongDaySeconds, s.PrereviewsForReviewers, s.UpdatedAt}
+	return reviewSettingsJSON{s.FraudCheckEverything, s.LargeShipSeconds, s.LongDaySeconds, s.PrereviewsForReviewers, s.AutoUpholdHardRejects, s.UpdatedAt}
 }
 
 func (a *API) adminGetReviewSettings(w http.ResponseWriter, r *http.Request) {
@@ -811,6 +819,7 @@ func (a *API) adminUpdateReviewSettings(w http.ResponseWriter, r *http.Request) 
 		LargeShipSeconds       *int32 `json:"large_ship_seconds"`
 		LongDaySeconds         *int32 `json:"long_day_seconds"`
 		PrereviewsForReviewers *bool  `json:"prereviews_for_reviewers"`
+		AutoUpholdHardRejects  *bool  `json:"auto_uphold_hard_rejects"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -832,13 +841,16 @@ func (a *API) adminUpdateReviewSettings(w http.ResponseWriter, r *http.Request) 
 	if body.PrereviewsForReviewers != nil {
 		settings.PrereviewsForReviewers = *body.PrereviewsForReviewers
 	}
+	if body.AutoUpholdHardRejects != nil {
+		settings.AutoUpholdHardRejects = *body.AutoUpholdHardRejects
+	}
 	if settings.LargeShipSeconds < 1 || settings.LongDaySeconds < 1 || settings.LongDaySeconds > 86400 {
 		respond.Error(w, http.StatusUnprocessableEntity, "large_ship_seconds has to be over 0, and long_day_seconds between 1 and 86,400 (a day).")
 		return
 	}
 	settings, err = a.Queries.UpdateReviewSettings(r.Context(), db.UpdateReviewSettingsParams{
 		FraudCheckEverything: settings.FraudCheckEverything, LargeShipSeconds: settings.LargeShipSeconds, LongDaySeconds: settings.LongDaySeconds,
-		PrereviewsForReviewers: settings.PrereviewsForReviewers,
+		PrereviewsForReviewers: settings.PrereviewsForReviewers, AutoUpholdHardRejects: settings.AutoUpholdHardRejects,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -880,8 +892,8 @@ func withRole(user db.User, role db.UserRole, defaultStages bool) db.User {
 	}
 	switch {
 	case role == db.UserRoleParticipant:
-		user.CanReview, user.CanFraudReview, user.CanHqReview = false, false, false
-	case role == db.UserRoleReviewer && defaultStages && !user.CanReview && !user.CanFraudReview && !user.CanHqReview:
+		user.CanReview, user.CanFraudReview, user.CanHqReview, user.CanHardwareFraudReview = false, false, false, false
+	case role == db.UserRoleReviewer && defaultStages && !user.CanReview && !user.CanFraudReview && !user.CanHqReview && !user.CanHardwareFraudReview:
 		user.CanReview = true
 	}
 	user.Role = role
@@ -949,6 +961,7 @@ func (a *API) adminSetRoleByEmail(w http.ResponseWriter, r *http.Request) {
 		}
 		user, err = q.SetUserPermissions(r.Context(), db.SetUserPermissionsParams{
 			ID: user.ID, CanReview: user.CanReview, CanFraudReview: user.CanFraudReview, CanHqReview: user.CanHqReview,
+			CanHardwareFraudReview: user.CanHardwareFraudReview,
 		})
 		if err != nil {
 			respond.ServerError(w, r, err)

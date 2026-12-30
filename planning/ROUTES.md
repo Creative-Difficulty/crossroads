@@ -41,7 +41,7 @@ type SubmissionStatus = "pending" | "final_check" | "approved" | "rejected";
 type ReviewStatus = "pending" | "fraud_check" | "awaiting_hq" | "approved" | "rejected";
 type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 type Effect = "none" | "priority_review" | "stamp_multiplier" | "shop_discount";
-type ShopItemKind = "ticket" | "price_lock" | "physical" | "stipend";
+type ShopItemKind = "ticket" | "price_lock" | "physical" | "digital" | "grant"; // "stipend" is gone: migration 74 made them grants
 type OrderStatus = "pending" | "fulfilled" | "cancelled";
 
 interface Me {
@@ -66,6 +66,15 @@ interface Me {
   // off, and riding the landing page's trains, null until they've answered.
   dms_enabled: boolean;
   on_landing_page: boolean | null;
+  // Reviewers: DMs about HQ's feedback on their reviews, and about reviews
+  // sent back for them to change. On until turned off.
+  feedback_dms_enabled: boolean;
+  sent_back_dms_enabled: boolean;
+  unseen_feedback: number; // HQ's feedback they haven't looked at yet
+  // Where they are in getting started: "new" goes to /start for a ticket,
+  // "setup" has steps left, "done" is never asked again. Always "done" for
+  // staff and for anyone from before it existed.
+  onboarding: "new" | "setup" | "done";
 }
 
 interface Project {
@@ -86,6 +95,7 @@ interface Project {
   hackatime_seconds?: number;   // its Hackatime time since the event started, right now
   unsubmitted_seconds?: number; // how much a submission right now would claim (with a ship in review, the time since it; 0 if hard-rejected)
   owner_unsubmitted_seconds?: number; // the most they have unsubmitted across all their projects together
+  min_ship_seconds?: number; // the least new time shipping now needs: 3600, or 0 right after a soft reject
   hackatime_error?: string;     // set instead of the three above if Hackatime couldn't be asked
   submissions: Submission[];    // newest first
 }
@@ -135,14 +145,15 @@ interface SpecialStampType {
 interface SpecialStamp {
   id: number;
   type: SpecialStampType;
-  box_id: number | null;        // null if an admin gave it or it was claimed
+  box_id: number | null;        // null if an admin gave it, it was claimed or it came with an order
   submission_id: number | null; // set once it's been used
   acquired_at: string;
-  seen_at: string | null;       // null for one an admin gave that its owner hasn't opened on Home yet
+  seen_at: string | null;       // null for one an admin gave, or that came with an order, that its owner hasn't opened on Home yet
   // Discount stamps (see "Discount stamps"): the shop item it's stuck on, and
   // the order that used it up. Both null while it's in the box.
   shop_item_id: number | null;
   order_id: number | null;
+  bought_with_order_id: number | null; // the order it came with, for a shop item that gives a stamp
 }
 
 interface Box {
@@ -172,7 +183,7 @@ interface ShopItem {
   description: string;
   image_url: string | null;
   price: number;                // stamps; in GET /api/shop/items, what they'd pay now: a ticket's batch (see below), the sale price, less a discount stamp
-  stipend_cents: number | null; // stipends only
+  stipend_cents: number | null; // always null since migration 74
   stock: number | null;         // left in stock; null is unlimited
   max_per_user: number | null;  // null is unlimited; tickets and price locks are always 1
   active: boolean;
@@ -189,6 +200,8 @@ interface ShopItem {
   };
   category: 'peripherals' | 'everyday' | 'games' | 'hardware' | null; // for the shop's filters; never on a ticket or price lock
   takes_coupons: boolean;       // whether discount stamps go on it: never a rail pass or price lock
+  featured: boolean;            // first in the shop's default order, then what's on sale (most off first), then the rest
+  special_stamp_type_id: number | null; // the special stamp buying it gives, one an order (migration 77)
   coupon: Coupon | null;        // the discount stamp they stuck on it (null on admin routes)
 }
 
@@ -229,6 +242,7 @@ interface Order {
   price: number;
   status: OrderStatus;
   shipping_address: Address | null; // physical items only
+  special_stamp?: SpecialStamp; // only in the answer to buying it: the stamp the item came with, unseen until it's opened on Home
   locked_price: number | null;       // price locks only: the ticket price it locked in
   created_at: string;
   updated_at: string;
@@ -247,6 +261,9 @@ Reviewer and admin shapes are listed with their routes below.
 | POST | `/auth/logout` | anyone | Sign out |
 | GET | `/api/riders` | anyone | A few participants for the landing page's trains |
 | GET | `/api/me` | signed in | The signed-in person |
+| GET | `/api/onboarding` | signed in | Their ticket and which setup steps are left |
+| POST | `/api/onboarding` | signed in | Save the answers from `/start` as their ticket |
+| POST | `/api/onboarding/finish` | signed in | Put the setup list away for good |
 | GET | `/api/hackatime/projects` | signed in | Their Hackatime projects, for linking |
 | GET | `/api/access-tokens` | signed in | Their AI assistant access tokens (never the tokens themselves) |
 | POST | `/api/access-tokens` | signed in | Make one; the answer is the only time the token is shown |
@@ -254,8 +271,6 @@ Reviewer and admin shapes are listed with their routes below.
 | GET | `/api/assistant-prompts/{name}` | signed in | A prompt to copy into an AI assistant: `create_project`, or `ship_project` with `?project=` |
 | POST | `/api/mcp` | access token | The MCP server for people's own AI assistants ([MCP.md](MCP.md)) |
 | GET | `/api/community` | signed in | The community goal: hours shipped by everyone so far |
-| GET | `/api/event-poll` | signed in | The departure-date poll: the dates, votes for each, and yours |
-| PUT | `/api/event-poll/vote` | signed in | Vote for a departure date, or change your vote |
 | GET | `/api/projects` | signed in | Their projects |
 | POST | `/api/projects` | signed in | Create a project |
 | GET | `/api/projects/{id}` | owner | One project, with live Hackatime numbers |
@@ -296,17 +311,19 @@ Reviewer and admin shapes are listed with their routes below.
 | POST | `/api/review/submissions/{id}/comments` | reviewer | Comment, for the participant or reviewers only |
 | POST | `/api/review/submissions/{id}/reopen` | HQ, admin | Undo a rejection: back in the review queue |
 | GET | `/api/review/past?scope=&status=` | reviewer | Decided ships, the latest first |
-| GET | `/api/review/insights?from=&to=` | reviewer | The Review stats tab: the queues now, rejection rates, the funnel |
+| GET | `/api/review/insights?from=&to=` | reviewer | The Review stats tabs (review and admin pages): the queues now, rejection rates, the funnel |
 | GET | `/api/review/reviewer-stats?from=&to=` | reviewer | Everyone's review counts, without emails |
 | GET | `/api/review/reviews?from=&to=` | reviewer | Your own reviews (admins: anyone's, with `&reviewer=`) |
 | PUT | `/api/review/projects/{id}/resubmit-block` | HQ, admin | Stop a project being shipped again, or allow it |
 | GET | `/api/review/projects/{id}` | reviewer | A project's latest ship, at any stage |
-| PATCH | `/api/review/projects/{id}` | reviewer | Fix a shipped project's demo link or screenshot |
+| PATCH | `/api/review/projects/{id}` | reviewer / HQ for names | Fix a shipped project's details, and (HQ) legal name |
 | GET | `/api/review/prereviews/prompt?limit=&all=` | reviewer | One prompt for pre-reviews of ships without one |
 | GET | `/api/review/prereviews/batch?limit=&all=` | reviewer | The same ships for `scripts/prereview.mjs` |
 | POST | `/api/review/prereviews` | reviewer | Save pre-reviews from Claude's answer |
 | GET, POST | `/api/prereviews` | `PREREVIEW_TOKEN` | The batch and saving, for the script without a session |
 | PUT | `/api/review/users/{id}/note` | reviewer | The reviewers-only note on a person |
+| PATCH | `/api/review/users/{id}/legal-name` | HQ, admin | Correct a maker's legal first and last name for Unified |
+| DELETE | `/api/review/users/{id}/legal-name` | HQ, admin | Undo a legal-name correction and use Hack Club Auth's names |
 | GET | `/api/review/templates` | reviewer | Feedback templates |
 | POST | `/api/review/templates` | reviewer | Add one |
 | PATCH | `/api/review/templates/{id}` | reviewer | Change one |
@@ -376,7 +393,7 @@ Name, email, Slack ID, birthday, phone, primary mailing address, verification st
 |---|---|
 | 302 | Signed in, redirecting to `next` |
 | 400 | State missing, expired or forged ("Sign-in timed out. Please try again.") |
-| 403 | They cancelled on Hack Club Auth's side |
+| 403 | They cancelled on Hack Club Auth's side (from `/start` it's a `302` back to `/start?signin=cancelled` instead) |
 | 502 | Hack Club Auth couldn't be reached or rejected the code |
 
 ### `POST /auth/logout`
@@ -388,6 +405,32 @@ Ends the session and clears the cookie. `204`. Safe to call when already signed 
 ### `GET /api/me`
 
 `200` → `Me`. Use it to find out whether someone is signed in: `401` means they aren't.
+
+## Getting started
+
+The platform's `/start` asks a few questions before someone signs in, keeps the answers in the tab, and sends them here once they're back.
+
+```ts
+interface Onboarding {
+  stage: "new" | "setup" | "done";
+  ticket: { destination: "trip" | "shop"; weekly_hours: number; punch: string; project_id: number | null } | null;
+  steps: { id: "slack" | "hackatime" | "project" | "link" | "profile"; required: boolean; done: boolean; problem?: string }[];
+}
+```
+
+### `GET /api/onboarding`
+
+`200` → `Onboarding`. `steps` is empty unless `stage` is `setup`. Each step's `done` comes from how things really are (a linked Slack, a Hackatime account we can read, a project, Hackatime time linked to it, a public profile), so it can't go stale. Only `slack` and `hackatime` are required.
+
+### `POST /api/onboarding`
+
+`{"destination": "trip", "weekly_hours": 10, "punch": "cat", "project": {"name": "Night Train", "category": "Game"}}`. `weekly_hours` is 1 to 40, `punch` one of `star`, `heart`, `bolt`, `moon`, `flower` and `cat`. `project` is optional, takes the fields of `POST /api/projects`, and is only made if they don't have a project yet.
+
+`200` → `Onboarding`. Only the first one counts: for anyone past `new` it changes nothing, so it's safe to send again. `422` if an answer isn't one of the choices.
+
+### `POST /api/onboarding/finish`
+
+`200` → `Onboarding` at stage `done`. `409` if they have no ticket yet or a required step isn't done.
 
 ## Hackatime
 
@@ -477,6 +520,7 @@ The submission claims the project's Hackatime time that nobody has claimed yet. 
 | 409 | It's already waiting for review |
 | 409 | Their Hackatime links changed mid-request; try again |
 | 422 | No new time since its last approval, or its new time was already claimed by another of their projects (the two cases have different messages) |
+| 422 | Less than an hour of new time (`min_ship_seconds` on `GET /projects/{id}`). Shipping again after a soft reject has no minimum |
 | 404 | The special stamp isn't theirs |
 | 409 | The special stamp has already been used |
 | 422 | The special stamp has no effect (it's only a collectible) |
@@ -577,7 +621,7 @@ type Reviewer = {
 };
 ```
 
-Picks are blind: `reviewers` has no counts, and `pick` only says how their own pick is doing. `points` is what the reviewers' dashboard counts (a soft reject is 0.25, redos don't count), less first reviews that were sent back. `underdog` is whether the reviewer won none of the three weeks before, which makes the box for picking them the underdog box; it's `null` from Monday midnight until last week's results come out at 9 AM, since it would give them away.
+Picks are blind: `reviewers` has no counts, and `pick` only says how their own pick is doing. `points` is what the reviewers' dashboard counts (a soft reject is 0.25, a final check 0.5, redos don't count), less first reviews that were sent back. `underdog` is whether the reviewer won none of the three weeks before, which makes the box for picking them the underdog box; it's `null` from Monday midnight until last week's results come out at 9 AM, since it would give them away.
 
 A reviewer who hasn't written a tagline gets one of four stock ones ("in it to win it", "big fan of bugs and mice", "reviewer extraordinaire", "born to review"), always the same one for the same reviewer.
 
@@ -635,13 +679,14 @@ Claims a stamp of the type with that claim code (the platform's `/claim/{code}` 
 
 ### `PATCH /api/me`
 
-Changes any of `name`, `dms_enabled` and `on_landing_page`, all at once or none (a bad name changes nothing). Answers like `GET /api/me`; `422` if the body has none of them.
+Changes any of `name`, `dms_enabled`, `on_landing_page`, `feedback_dms_enabled` and `sent_back_dms_enabled`, all at once or none (a bad name changes nothing). Answers like `GET /api/me`; `422` if the body has none of them.
 
 `{"name": "Max"}` changes the name the site shows (people click their name in the top bar). It's trimmed, inner runs of spaces become one, and it has to be 1 to 50 characters with nothing invisible in it. Signing in then leaves it alone; `{"name": null}` goes back to the name on their Hack Club account. `/api/me`'s `name_customized` says which it is. Their legal `first_name` and `last_name` don't change: the Unified YSWS DB and Airtable orders use those.
 
-The settings page's two choices are `true` or `false`:
+The settings page's choices are `true` or `false`:
 
 - `dms_enabled`: whether Tickets, Please DMs them on Slack about their projects. On until they turn it off; DMs waiting to go out when they do aren't sent.
+- `feedback_dms_enabled`, `sent_back_dms_enabled`: the same for reviewers, about HQ's feedback on their reviews and about reviews sent back for them to change. Settings shows them to reviewers and admins only.
 - `on_landing_page`: whether their Slack picture can ride the landing page's trains (`GET /api/riders`). `/api/me` has it `null` until they've answered, and the platform asks anyone who hasn't. Saying no takes them off straight away.
 
 ### The Smugglers' Emporium
@@ -650,13 +695,13 @@ A second shop, hidden from everyone but reviewers, admins, and people an admin l
 
 **Regions**: an item can go everywhere (the default), `only` to some countries, or everywhere `except` some, set with `"regions": {"rule": "except", "countries": ["IN"]}` when creating or editing it. Codes are ISO 3166-1 alpha-2, in any case. The shop and the Emporium leave out items that can't go to the country of the person's Hack Club address, and buying one is a `422`; so is sending a physical item to a typed address whose country is a code it can't go to. With no address, or a country that isn't a code, everything shows. `422` for an unknown rule, a non-code, `only`/`except` without countries, or a rule on a rail pass or price lock.
 
-**Grants** (kind `grant`, in the shop or the Emporium by `emporium`, which is false unless set) are money for a project, sold in pieces: `grant_cents` a piece (default $5) at `grant_cents_per_hour` of approved time (default $6.50). A piece costs the stamps for the hours it's worth, rounded up, so with `STAMPS_PER_HOUR=30` a $5 piece is 24 stamps and $50 is 231. Buy them with `{"quantity": 10}` (1 to 200 pieces). `stock` counts pieces, so it caps the whole budget. The order's `grant_cents` is what it's worth; Airtable gets it in Stipend. Grants aren't in the launch sale. Migration 44 dropped the rule that kept them in the Emporium.
+**Grants** (kind `grant`, in the shop or the Emporium by `emporium`, which is false unless set) are money for a project, sold in pieces: `grant_cents` a piece (default $5), each costing `price`, unless the grant has an hourly rate. With `grant_cents_per_hour` set (null unless given), a piece instead costs the stamps for the approved hours it's worth, rounded up, so at $6.50 an hour with `STAMPS_PER_HOUR=30` a $5 piece is 24 stamps and $50 is 231. Travel stipends became set-price grants in migration 74, each piece the whole stipend, at the price it had. Pending orders of one grant item go out together as an HCB card grant whose purpose is the item's name (cut to 30 characters), unless its HCB settings give one. Buy them with `{"quantity": 10}` (1 to 200 pieces). `stock` counts pieces, so it caps the whole budget. The order's `grant_cents` is what it's worth; Airtable gets it in Stipend. Grants aren't in the launch sale. Migration 44 dropped the rule that kept them in the Emporium.
 
 Admins let someone in with `PATCH /api/admin/users/{id}` `{"emporium_access": true, "emporium_note": "for Tiny Compiler"}`, and out with `false`, from the People tab or a ship's review page.
 
 ### `POST /api/shop/items/{id}/orders`
 
-Buys one. For physical items, the body can give a shipping address:
+Buys one. For physical items, the body can give a shipping address (digital items are the same as physical ones here and everywhere else):
 
 ```json
 {
@@ -667,7 +712,7 @@ Buys one. For physical items, the body can give a shipping address:
 }
 ```
 
-If it's left out, the address they gave Hack Club Auth is used. Name, `line_1`, city and country are required. Tickets and stipends take no body.
+If it's left out, the address they gave Hack Club Auth is used. Name, `line_1`, city and country are required. Tickets take no body.
 
 Buying needs a verified identity that Hack Club Auth says is eligible for YSWS programs. If what was saved at sign-in doesn't say that, the backend asks Hack Club Auth again first.
 
@@ -727,6 +772,7 @@ interface Queue {
     repo_language: string | null; // the project's (see Project)
     hardware: boolean;            // the project's (see Project)
     user_id: number; user_name: string; slack_id: string | null;
+    first_name: string; last_name: string; // their legal name, as Hack Club Auth has it and the Unified YSWS DB gets it; user_name can be one they chose
     status: ReviewStatus;
     hackatime_projects: string[];
     new_seconds: number;
@@ -755,7 +801,7 @@ Priority review first, then oldest first. `422` for an unknown stage. `POST /api
 
 The dashboard at the top of the queue: this week's leaderboard and the all-time one, and how the queue is doing. A **review** is one decision on a ship, its timeline event: approving or rejecting at the first review, passing or rejecting at the fraud check, signing off or rejecting at HQ, or sending back. Comments, notes and edits aren't reviews, and Sidekick decisions count the same. The admin's pay view below counts the same way. Weeks run Monday 12:00 AM to Monday 12:00 AM Eastern.
 
-The dashboard shows **points** instead, which the bonuses count too: a soft reject (a hard one its check softened included) is a quarter of a review, and redos don't count. `reviews` stays the plain count.
+The dashboard shows **points** instead, which the bonuses count too: a soft reject (a hard one its check softened included) is a quarter of a review, a final check (any other decision at the fraud check or HQ sign-off, made since `review_settings.final_checks_half_from`, migration 73) is half of one, and redos don't count. `reviews` stays the plain count.
 
 ```ts
 {
@@ -799,6 +845,29 @@ Both count from `review_settings.bonuses_from` (when migration 52 ran); the day 
 }
 Shipment = { reviews: number; goal: number; tickets: number; earned: boolean; given: boolean; counting: boolean }
 ```
+
+### `GET /api/review/hardware-bank`
+
+The hardware bank at the top of the hardware queue, for the viewer (`backend/api/hardwarebank.go`, migration 78). From a bank's `starts_at` to its `ends_at` (the first runs to Friday midnight, Eastern), each review a reviewer makes in the hardware queue puts a ticket in their bank, a soft reject half of one (redos don't count). Which reviews were in the hardware queue is noted as they're made (`hardware_queue_events`), so a project switched to software later doesn't change it. If the hardware queue goes under `unlock_below` (5) before the end, the bank unlocks for good. Checked every minute, after each decision and on this route. Then each reviewer can claim theirs once, rounded up, onto their tickets as a `review_bonus` entry, for up to a week after the end. A locked bank is gone at the end. Claims wait for the reviewer's trial to pass.
+
+```ts
+{
+  bank: null | {
+    id: number; starts_at: string; ends_at: string; unlock_below: number;
+    queue: number;        // hardware ships waiting now
+    unlocked: boolean;
+    reviews: number;      // the viewer's hardware reviews in it
+    tickets: number;      // in their bank: a soft reject is 0.5
+    payout: number;       // what a claim gives: tickets rounded up
+    trial_passed: boolean;
+    claimed: null | { tickets: number; at: string };
+  }
+}
+```
+
+### `POST /api/review/hardware-bank/claim`
+
+Claims the viewer's bank: the same body as above, with `claimed` set. `409` if there's no bank, it's locked, it's empty, it's already claimed, or their trial hasn't passed.
 
 ### `POST /api/review/usage`
 
@@ -861,12 +930,13 @@ interface ReviewDetail {
   project: Project;        // its submissions have the reviewer-only fields too
   user: {
     id: number; name: string; email: string; slack_id: string | null;
+    first_name: string; last_name: string; // their legal name, as Hack Club Auth has it and the Unified YSWS DB gets it; name can be one they chose
     verification_status: string; ysws_eligible: boolean;
     reviewer_note: string | null; // see PUT /api/review/users/{id}/note
   };
   events: ShipEvent[];     // the project's whole timeline, oldest first
   checks: Check[];         // run just now
-  projects_sharing_links: { id: number; name: string; repo_url: string | null; demo_url: string | null; user_id: number; user_name: string }[];
+  projects_sharing_links: { id: number; name: string; repo_url: string | null; demo_url: string | null; user_id: number; user_name: string; first_name: string; last_name: string }[];
   hackatime: { seconds: number; projects: { name: string; seconds: number; project_id: null }[]; convicted: boolean; ai_seconds: number | null } | null; // ai_seconds: the part of seconds Hackatime logged as AI coding, null if it couldn't say
   hackatime_error?: string;
   claim: Claim | null;
@@ -939,17 +1009,20 @@ interface ReviewResult {
 
 - **`POST /api/review/submissions/{id}/comments`** `{"message": "Can you add a README?", "internal": false}` → `201 ShipEvent`. Not internal: the participant sees it on their project. `422` for an empty or 5,000+ character message, `403` on their own project.
 - **`POST /api/review/submissions/{id}`** with `"action": "reject", "block_resubmit": true` is a hard reject: the project can't be shipped again (`403` from `POST /api/projects/{id}/submissions`, `409` for changing its Hackatime projects) until HQ or an admin allows it, and every ticket its ships were paid is taken back (`stamps_forfeited`; see INTERNALS.md). Needs `internal_notes`; any reviewer who can decide the ship's stage can do it. From someone without HQ powers it doesn't take effect yet: the ship goes to `reject_check`, and its owner sees it exactly as before (`pending`, or `final_check` with its approved hours if it was rejected at the fraud check or HQ), with no feedback and no DM until HQ or an admin checks it (below). HQ's and admins' own take effect at once. Projects say `resubmit_blocked`; the review page says who blocked it, why, and what it took (`resubmit_block: {at, by, reason, forfeited_stamps}`), and the event `blocks_resubmit`.
-- **`GET /api/review/past?scope=mine|all&status=approved|rejected`** → `200 {all, items}`: decided ships, the latest decided first, at most 200. Each item: `{id, project_id, project_name, user_id, user_name, status, new_seconds, approved_seconds, submitted_at, decided_at, decided_by, feedback, resubmit_blocked, forfeited_stamps, shipped_again}` (`forfeited_stamps` is 0 unless the project is hard-rejected). Reviewers get the ships they made a decision on whatever `scope` says; HQ and admins get everyone's unless `scope=mine`.
+- **`GET /api/review/past?scope=mine|all&status=approved|rejected`** → `200 {all, items}`: decided ships, the latest decided first, at most 200. Each item: `{id, project_id, project_name, user_id, user_name, first_name, last_name, status, new_seconds, approved_seconds, submitted_at, decided_at, decided_by, feedback, resubmit_blocked, forfeited_stamps, shipped_again}` (`forfeited_stamps` is 0 unless the project is hard-rejected). Reviewers get the ships they made a decision on whatever `scope` says; HQ and admins get everyone's unless `scope=mine`.
 - **`GET /api/review/prereviews/prompt?limit=10&all=1`** → `200 {prompt, ship_ids, waiting}`: the instructions and up to `limit` (default 10, at most 25) ships in review without a pre-review, oldest first (`all=1`: with one too). `waiting` is how many have none. The fraud check, HQ and admins; reviewers with only Review when `prereviews_for_reviewers` is on (`403` otherwise, for all three of these). The ship detail's `prereviews_visible` says the same, and `prereview` is null when it's false.
 - **`GET /api/review/prereviews/batch`** (or `GET /api/prereviews` with `Authorization: Bearer $PREREVIEW_TOKEN`) → `200 {instructions, ships: [{id, name, repo_url, demo_url, context}]}`: the same ships, with instructions for one cloned repo, for `scripts/prereview.mjs`.
 - **`POST /api/review/prereviews`** (or `POST /api/prereviews` with the token) `{"text": "<Claude's answer as pasted>"}` or `{"prereviews": [{ship_id, summary, scale, features, ai_usage: {level, evidence}, readme, demo, contributions: [{name, commits, areas}], notes}], "model": "sonnet", "source": "script"}` → `200 {saved: [ids], failed: [{ship_id, error}]}`. Each is saved or refused on its own: no ship_id, a level that isn't none/low/medium/high, a ship that's been decided. `422` if there's no JSON or no pre-reviews in it. The review page's ship detail has it as `prereview` (null without one), with `source`, `model`, `by` and `created_at`. Never a ship event, never paid.
 - **`GET /api/review/projects/{id}`** → `200 {submission_id}`: the project's latest ship, at any stage, so a link to someone else's project (`/projects/{id}`, which only its owner can open) takes a reviewer to its review page. `404` if there's no such project, or it's never been shipped.
-- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://...", "category": "game", "hardware": true}` → `200 Project`: anyone who can review fixes a shipped project's demo link, screenshot or category, or moves it to the other queue (`hardware`), even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and none can be emptied (`422`, and for an unknown category or a category on a hardware project). Moving it clears its category: one moved to hardware gets `cad` if its repo is only CAD, and one moved to software has none until a reviewer picks one (in the same request, or after). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)", "A reviewer changed the category to Game (it was Webapp).", "A reviewer changed the project to Hardware (it was Software)."); comments aren't reviews, so it isn't paid. `403` on their own project, `409` if it was never shipped.
+- **`PATCH /api/review/projects/{id}`** `{"demo_url": "https://...", "screenshot_url": "https://...", "category": "game", "hardware": true}` → `200 Project`: anyone who can review fixes a shipped project's demo link, screenshot or category, or moves it to the other queue (`hardware`), even while it's in review, instead of rejecting it for a wrong one. Fields left out aren't changed and none can be emptied (`422`, and for an unknown category or a category on a hardware project). Moving it clears its category: one moved to hardware gets `cad` if its repo is only CAD, and one moved to software has none until a reviewer picks one (in the same request, or after). Each change is a comment on the latest ship that the maker sees ("A reviewer changed the demo link to … (it was …)", "A reviewer changed the category to Game (it was Webapp).", "A reviewer changed the project to Hardware (it was Software)."); comments aren't reviews, so it isn't paid. HQ and admins can also send `first_name`/`last_name` (both) or `reset_legal_name: true` to update the maker's legal name in the same transaction. `403` on their own project or for a non-HQ name change, `409` if it was never shipped.
 - **`PUT /api/review/projects/{id}/resubmit-block`** `{"blocked": false}` or `{"blocked": true, "reason": "..."}` → `200 {resubmit_blocked, resubmit_block}`. HQ and admins only; not on their own project. Blocking takes back the project's tickets like a hard reject, and is `409` while it has a ship in review (hard-reject that ship instead). Allowing it with `"restore_stamps": true` gives back what was taken; without it they stay taken.
-- **`GET /api/review/hard-rejects`** → hard rejects waiting for their check, the oldest first: `{submission_id, project_id, project_name, owner_name, reviewer_name, stage, feedback, reason, new_seconds, rejected_at, held, forfeited_stamps, shipped_again}`. HQ and admins only. `held: false` is one from before checks existed (migration 46), which already took effect.
+- **`GET /api/review/feedback`** → HQ's feedback on the viewer's own reviews, latest first (at most 200): `{id, submission_id, project_name, by, decision, feedback, technical_features, justification, maker_feedback, created_at, seen}`. The review is as they wrote it, before any edits by HQ. HQ writes it as `reviewer_feedback` with its decision (`POST /api/review/submissions/{id}`), when signing off or rejecting someone else's review; anywhere else that's a `422`.
+- **`POST /api/review/feedback/seen`** `{"up_to": 12}` → `204`. They've seen their feedback up to that id, so it leaves `unseen_feedback` on `/api/me`.
+- **`GET /api/review/hard-rejects`** → hard rejects waiting for their check, the oldest first: `{submission_id, project_id, project_name, owner_name, owner_first_name, owner_last_name, reviewer_name, stage, feedback, reason, new_seconds, rejected_at, held, forfeited_stamps, shipped_again}`. HQ and admins only. `held: false` is one from before checks existed (migration 46), which already took effect.
 - **`POST /api/review/submissions/{id}/hard-reject-check`** `{"verdict": "uphold" | "soften" | "requeue", "note": "...", "restore_stamps": false}` → `204`. HQ and admins only; not on their own project. `uphold`: it takes effect (blocked, tickets taken back, the `rejected` DM). `soften`: it goes out as a soft reject. `requeue` (needs `note`): back to the review queue, its owner told nothing. On one that already took effect, `soften` lets the project back in and `requeue` undoes it like `reopen`; letting a project back in or undoing its rejection any other way counts as not upholding. `409` if nothing's waiting. Reviewer pay pays a hard reject in full only once upheld. The review page shows HQ and admins this as **Hard reject check**.
 - **`POST /api/review/submissions/{id}/reopen`** `{"reason": "...", "restore_stamps": false}` → `204`: undoes a rejection. HQ and admins only. `409` if it isn't rejected, the project has been shipped again since, its Hackatime projects have changed, or another of their ships has claimed its time since (see INTERNALS.md, "Hours accounting"). Not a review: it doesn't count toward pay. `restore_stamps: true` gives back the tickets a hard reject took.
 - **`PUT /api/review/users/{id}/note`** `{"note": "Hackatime was broken until Nov 5"}` → `200 {note}`. A note about the person that reviewers see on all their ships. `""` clears it.
+- **`PATCH /api/review/users/{id}/legal-name`** `{"first_name": "Ada", "last_name": "Lovelace"}` → `200 {first_name, last_name, legal_name_customized}`. HQ and admins only. Corrects the maker's legal name for the Unified YSWS DB and fulfilment; Hack Club Auth sign-ins keep the correction. `403` on their own account or without HQ powers, `422` for an empty or too-long name, `404` for an unknown user. **`DELETE /api/review/users/{id}/legal-name`** → `200` with the same shape: undoes the correction and restores the legal names Hack Club Auth last sent.
 - **`GET /api/review/templates`** → `200 FeedbackTemplate[]` (`{id, title, body, created_by, updated_at}`), by title. **`POST`** `{title, body}` → `201`, **`PATCH /{id}`** `{title, body}` → `200`, **`DELETE /{id}`** → `204`. Shared by everyone who reviews. `422` for an empty title or body.
 
 ## Robert (`POST /api/robert/webhook`)
@@ -992,7 +1065,7 @@ interface AdminUser {
 
 ### Reviewer pay
 
-Each review is worth 4 tickets or 60¢, or a crunch period's rate if it was made in one (the highest if two overlap); a soft reject 1 ticket or 15¢ (before Nov 25, 2026 at 10:30 AM Eastern it was a full review); a hard reject a full review once its check upholds it, and a soft reject if the check doesn't. A review is what the review stats count, except redos (a reviewer changing a review sent back to them, migration 39). A reviewer's first 10 reviews are a trial, worth 45 tickets together, paid when an admin passes it after looking them over; nothing else of theirs is paid until then. Everyone with more than 10 reviews when this began passed (migration 47), and anyone some of whose first 10 were paid the old way has no trial. Each review's pay is fixed when it's made (`review_pay`, migration 52): the full and soft-reject rates at the time, and the 1.1x first-place multiplier if it earned it. Its worth is the rate for what it turned out to be, times the multiplier. Each day's unpaid reviews are rounded once, half up, and shared out over them (3 at 4.4 tickets make 13), so a payment or invoice adds up exactly. Adding, changing or removing a crunch period reprices the unpaid, uninvoiced reviews in its time; otherwise rates never change once a review is made. What each review was paid is kept with it (`review_payment_events.amount`). Days are Eastern. Code: `backend/api/compensation.go`.
+Each review is worth 4 tickets or 60¢, or a crunch period's rate if it was made in one (the highest if two overlap); a soft reject 1 ticket or 15¢ (before Nov 25, 2026 at 10:30 AM Eastern it was a full review); a final check (any other decision at the fraud check or HQ sign-off) half a full review's rate, since `review_settings.final_checks_half_from` (migration 73, when it was deployed; earlier ones were full reviews); a hard reject a full review once its check upholds it, and a soft reject if the check doesn't. A review is what the review stats count, except redos (a reviewer changing a review sent back to them, migration 39). A reviewer's first 10 reviews are a trial, worth 45 tickets together, paid when an admin passes it after looking them over; nothing else of theirs is paid until then. Everyone with more than 10 reviews when this began passed (migration 47), and anyone some of whose first 10 were paid the old way has no trial. Each review's pay is fixed when it's made (`review_pay`, migration 52): the full and soft-reject rates at the time, and the 1.1x first-place multiplier if it earned it. Its worth is the rate for what it turned out to be, times the multiplier. Each day's unpaid reviews are rounded once, half up, and shared out over them (3 at 4.4 tickets make 13), so a payment or invoice adds up exactly. Adding, changing or removing a crunch period reprices the unpaid, uninvoiced reviews in its time; otherwise rates never change once a review is made. What each review was paid is kept with it (`review_payment_events.amount`). Days are Eastern. Code: `backend/api/compensation.go`.
 
 **Reviewers** (`/api/review/...`, anyone who can review):
 
@@ -1023,10 +1096,11 @@ The rest of the Review stats tab, for Eastern days `from` to `to` (this week wit
 ```ts
 {
   from: string; to: string;
-  // Every stage now, waiting or not. A ship's wait starts when it reached
-  // its stage (its last approval, pass, send-back, reopening or flag).
-  waiting: { stage: 'review' | 'fraud' | 'hq'; waiting: number; median_wait_seconds: number | null;
-    oldest_id: number | null; oldest_project: string | null; oldest_wait_seconds: number | null }[];
+  // Every queue now, waiting or not: the first review is software (review)
+  // and hardware. A ship's wait starts when it reached its stage (its last
+  // approval, pass, send-back, reopening or flag).
+  waiting: { stage: 'review' | 'hardware' | 'fraud' | 'hq'; waiting: number; median_wait_seconds: number | null;
+    average_wait_seconds: number | null; oldest_id: number | null; oldest_project: string | null; oldest_wait_seconds: number | null }[];
   // Decisions in the period, per stage: passed = approved, passed or signed off.
   decisions: { stage: 'review' | 'fraud' | 'hq'; passed: number; rejected: number; sent_back: number }[];
   reviewers: number;           // people who made a review
@@ -1153,9 +1227,9 @@ interface Milestone { id: number; name: string; approved_seconds: number; box_ty
   "price": 1800, "stipend_cents": null, "stock": null, "max_per_user": 1, "active": true }
 ```
 
-`kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends need `stipend_cents`, and nothing else can have it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `category` is one of `peripherals`, `everyday` (everyday items), `games` (games and consoles) or `hardware` (hardware supplies), or null; rail passes and price locks can't have one (`422`). `stock`, `max_per_user`, `image_url` and `category` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
+`kind`, `name` and `price` are required; `price` is at most 2,147,483,647 (`422` above that). Stipends are grants now: `kind: "stipend"` is refused. Grants need `grant_cents` (default $5); `price` is what a piece costs, unless `grant_cents_per_hour` is set, which works the price out from it. Tickets and price locks are always one per person (`max_per_user` defaults to 1 for them, and anything else is rejected). A ticket can sell in batches with `batch_size` and `batch_step` (both or neither, both above 0); its `price` is then the first batch's, and it needs a `stock`, the total across every batch. For Crossroads: price 1800, stock 30, `batch_size` 6, `batch_step` 150, which is 60 hours up to 80. The price lock is `{"kind": "price_lock", "name": "Price lock", "price": 150}`. `category` is one of `peripherals`, `everyday` (everyday items), `games` (games and consoles) or `hardware` (hardware supplies), or null; rail passes and price locks can't have one (`422`). `stock`, `max_per_user`, `image_url` and `category` are *nullable* (null = unlimited / none). `active` defaults to true and `position` to 0. → `201 ShopItem`.
 
-**`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop. `takes_coupons` (default true) says whether discount stamps go on it; it's ignored for rail passes and price locks, which never take them, and migration 54 unticked travel stipends. Discount stamps stuck on an item go back in their owners' boxes when it's taken out, unticked, made a rail pass or price lock, or moved in or out of the Emporium or given different regions.
+**`PATCH /api/admin/shop-items/{id}`**: any of the same fields. → `200`. Price changes don't affect existing orders. Set `active: false` to take something out of the shop. `takes_coupons` (default true) says whether discount stamps go on it; it's ignored for rail passes and price locks, which never take them, and migration 54 unticked travel stipends. Discount stamps stuck on an item go back in their owners' boxes when it's taken out, unticked, made a rail pass or price lock, or moved in or out of the Emporium or given different regions. `featured` (default false) puts it first in the shop's default order (migration 76). `special_stamp_type_id` (default null) gives the buyer that special stamp with every order while its supply lasts, waiting on Home like an admin's gift; it has to exist and can't be the Stamp of Excellence (`422`). Cancelling the order doesn't take the stamp back. Migration 77 made the Nothing stamp, set it on the item named Nothing (with 40 left in stock), and gave one for every order of it that wasn't cancelled.
 
 ### Orders
 
@@ -1267,21 +1341,6 @@ interface Community {
 ```
 
 `seconds` is the `new_seconds` of every participant's submission made between `starts_at` and `ends_at`. A ship counts as soon as it's submitted, without waiting for review, and drops out if it's rejected; a reviewer cutting its hours doesn't change it. The goal and deadline are `communityGoal` in `backend/main.go`.
-
-## Departure-date poll
-
-On Home, above the train: which date participants would rather the trip leave on. One vote each; voting again changes it. The dates are `EventDateOptions` in `backend/api/eventpoll.go`. It closes at midnight Eastern at the end of Dec 13, 2026 (`EventPollCloses`): after that, voting and retracting are `409` and Home no longer opens the poll.
-
-**`GET /api/event-poll`** → `200`, and **`PUT /api/event-poll/vote`** `{"choice": "feb-9"}` → `200` with the same body after saving (`422` if `choice` isn't one of the dates):
-
-```ts
-interface EventPoll {
-  options: { id: string; label: string; votes: number }[]; // "feb-9" "Feb 9th", "feb-16" "Feb 16th"
-  mine: string | null; // the id they voted for
-  closes_at: string;    // when voting ends
-  closed: boolean;      // it has
-}
-```
 
 ## Riders
 

@@ -196,3 +196,56 @@ func TestDecisionOnAnOldClaimIsRefused(t *testing.T) {
 		t.Errorf("deciding on the new claim: got %d %+v, want 2 hours approved", status, result)
 	}
 }
+
+// A first ship and a ship after an approval need an hour of new time; shipping
+// again after a soft reject doesn't.
+func TestShipsNeedAnHour(t *testing.T) {
+	e := newEnv(t)
+	user := e.newUser(t, "U1")
+	p := e.createProject(t, user, completeProject("racer"))
+	path := "/api/projects/" + itoa(p.ID) + "/submissions"
+	var detail struct {
+		UnsubmittedSeconds *int `json:"unsubmitted_seconds"`
+		MinShipSeconds     *int `json:"min_ship_seconds"`
+	}
+	minimum := func(want int) {
+		t.Helper()
+		e.mustCall(t, user, http.StatusOK, "GET", "/api/projects/"+itoa(p.ID), nil, &detail)
+		if detail.MinShipSeconds == nil || *detail.MinShipSeconds != want {
+			t.Errorf("min_ship_seconds is %v, want %d", detail.MinShipSeconds, want)
+		}
+	}
+
+	// A first ship.
+	e.hackatime.set("U1", "racer", 59*60)
+	minimum(3600)
+	status, _, problem := e.submit(t, user, p.ID)
+	if status != http.StatusUnprocessableEntity || !strings.Contains(problem.Error, "at least 1h") || !strings.Contains(problem.Error, "59m") {
+		t.Errorf("a first ship of 59 minutes: got %d %q, want 422 saying it needs 1h", status, problem.Error)
+	}
+	e.hackatime.set("U1", "racer", 3600)
+	if status, _, problem := e.submit(t, user, p.ID); status != http.StatusCreated {
+		t.Fatalf("a first ship of an hour: got %d %q", status, problem.Error)
+	}
+
+	// Soft rejected: shipping it again needs no hour, even with less time
+	// than before (Hackatime can lose some).
+	e.review(t, p.ID, "rejected")
+	e.hackatime.set("U1", "racer", 30*60)
+	minimum(0)
+	if status, _, problem := e.submit(t, user, p.ID); status != http.StatusCreated {
+		t.Fatalf("shipping 30 minutes again after a soft reject: got %d %q", status, problem.Error)
+	}
+
+	// Approved: an update ship needs an hour more.
+	e.review(t, p.ID, "approved")
+	e.hackatime.set("U1", "racer", 30*60+45*60)
+	minimum(3600)
+	if status := e.call(t, user, "POST", path, map[string]any{"changes": "More levels."}, &problem); status != http.StatusUnprocessableEntity || !strings.Contains(problem.Error, "45m") {
+		t.Errorf("an update ship of 45 minutes: got %d %q, want 422", status, problem.Error)
+	}
+	e.hackatime.set("U1", "racer", 30*60+3600)
+	if status := e.call(t, user, "POST", path, map[string]any{"changes": "More levels."}, nil); status != http.StatusCreated {
+		t.Errorf("an update ship of an hour: got %d, want 201", status)
+	}
+}

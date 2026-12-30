@@ -93,6 +93,11 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if query.Get("error") != "" {
+		// Someone new still has their ticket half made on /start: back to it.
+		if next, _ := url.QueryUnescape(next); next == "/start" {
+			http.Redirect(w, r, "/start?signin=cancelled", http.StatusFound)
+			return
+		}
 		http.Error(w, "Sign-in was cancelled.", http.StatusForbidden)
 		return
 	}
@@ -399,6 +404,9 @@ type MeJSON struct {
 	CanReview      bool `json:"can_review"`
 	CanFraudReview bool `json:"can_fraud_review"`
 	CanHQReview    bool `json:"can_hq_review"`
+	// The hardware fraud check: hardware ships at the fraud check, which
+	// Hack Club's global fraud team doesn't take.
+	CanHardwareFraudReview bool `json:"can_hardware_fraud_review"`
 	// Whether they can see the Smugglers' Emporium (db.User.InEmporium).
 	Emporium bool `json:"emporium"`
 	// Whether name is one they chose rather than their Hack Club name.
@@ -408,16 +416,33 @@ type MeJSON struct {
 	// they've been asked).
 	DMsEnabled    bool  `json:"dms_enabled"`
 	OnLandingPage *bool `json:"on_landing_page"`
+	// Reviewers: whether it DMs them HQ's feedback on their reviews, and
+	// reviews sent back for them to change.
+	FeedbackDMsEnabled bool `json:"feedback_dms_enabled"`
+	SentBackDMsEnabled bool `json:"sent_back_dms_enabled"`
 	// Whether other people can see their profile: not until they've been
 	// told profiles are public and said to go ahead (api.goPublic).
 	ProfilePublic bool `json:"profile_public"`
+	// Whether they can use an AI assistant through the MCP server, and see the
+	// prompts and Settings for it (AssistantsAllowed): staff only for now.
+	Assistants bool `json:"assistants"`
+	// Where they are in getting started: new, setup or done (api/onboarding.go).
+	// It's for participants, so everyone else is done.
+	Onboarding db.OnboardingStage `json:"onboarding"`
 }
 
 func ToMeJSON(user *db.User) MeJSON {
 	admin, reviewer := user.Role.IsAdmin(), user.Role == db.UserRoleReviewer
+	onboarding := user.OnboardingStage
+	if user.Role != db.UserRoleParticipant {
+		onboarding = db.OnboardingStageDone
+	}
 	return MeJSON{user.ID, user.Name, user.Email, user.SlackID, user.Role, user.Stamps, user.VerificationStatus, user.YswsEligible, nullableJSON(user.Address),
 		admin || reviewer && user.CanReview, admin || reviewer && user.CanFraudReview, admin || reviewer && user.CanHqReview,
-		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage, user.ProfilePublicAt != nil}
+		admin || reviewer && user.CanHardwareFraudReview,
+		user.InEmporium(), user.NameCustomized, user.DmsEnabled, user.OnLandingPage,
+		user.FeedbackDmsEnabled, user.SentBackDmsEnabled, user.ProfilePublicAt != nil,
+		AssistantsAllowed(user.Role), onboarding}
 }
 
 // Me responds with the signed-in user. Wrap it in RequireUser.

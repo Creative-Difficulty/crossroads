@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, get, peek } from '#lib/api.js';
+	import { event } from '#lib/analytics.js';
 	import { session, refresh } from '#lib/session.svelte.js';
 	import { CATEGORIES, stampHours, homeCountry } from '#lib/format.js';
 	import Station from '#lib/Station.svelte';
@@ -27,9 +28,10 @@
 	let message = $state(null); // { tone, text, verify? }
 	let buying = $state(null);
 	// The buy popup: which item, and (for physical items) a different address if they want one.
+	// Digital items are sold just like physical ones.
+	const shipped = (item) => item.kind === 'physical' || item.kind === 'digital';
 	let dialog;
-	let pending = $state(null); // the item being bought; a grant's has pieces and the price of them
-	let pieces = $state({}); // grant id -> pieces chosen
+	let pending = $state(null); // the item being bought; a grant's has its price worked out
 	let other = $state(null); // null = ship to the Hack Club address
 	let dialogError = $state('');
 	const blank = () => ({ name: '', line_1: '', line_2: '', city: '', state: '', postal_code: '', country: '' });
@@ -38,7 +40,6 @@
 	async function load() {
 		try {
 			items = await get('/shop/items');
-			for (const g of items.filter((i) => i.kind === 'grant')) pieces[g.id] ??= 1;
 		} catch (e) {
 			error = e.message;
 		}
@@ -73,7 +74,9 @@
 		// Sorting is stable, so equal prices keep the featured order.
 		if (sort === 'price-asc') return list.toSorted((a, b) => a.price - b.price);
 		if (sort === 'price-desc') return list.toSorted((a, b) => b.price - a.price);
-		return list;
+		// Featured: the items ticked Featured, then what's on sale, most off
+		// first, then the rest, each in the admins' order.
+		return list.toSorted((a, b) => b.featured - a.featured || (off(b)?.percent ?? 0) - (off(a)?.percent ?? 0));
 	});
 	// null takes a filter off.
 	function setFilter(key, value) {
@@ -97,19 +100,11 @@
 	const dollars = (cents) =>
 		'$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
-	// Grants (when they're in the shop, not the Emporium) come in pieces. n
-	// pieces cost the tickets for the approved hours they're worth, rounded
-	// up, as the backend charges (api/shop.go grantPrice).
-	const grantPrice = (g, n) => Math.ceil((n * g.grant_cents * rate) / g.grant_cents_per_hour);
-	// The most pieces they could get now: what they can afford, what's left, and 200 at once.
-	function mostPieces(g) {
-		let n = Math.min(200, g.stock ?? 200);
-		while (n > 0 && couponPrice(g, grantPrice(g, n)) > stamps) n--;
-		return n;
-	}
-	function setPieces(g, n) {
-		pieces[g.id] = Math.max(1, Math.min(200, g.stock ?? 200, Math.round(Number(n) || 1)));
-	}
+	// Grants in the shop are bought one at a time, like anything else. One
+	// costs the tickets for the approved hours it's worth, rounded up, or,
+	// for a grant without a rate, its price, as the backend charges
+	// (api/shop.go grantPrice). A discount stamp takes its part off that.
+	const grantPrice = (g) => (g.grant_cents_per_hour == null ? g.price : Math.ceil((g.grant_cents * rate) / g.grant_cents_per_hour));
 
 	// The launch sale: everything but the ticket and its lock is some percent
 	// off until November 18. Prices go back up when it ends, so the page
@@ -152,14 +147,13 @@
 		return after > 0 ? after : null;
 	}
 
-	function ask(item, n = 1) {
-		// A grant's discount stamp takes its 10% off the whole order.
+	function ask(item) {
 		pending =
 			item.kind === 'grant'
-				? { ...item, pieces: n, price: couponPrice(item, grantPrice(item, n)), coupon: item.coupon && { ...item.coupon, full_price: grantPrice(item, n) } }
+				? { ...item, price: couponPrice(item, grantPrice(item)), coupon: item.coupon && { ...item.coupon, full_price: grantPrice(item) } }
 				: item;
 		// No address on Hack Club Auth: start with the form open.
-		other = item.kind === 'physical' && !address ? blank() : null;
+		other = shipped(item) && !address ? blank() : null;
 		dialogError = '';
 		message = null;
 		dialog.showModal();
@@ -171,8 +165,9 @@
 		dialogError = '';
 		buying = item.id;
 		try {
-			const body = item.kind === 'grant' ? { quantity: item.pieces } : item.kind === 'physical' && other ? { shipping_address: other } : undefined;
+			const body = item.kind === 'grant' ? { quantity: 1 } : shipped(item) && other ? { shipping_address: other } : undefined;
 			const order = await api('POST', `/shop/items/${item.id}/orders`, body);
+			event('Shop Order', { store: 'shop', kind: item.kind ?? 'item', item: item.name });
 			message = {
 				tone: 'good',
 				text:
@@ -184,6 +179,7 @@
 								? `Done: a ${dollars(order.grant_cents)} grant (order #${order.id}). We'll be in touch about getting it to you. Track it in My orders.`
 								: `Ordered ${item.name} (order #${order.id}). Track it in My orders.`
 			};
+			if (order.special_stamp) message.text += ` It came with the ${order.special_stamp.type.name} stamp: open it on Home.`;
 			dialog.close();
 			await Promise.all([load(), refresh(), coupons.load()]);
 		} catch (err) {
@@ -279,10 +275,9 @@
 				{@const reason = soldOutReason(item)}
 				{@const short = item.price - stamps}
 				{#if item.kind === 'grant'}
-					{@const n = pieces[item.id] ?? 1}
-					{@const full = grantPrice(item, n)}
+					{@const full = grantPrice(item)}
 					{@const cost = couponPrice(item, full)}
-					<article class="card item grant" data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+					<article class="card item" class:sold-out={item.stock === 0} data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
 						<div class="thumb-spot">
 							<div class="thumb">
 								{#if item.image_url}<img src={item.image_url} alt="" loading="lazy" />{/if}
@@ -291,42 +286,25 @@
 						</div>
 						<div class="info">
 							<h3 class="item-name">{item.name}</h3>
-							<span class="price">{dollars(item.grant_cents_per_hour)} per approved hour</span>
+							<span class="price">{#if item.coupon}<s aria-hidden="true">{full}</s>{' '}{/if}{cost} tickets{#if item.coupon}<span class="visually-hidden"> ({item.coupon.percent}% off with your {item.coupon.type.name} stamp, was {full})</span>{/if}</span>
+							<span class="small muted">A {dollars(item.grant_cents)} grant{#if item.grant_cents_per_hour != null}, {dollars(item.grant_cents_per_hour)} per approved hour{/if}.</span>
 							{#if item.description}<p class="desc">{item.description}</p>{/if}
-							{#if item.stock != null}<span class="small muted">{dollars(item.stock * item.grant_cents)} left in the pot.</span>{/if}
+							{#if item.stock != null}<span class="small muted">{item.stock} left.</span>{/if}
 						</div>
-						<div class="card-foot grant-buy">
+						<div class="card-foot">
 							{#if reason}
 								<button class="btn" disabled>{reason}</button>
+							{:else if cost > stamps}
+								<button class="btn" disabled>Need {cost - stamps} more tickets (~{hoursFor(cost - stamps)}h)</button>
 							{:else}
-								<div class="stepper" role="group" aria-label="Grant amount">
-									<button class="step" aria-label="{dollars(item.grant_cents)} less" disabled={n <= 1} onclick={() => setPieces(item, n - 1)}>
-										<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg>
-									</button>
-									<label class="amount">
-										<span class="visually-hidden">Grant, in dollars</span>
-										<span aria-hidden="true">$</span>
-										<input type="number" min={item.grant_cents / 100} step={item.grant_cents / 100} value={(n * item.grant_cents) / 100}
-											onchange={(e) => setPieces(item, Number(e.currentTarget.value) / (item.grant_cents / 100))} />
-									</label>
-									<button class="step" aria-label="{dollars(item.grant_cents)} more" disabled={n >= Math.min(200, item.stock ?? 200)} onclick={() => setPieces(item, n + 1)}>
-										<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
-									</button>
-								</div>
-								<span class="cost">{#if item.coupon}<s aria-hidden="true">{full}</s>{' '}{/if}{cost} tickets · {inHours(cost)}{#if item.coupon}<span class="visually-hidden"> ({item.coupon.percent}% off with your {item.coupon.type.name} stamp, was {full})</span>{/if}</span>
-								{#if cost > stamps}
-									<button class="btn" disabled>Need {cost - stamps} more tickets (~{hoursFor(cost - stamps)}h)</button>
-									{#if mostPieces(item) > 0}<button class="link-btn small" onclick={() => setPieces(item, mostPieces(item))}>Most you can get now: {dollars(mostPieces(item) * item.grant_cents)}</button>{/if}
-								{:else}
-									<button class="btn {hasTicket || !ticket ? 'primary' : 'ghost'}" disabled={buying === item.id} onclick={() => ask(item, n)}>{buying === item.id ? 'Working…' : `Take ${dollars(n * item.grant_cents)}`}</button>
-								{/if}
+								<button class="btn {hasTicket || !ticket ? 'primary' : 'ghost'}" disabled={buying === item.id} onclick={() => ask(item)}>{buying === item.id ? 'Working…' : `Take ${dollars(item.grant_cents)} for ${cost}`}</button>
 							{/if}
 						</div>
 					</article>
 				{:else}
 				{@const was = fullPrice(item)}
 				<!-- A discount stamp dropped on it sticks if it can take one (coupons.svelte.js). -->
-				<article class="card item" data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
+				<article class="card item" class:sold-out={item.stock === 0} data-coupon-item={takesCoupons(item) && !item.coupon ? item.id : undefined} class:coupon-over={coupons.drag?.over === item.id}>
 					{#if off(item)}
 						<span class="sticker" style:--burst={burst} aria-hidden="true"><span><b>{off(item).percent}%</b>off</span></span>
 					{/if}
@@ -396,7 +374,7 @@
 		{@const left = stamps - pending.price}
 		{@const short = ticketAfter(pending)}
 		<form class="stack" method="dialog" onsubmit={buy}>
-			<h2 id="buy-title">{pending.kind === 'price_lock' ? `Lock your rail pass at ${inHours(batches.prices[batches.current])}?` : pending.kind === 'grant' ? `Take a ${dollars(pending.pieces * pending.grant_cents)} grant?` : `Buy ${pending.name}?`}</h2>
+			<h2 id="buy-title">{pending.kind === 'price_lock' ? `Lock your rail pass at ${inHours(batches.prices[batches.current])}?` : pending.kind === 'grant' ? `Take a ${dollars(pending.grant_cents)} grant?` : `Buy ${pending.name}?`}</h2>
 			<dl class="sums">
 				<dt>Price</dt><dd>{#if fullPrice(pending)}<s aria-hidden="true">{fullPrice(pending)}</s>{' '}{/if}{pending.price} tickets{#if fullPrice(pending)}<span class="visually-hidden"> ({discounts(pending)})</span>{/if}</dd>
 				<dt>You have</dt><dd>{stamps} tickets</dd>
@@ -411,13 +389,13 @@
 					lock doesn't hold a pass for you: if they sell out before you buy one, you get these {pending.price} tickets back.
 				</p>
 			{:else if pending.kind === 'grant'}
-				<p class="small">That's {inHours(pending.price)} of approved time at {dollars(pending.grant_cents_per_hour)} an hour. We'll send it once an admin processes the order.</p>
+				<p class="small">That's {inHours(pending.price)} of approved time{pending.grant_cents_per_hour == null ? '' : ` at ${dollars(pending.grant_cents_per_hour)} an hour`}. We'll send it once an admin processes the order.</p>
 			{/if}
 			{#if pending.kind !== 'ticket' && pending.kind !== 'price_lock' && short}
 				<p class="callout warn">Your rail pass costs {ticket.price}. After this you'd need {short} more tickets (about {hoursFor(short)} approved hours) to buy it.</p>
 			{/if}
 
-			{#if pending.kind === 'physical'}
+			{#if shipped(pending)}
 				<div class="stack-sm">
 					<span class="ship-label">Ship to</span>
 					{#if other}
@@ -498,30 +476,6 @@
 	.sort span { color: var(--muted); white-space: nowrap; }
 	.sort select { width: auto; font-size: 22px; padding: 6px 12px; }
 
-	/* A grant: pick an amount, see what it costs, take it. */
-	.grant-buy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px 10px; }
-	.grant-buy > .btn:only-child { grid-column: 1 / -1; }
-	.grant-buy > .link-btn { grid-column: 1 / -1; justify-self: start; }
-	.stepper { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 4px; }
-	.step {
-		display: grid;
-		place-items: center;
-		color: var(--text);
-		background: var(--navy-deep);
-		border: 0;
-		border-radius: 10px;
-		cursor: pointer;
-		transition: background-color 0.15s ease-out;
-	}
-	.step svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-	.step:hover:not(:disabled) { background: var(--navy); }
-	.step:disabled { color: var(--muted); cursor: not-allowed; }
-	.amount { display: flex; align-items: center; gap: 2px; padding: 0 10px; border-radius: 10px; background: var(--navy-deep); font-size: 22px; }
-	.amount input { width: 100%; padding: 4px 0; font-size: 22px; background: transparent; box-shadow: none; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
-	.amount input::-webkit-inner-spin-button, .amount input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-	.cost { grid-column: 1; grid-row: 2; font-size: 17px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
-	.grant-buy > .btn:not(:only-child) { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; }
-
 	/* The launch sale, and discounts: a die-cut sticker slapped over the top
 	   right corner of everything on sale. A white vinyl edge round a glossy red starburst, in
 	   heavy type. The name and price keep clear of it. */
@@ -559,7 +513,7 @@
 	.sticker b { font-size: 34px; font-weight: 900; letter-spacing: -0.02em; }
 	/* Gloss on the vinyl. */
 	.sticker::after { content: ''; margin: 5px; background: linear-gradient(140deg, rgb(255 255 255 / 0.4), transparent 42%); }
-	.price s, .sums s, .cost s { color: var(--muted); }
+	.price s, .sums s { color: var(--muted); }
 
 	dialog {
 		width: min(560px, calc(100vw - 32px));
@@ -603,6 +557,8 @@
 
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.card-foot { margin-top: auto; padding-top: 8px; display: flex; }
+	/* Sold out: greyed out, the disabled button saying so. */
+	.sold-out .thumb-spot, .sold-out .info { filter: grayscale(1); opacity: 0.5; }
 	.card-foot .btn { width: 100%; white-space: normal; }
 	@media (max-width: 820px) {
 		/* Inside the page's narrow gutter. */

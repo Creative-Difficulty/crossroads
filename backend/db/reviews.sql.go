@@ -360,7 +360,7 @@ func (q *Queries) EditShipEvent(ctx context.Context, arg EditShipEventParams) (S
 }
 
 const getReviewSettings = `-- name: GetReviewSettings :one
-select id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from from review_settings
+select id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from, auto_uphold_hard_rejects from review_settings
 `
 
 func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) {
@@ -376,12 +376,14 @@ func (q *Queries) GetReviewSettings(ctx context.Context) (ReviewSetting, error) 
 		&i.AutoPayReviewTickets,
 		&i.AutoPayReviewTicketsBy,
 		&i.BonusesFrom,
+		&i.FinalChecksHalfFrom,
+		&i.AutoUpholdHardRejects,
 	)
 	return i, err
 }
 
 const getSubmissionForReview = `-- name: GetSubmissionForReview :one
-select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, submissions.offering, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at
+select submissions.id, submissions.project_id, submissions.status, submissions.hackatime_projects, submissions.hackatime_seconds, submissions.new_seconds, submissions.approved_seconds, submissions.reviewer_id, submissions.reviewed_at, submissions.feedback, submissions.internal_notes, submissions.submitted_at, submissions.airtable_record_id, submissions.checks, submissions.fraud_reasons, submissions.fraud_reviewer_id, submissions.fraud_reviewed_at, submissions.hq_reviewer_id, submissions.hq_reviewed_at, submissions.claimed_by, submissions.claim_expires_at, submissions.unified_submitted_at, submissions.override_reason, submissions.technical_features, submissions.deflation_reason, submissions.notes_for_reviewers, submissions.returned_to, submissions.changes, submissions.counted_at, submissions.offering, projects.id, projects.user_id, projects.name, projects.description, projects.repo_url, projects.demo_url, projects.screenshot_url, projects.created_at, projects.updated_at, projects.resubmit_blocked_at, projects.resubmit_blocked_by, projects.resubmit_block_reason, projects.hours_start, projects.category, projects.repo_language, projects.hardware, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name
 from submissions
 join projects on projects.id = submissions.project_id
 join users on users.id = projects.user_id
@@ -473,12 +475,19 @@ func (q *Queries) GetSubmissionForReview(ctx context.Context, id int64) (GetSubm
 		&i.User.ProfileHtml,
 		&i.User.Corkboard,
 		&i.User.ProfilePublicAt,
+		&i.User.CanHardwareFraudReview,
+		&i.User.FeedbackDmsEnabled,
+		&i.User.SentBackDmsEnabled,
+		&i.User.OnboardingStage,
+		&i.User.LegalNameCustomized,
+		&i.User.HcaFirstName,
+		&i.User.HcaLastName,
 	)
 	return i, err
 }
 
 const getUserByActorID = `-- name: GetUserByActorID :one
-select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at from users where slack_id = $1::text or hca_id = $1::text
+select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage, legal_name_customized, hca_first_name, hca_last_name from users where slack_id = $1::text or hca_id = $1::text
 order by (hca_id = $1::text) desc
 limit 1
 `
@@ -518,6 +527,13 @@ func (q *Queries) GetUserByActorID(ctx context.Context, actorID string) (User, e
 		&i.ProfileHtml,
 		&i.Corkboard,
 		&i.ProfilePublicAt,
+		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
+		&i.OnboardingStage,
+		&i.LegalNameCustomized,
+		&i.HcaFirstName,
+		&i.HcaLastName,
 	)
 	return i, err
 }
@@ -666,6 +682,8 @@ select
     ) else 0 end::bigint as forfeited_stamps,
     users.id as user_id,
     users.name as user_name,
+    users.first_name,
+    users.last_name,
     coalesce(decider.name, '')::text as decided_by_name,
     exists (
         select 1 from submissions newer
@@ -706,6 +724,8 @@ type ListPastReviewsRow struct {
 	ForfeitedStamps int64
 	UserID          int64
 	UserName        string
+	FirstName       string
+	LastName        string
 	DecidedByName   string
 	ShippedAgain    bool
 }
@@ -736,6 +756,8 @@ func (q *Queries) ListPastReviews(ctx context.Context, arg ListPastReviewsParams
 			&i.ForfeitedStamps,
 			&i.UserID,
 			&i.UserName,
+			&i.FirstName,
+			&i.LastName,
 			&i.DecidedByName,
 			&i.ShippedAgain,
 		); err != nil {
@@ -855,7 +877,8 @@ func (q *Queries) ListProjectShipEvents(ctx context.Context, projectID int64) ([
 }
 
 const listProjectsSharingLinks = `-- name: ListProjectsSharingLinks :many
-select projects.id, projects.name, projects.repo_url, projects.demo_url, users.id as user_id, users.name as user_name
+select projects.id, projects.name, projects.repo_url, projects.demo_url, users.id as user_id, users.name as user_name,
+    users.first_name, users.last_name
 from projects
 join users on users.id = projects.user_id
 where projects.id <> $1
@@ -875,12 +898,14 @@ type ListProjectsSharingLinksParams struct {
 }
 
 type ListProjectsSharingLinksRow struct {
-	ID       int64
-	Name     string
-	RepoUrl  *string
-	DemoUrl  *string
-	UserID   int64
-	UserName string
+	ID        int64
+	Name      string
+	RepoUrl   *string
+	DemoUrl   *string
+	UserID    int64
+	UserName  string
+	FirstName string
+	LastName  string
 }
 
 // Other projects, anyone's, with the same repo or demo link as these, ignoring
@@ -901,6 +926,8 @@ func (q *Queries) ListProjectsSharingLinks(ctx context.Context, arg ListProjects
 			&i.DemoUrl,
 			&i.UserID,
 			&i.UserName,
+			&i.FirstName,
+			&i.LastName,
 		); err != nil {
 			return nil, err
 		}
@@ -933,6 +960,8 @@ select
     projects.hardware,
     users.id as user_id,
     users.name as user_name,
+    users.first_name,
+    users.last_name,
     users.slack_id,
     coalesce(reviewer.name, '')::text as reviewer_name,
     coalesce(claimer.name, '')::text as claimed_by_name,
@@ -1004,6 +1033,8 @@ type ListReviewQueueRow struct {
 	Hardware          bool
 	UserID            int64
 	UserName          string
+	FirstName         string
+	LastName          string
 	SlackID           *string
 	ReviewerName      string
 	ClaimedByName     string
@@ -1049,6 +1080,8 @@ func (q *Queries) ListReviewQueue(ctx context.Context, arg ListReviewQueueParams
 			&i.Hardware,
 			&i.UserID,
 			&i.UserName,
+			&i.FirstName,
+			&i.LastName,
 			&i.SlackID,
 			&i.ReviewerName,
 			&i.ClaimedByName,
@@ -1152,7 +1185,7 @@ func (q *Queries) LockSubmission(ctx context.Context, id int64) (Submission, err
 }
 
 const lockUser = `-- name: LockUser :one
-select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at from users where id = $1 for update
+select id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage, legal_name_customized, hca_first_name, hca_last_name from users where id = $1 for update
 `
 
 func (q *Queries) LockUser(ctx context.Context, id int64) (User, error) {
@@ -1188,6 +1221,13 @@ func (q *Queries) LockUser(ctx context.Context, id int64) (User, error) {
 		&i.ProfileHtml,
 		&i.Corkboard,
 		&i.ProfilePublicAt,
+		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
+		&i.OnboardingStage,
+		&i.LegalNameCustomized,
+		&i.HcaFirstName,
+		&i.HcaLastName,
 	)
 	return i, err
 }
@@ -1331,7 +1371,7 @@ func (q *Queries) SaveSubmissionReview(ctx context.Context, arg SaveSubmissionRe
 
 const setReviewerNote = `-- name: SetReviewerNote :one
 update users set reviewer_note = $2 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage, legal_name_customized, hca_first_name, hca_last_name
 `
 
 type SetReviewerNoteParams struct {
@@ -1372,6 +1412,13 @@ func (q *Queries) SetReviewerNote(ctx context.Context, arg SetReviewerNoteParams
 		&i.ProfileHtml,
 		&i.Corkboard,
 		&i.ProfilePublicAt,
+		&i.CanHardwareFraudReview,
+		&i.FeedbackDmsEnabled,
+		&i.SentBackDmsEnabled,
+		&i.OnboardingStage,
+		&i.LegalNameCustomized,
+		&i.HcaFirstName,
+		&i.HcaLastName,
 	)
 	return i, err
 }
@@ -1443,8 +1490,9 @@ update review_settings set
     fraud_check_everything = $1,
     large_ship_seconds = $2,
     long_day_seconds = $3,
-    prereviews_for_reviewers = $4
-returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from
+    prereviews_for_reviewers = $4,
+    auto_uphold_hard_rejects = $5
+returning id, fraud_check_everything, large_ship_seconds, long_day_seconds, updated_at, prereviews_for_reviewers, auto_pay_review_tickets, auto_pay_review_tickets_by, bonuses_from, final_checks_half_from, auto_uphold_hard_rejects
 `
 
 type UpdateReviewSettingsParams struct {
@@ -1452,6 +1500,7 @@ type UpdateReviewSettingsParams struct {
 	LargeShipSeconds       int32
 	LongDaySeconds         int32
 	PrereviewsForReviewers bool
+	AutoUpholdHardRejects  bool
 }
 
 func (q *Queries) UpdateReviewSettings(ctx context.Context, arg UpdateReviewSettingsParams) (ReviewSetting, error) {
@@ -1460,6 +1509,7 @@ func (q *Queries) UpdateReviewSettings(ctx context.Context, arg UpdateReviewSett
 		arg.LargeShipSeconds,
 		arg.LongDaySeconds,
 		arg.PrereviewsForReviewers,
+		arg.AutoUpholdHardRejects,
 	)
 	var i ReviewSetting
 	err := row.Scan(
@@ -1472,6 +1522,8 @@ func (q *Queries) UpdateReviewSettings(ctx context.Context, arg UpdateReviewSett
 		&i.AutoPayReviewTickets,
 		&i.AutoPayReviewTicketsBy,
 		&i.BonusesFrom,
+		&i.FinalChecksHalfFrom,
+		&i.AutoUpholdHardRejects,
 	)
 	return i, err
 }

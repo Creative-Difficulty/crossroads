@@ -21,6 +21,7 @@ import (
 	"github.com/scherepi/crossroads-backend/github"
 	"github.com/scherepi/crossroads-backend/hackatime"
 	"github.com/scherepi/crossroads-backend/hca"
+	"github.com/scherepi/crossroads-backend/lapse"
 	"github.com/scherepi/crossroads-backend/linkcheck"
 	"github.com/scherepi/crossroads-backend/respond"
 	"github.com/scherepi/crossroads-backend/robert"
@@ -33,12 +34,15 @@ type API struct {
 	Pool          *pgxpool.Pool
 	Queries       *db.Queries
 	Hackatime     *hackatime.Client
+	Lapse         *lapse.Client  // timelapses (lapse.go); nil says Lapse isn't set up
 	HCA           *hca.Client    // for checking verification before purchases
 	StampsPerHour int            // paid for each approved hour
 	Uploads       *uploads.Store // project screenshots; nil turns uploading off
 	HoursStart    time.Time      // when Hackatime time starts counting; activity before it isn't shown
-	CommunityGoal CommunityGoal  // the home page's "Repair Bridge" goal
-	SaleEnd       time.Time      // until then the shop is on sale (sale.go); zero for no sale
+	// What onboarding last heard from Hackatime, per Slack ID (onboarding.go).
+	hackatimeChecks hackatimeCheckCache
+	CommunityGoal   CommunityGoal // the home page's "Repair Bridge" goal
+	SaleEnd         time.Time     // until then the shop is on sale (sale.go); zero for no sale
 	// The secret Sidekick sends to POST /api/sidekick (sidekick.go). Empty
 	// turns the endpoint off.
 	SidekickSecret string
@@ -131,6 +135,9 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Put("/me/profile-box", a.setProfileBox) // profilebox.go
 	r.Put("/me/corkboard", a.setCorkboard)
 	r.Post("/me/profile-public", a.goPublic) // me.go
+	r.Get("/onboarding", a.getOnboarding)    // onboarding.go
+	r.Post("/onboarding", a.startOnboarding)
+	r.Post("/onboarding/finish", a.finishOnboarding)
 	r.Get("/hackatime/projects", a.listHackatimeProjects)
 	// AI assistants: their access tokens and prompts (assistant.go).
 	r.Get("/access-tokens", a.listAccessTokens)
@@ -142,9 +149,6 @@ func (a *API) signedInRoutes(r chi.Router) {
 	r.Post("/assistant-actions/{actionID}/approve", a.approveAssistantAction)
 	r.Post("/assistant-actions/{actionID}/decline", a.declineAssistantAction)
 	r.Get("/community", a.community)
-	r.Get("/event-poll", a.eventPoll)
-	r.Put("/event-poll/vote", a.voteEventDate)
-	r.Delete("/event-poll/vote", a.retractEventDateVote)
 	if a.Uploads != nil {
 		r.Post("/uploads", a.Uploads.Upload)
 	}
@@ -157,6 +161,9 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Delete("/", a.deleteProject)
 			r.Post("/submissions", a.submit)
 			r.Post("/submissions/{submissionID}/recount", a.recount)
+			r.Get("/timelapses", a.listProjectTimelapses)
+			r.Post("/timelapses", a.linkTimelapse)
+			r.Delete("/timelapses/{lapseID}", a.unlinkTimelapse)
 		})
 	})
 	// Profiles: anyone's projects, as other people see them (people.go),
@@ -190,6 +197,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/queue", a.reviewQueue)
 		r.Get("/stats", a.reviewStats)
 		r.Get("/bonuses", a.reviewBonuses)
+		r.Get("/hardware-bank", a.hardwareBank)
+		r.Post("/hardware-bank/claim", a.claimHardwareBank)
 		r.Post("/usage", a.recordUsage)
 		r.Get("/reviewer-stats", a.reviewReviewerStats)
 		r.Get("/reviews", a.reviewReviewLog)
@@ -211,6 +220,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 			r.Post("/hard-reject-check", a.checkHardReject)
 		})
 		r.Get("/hard-rejects", a.hardRejectChecks)
+		r.Get("/feedback", a.reviewFeedback) // reviewfeedback.go
+		r.Post("/feedback/seen", a.markReviewFeedbackSeen)
 		r.Get("/compensation", a.compensation)
 		r.Put("/compensation/method", a.setPayMethod)
 		r.Post("/compensation/invoices", a.createInvoice)
@@ -226,6 +237,8 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Post("/projects/{projectID}/excellence", a.awardExcellence)
 		r.Delete("/projects/{projectID}/excellence", a.revokeExcellence)
 		r.Put("/users/{userID}/note", a.setReviewerNote)
+		r.Patch("/users/{userID}/legal-name", a.reviewerSetLegalName)
+		r.Delete("/users/{userID}/legal-name", a.reviewerResetLegalName)
 		r.Get("/templates", a.listFeedbackTemplates)
 		r.Post("/templates", a.createFeedbackTemplate)
 		r.Patch("/templates/{templateID}", a.updateFeedbackTemplate)
@@ -242,7 +255,6 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/reviewer-stats", a.adminReviewerStats)
 		r.Get("/reviews", a.adminReviewLog)
 		r.Get("/usage", a.adminUsage)
-		r.Get("/event-poll", a.adminEventPoll)
 		r.Patch("/review-settings", a.adminUpdateReviewSettings)
 		r.Post("/users/{userID}/boxes", a.adminGrantBox)
 		r.Post("/users/{userID}/special-stamps", a.adminGrantSpecialStamp)
@@ -309,19 +321,25 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	user := auth.User(r.Context())
 	// Whether the review pages show pre-reviews (prereview.go).
 	canPrereview := false
-	if p := permissionsOf(user); p.Review || p.FraudReview || p.HQReview {
+	var unseenFeedback int64 // HQ's, on their reviews (reviewfeedback.go)
+	if p := permissionsOf(user); p.any() {
 		settings, err := a.Queries.GetReviewSettings(r.Context())
 		if err != nil {
 			respond.ServerError(w, r, err)
 			return
 		}
 		canPrereview = canSeePrereviews(user, settings)
+		if unseenFeedback, err = a.Queries.CountUnseenReviewFeedback(r.Context(), user.ID); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
 	}
 	respond.JSON(w, http.StatusOK, struct {
 		auth.MeJSON
-		StampsPerHour int  `json:"stamps_per_hour"`
-		CanPrereview  bool `json:"can_prereview"`
-	}{auth.ToMeJSON(user), a.StampsPerHour, canPrereview})
+		StampsPerHour  int   `json:"stamps_per_hour"`
+		CanPrereview   bool  `json:"can_prereview"`
+		UnseenFeedback int64 `json:"unseen_feedback"`
+	}{auth.ToMeJSON(user), a.StampsPerHour, canPrereview, unseenFeedback})
 }
 
 // decode reads a JSON request body into v and rejects fields v doesn't have.

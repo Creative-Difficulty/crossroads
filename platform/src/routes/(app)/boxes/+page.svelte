@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import { api, get, peek } from '#lib/api.js';
+	import { event } from '#lib/analytics.js';
 	import { date, effectShort } from '#lib/format.js';
 	import { rail } from '#lib/rail.svelte.js';
 	import BoxOpening from '#lib/BoxOpening.svelte';
@@ -49,6 +50,7 @@
 		const wait = new Promise((r) => setTimeout(r, 900));
 		try {
 			const got = await api('POST', `/boxes/${box.id}/open`);
+			event('Box Opened', { from: 'boxes' });
 			await wait;
 			dropped = reveal = got;
 			rail.stampsVersion++; // the stamp car in the train shows the new stamp

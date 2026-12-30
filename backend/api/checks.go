@@ -48,6 +48,11 @@ type checkReport struct {
 	GitHub          *github.Report
 	GitHubError     string
 	Unified         []unified.Record // this project's links in the Unified YSWS DB, from other programs
+	// The project's Lapse timelapses (lapse.go).
+	Lapse *lapseReportJSON
+	// A hardware project's design files and bill of materials
+	// (hardwarechecks.go); nil for software, and when GitHub couldn't say.
+	Hardware *hardwareReportJSON
 	// Hackatime's time and GitHub's commits per day (UTC) since the window
 	// started. Daily totals only: reviewers never see heartbeats.
 	Days        []dayJSON
@@ -163,10 +168,31 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 			timingsMu.Unlock()
 		})
 	}
+	// Lapse finds timelapses by Hackatime account number, which comes with
+	// Hackatime's stats.
+	statsDone := make(chan struct{})
+	linkedTimelapses, err := a.Queries.ListProjectTimelapses(ctx, project.ID)
+	if err != nil {
+		return report, err
+	}
+	ask("lapse", func() {
+		report.Lapse = a.lapseEvidence(ctx, user, s.HackatimeProjects, linkedTimelapses, func() string {
+			<-statsDone
+			if statsErr != nil {
+				return ""
+			}
+			return stats.UserID
+		}, since)
+	})
 	if user.SlackID != nil {
 		ask("hackatime", func() {
+			defer close(statsDone)
 			stats, statsErr = a.Hackatime.Stats(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
 		})
+	} else {
+		close(statsDone)
+	}
+	if user.SlackID != nil {
 		ask("hackatime-ai", func() {
 			aiSeconds, aiErr = a.Hackatime.AISeconds(ctx, *user.SlackID, s.HackatimeProjects, project.CountsFrom(a.HoursStart))
 		})
@@ -174,6 +200,9 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	switch {
 	case onGitHub && a.GitHub != nil:
 		ask("github", func() { gh, ghErr = a.GitHub.Activity(ctx, repoURL, since, s.CountedAt) })
+		if project.Hardware {
+			ask("github-files", func() { report.Hardware = a.hardwareEvidence(ctx, repoURL) })
+		}
 		if user.SlackID != nil && len(s.HackatimeProjects) > 0 {
 			ask("hackatime-spans", func() {
 				spans, spansErr = a.Hackatime.Spans(ctx, *user.SlackID, s.HackatimeProjects, since, s.CountedAt)
@@ -233,6 +262,7 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 		}
 	}
 	report.Checks = append(report.Checks, hackatimeCheck, drop)
+	report.Checks = append(report.Checks, lapseChecks(report.Lapse, project.Hardware)...)
 
 	// The repo (Sidekick's D3 and G1).
 	repoCheck := check{ID: "repo_works", Name: "Repo link opens, and the repo is public", Severity: "fail"}
@@ -297,6 +327,12 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 			commits.Summary = fmt.Sprintf("%d%s commit%s %s.", len(gh.Commits), more(gh.Truncated), plural(len(gh.Commits)), when)
 		}
 		report.Checks = append(report.Checks, commits)
+		if project.Hardware {
+			report.Checks = append(report.Checks, hardwareChecks(report.Hardware, gh.Readme)...)
+		}
+	}
+	if report.GitHub == nil {
+		report.Hardware = nil
 	}
 
 	// Projects sharing links, here and in the Unified YSWS DB (Sidekick's AT1).
@@ -311,6 +347,7 @@ func (a *API) runChecks(ctx context.Context, row db.GetSubmissionForReviewRow, s
 	for _, p := range shared {
 		report.SharedLinks = append(report.SharedLinks, sharedLinkProjectJSON{
 			ID: p.ID, Name: p.Name, RepoURL: p.RepoUrl, DemoURL: p.DemoUrl, UserID: p.UserID, UserName: p.UserName,
+			FirstName: p.FirstName, LastName: p.LastName,
 		})
 		sharedNames = append(sharedNames, fmt.Sprintf("%q by %s", p.Name, p.UserName))
 	}

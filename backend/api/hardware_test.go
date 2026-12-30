@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -180,5 +181,139 @@ func TestHardwareQueue(t *testing.T) {
 	e.mustCall(t, ana, http.StatusOK, "PATCH", "/api/review/projects/"+itoa(boardProject), map[string]any{"hardware": false}, &moved)
 	if moved.Hardware || moved.Category != nil {
 		t.Errorf("the board after moving to software: %+v", moved)
+	}
+}
+
+// Hack Club's global fraud team doesn't take hardware, so hardware ships at
+// the fraud check wait in a queue of their own, for reviewers an admin picks,
+// and never go to Robert.
+func TestHardwareFraudQueue(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	fake := e.withRobert(t)
+	first := e.newStageReviewer(t, "UFIRST", true, false, false)
+	fraud := e.newStageReviewer(t, "UFRAUD", false, true, false)
+	hwFraud := e.newStageReviewer(t, "UHWFRAUD", false, false, false)
+	if _, err := e.pool.Exec(context.Background(), "update users set can_hardware_fraud_review = true where id = $1", hwFraud.ID); err != nil {
+		t.Fatal(err)
+	}
+	hwFraud.CanHardwareFraudReview = true
+
+	maker := e.newUser(t, "UMAKER")
+	body := hardwareNamed("lamp", "ht-lamp")
+	p := e.createProject(t, maker, body)
+	board := e.submitHours(t, maker, "UMAKER", p, "ht-lamp", 3600)
+
+	// Robert being on doesn't send it to the fraud check; a reviewer does.
+	if status, result := e.decide(t, first, board, map[string]any{"action": "approve"}); status != http.StatusOK || result.Submission.Status != "awaiting_hq" {
+		t.Fatalf("approving with Robert on: %d %q, status %s, want awaiting_hq", status, result.Error, result.Submission.Status)
+	}
+	other := e.newUser(t, "UMAKER2")
+	p2 := e.createProject(t, other, hardwareNamed("stand", "ht-stand"))
+	id := e.submitHours(t, other, "UMAKER2", p2, "ht-stand", 3600)
+	if status, result := e.decide(t, first, id, map[string]any{"action": "approve", "send_to_fraud": true}); status != http.StatusOK || result.Submission.Status != "fraud_check" {
+		t.Fatalf("sending to the fraud check: %d %q, status %s", status, result.Error, result.Submission.Status)
+	}
+	if reasons := e.detail(t, hwFraud, id).Submission.FraudReasons; slices.Contains(reasons, "robert") {
+		t.Errorf("fraud reasons %v: a hardware ship shouldn't go to Robert", reasons)
+	}
+	e.syncRobert(t)
+	if len(fake.submitted) != 0 {
+		t.Errorf("sent Robert %d projects, want none", len(fake.submitted))
+	}
+
+	var q struct {
+		Counts map[string]int `json:"counts"`
+		Items  []struct {
+			ID int64 `json:"id"`
+		} `json:"items"`
+	}
+	e.mustCall(t, hwFraud, http.StatusOK, "GET", "/api/review/queue?stage=hardware_fraud", nil, &q)
+	if len(q.Items) != 1 || q.Items[0].ID != id || q.Counts["hardware_fraud"] != 1 || q.Counts["fraud"] != 0 {
+		t.Errorf("the hardware fraud queue: %+v", q)
+	}
+	e.mustCall(t, fraud, http.StatusOK, "GET", "/api/review/queue?stage=fraud", nil, &q)
+	if len(q.Items) != 0 {
+		t.Errorf("the software fraud queue has %+v", q.Items)
+	}
+
+	// The software fraud check can't decide it; the hardware one can.
+	if d := e.detail(t, fraud, id); d.CanDecide {
+		t.Error("a software fraud reviewer can decide a hardware ship")
+	}
+	e.mustCall(t, fraud, http.StatusForbidden, "POST", "/api/review/next", map[string]any{"stage": "hardware_fraud"}, nil)
+	if status, _ := e.decide(t, fraud, id, map[string]any{"action": "approve"}); status != http.StatusForbidden {
+		t.Errorf("a software fraud reviewer passing it: got %d, want 403", status)
+	}
+	e.mustCall(t, hwFraud, http.StatusForbidden, "POST", "/api/review/next", map[string]any{"stage": "fraud"}, nil)
+	var next struct {
+		SubmissionID int64 `json:"submission_id"`
+	}
+	e.mustCall(t, hwFraud, http.StatusOK, "POST", "/api/review/next", map[string]any{"stage": "hardware_fraud"}, &next)
+	if next.SubmissionID != id {
+		t.Errorf("Next in hardware fraud: got %d, want %d", next.SubmissionID, id)
+	}
+	if status, result := e.decide(t, hwFraud, id, map[string]any{"action": "approve"}); status != http.StatusOK || result.Submission.Status != "awaiting_hq" {
+		t.Errorf("passing it: %d %q, status %s", status, result.Error, result.Submission.Status)
+	}
+}
+
+// A hardware ship's review page reads its repo: design files by kind, the
+// FART's link, and checks them without flagging anything.
+func TestHardwareRepoEvidence(t *testing.T) {
+	e := newEnv(t)
+	e.withOutsideChecks(t)
+	reviewer := e.newReviewer(t)
+	maker := e.newUser(t, "UMAKER")
+	p := e.createProject(t, maker, hardwareNamed("lamp-pcb", "ht-lamp"))
+	id := e.submitHours(t, maker, "UMAKER", p, "ht-lamp", 3600)
+
+	var detail struct {
+		Checks []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Fraud  bool   `json:"fraud"`
+		} `json:"checks"`
+		Hardware *struct {
+			Files struct {
+				PCB     []string `json:"pcb"`
+				Gerbers []string `json:"gerbers"`
+				CAD     []string `json:"cad"`
+			} `json:"files"`
+			ReadmeImages bool   `json:"readme_images"`
+			FartURL      string `json:"fart_url"`
+		} `json:"hardware"`
+	}
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(id), nil, &detail)
+	hw := detail.Hardware
+	if hw == nil {
+		t.Fatal("no hardware evidence")
+	}
+	if len(hw.Files.PCB) != 3 || !slices.Equal(hw.Files.Gerbers, []string{"production/gerbers.zip"}) || !slices.Equal(hw.Files.CAD, []string{"case/case.f3d"}) {
+		t.Errorf("files: %+v", hw.Files)
+	}
+	if !hw.ReadmeImages || hw.FartURL != "https://fart.hackclub.com/dev-example/lamp-pcb" {
+		t.Errorf("images %v, FART %q", hw.ReadmeImages, hw.FartURL)
+	}
+	got := map[string]string{}
+	for _, c := range detail.Checks {
+		if strings.HasPrefix(c.ID, "hw_") {
+			got[c.ID] = c.Status
+			if c.Fraud {
+				t.Errorf("%s is a fraud check", c.ID)
+			}
+		}
+	}
+	for _, id := range []string{"hw_design_files", "hw_pcb_source", "hw_gerbers", "hw_cad_source", "hw_readme_images"} {
+		if got[id] != "pass" {
+			t.Errorf("%s: %q, want pass (all: %v)", id, got[id], got)
+		}
+	}
+
+	// A software ship has none of it.
+	_, software := e.shipFor(t, "USOFT", 1)
+	e.mustCall(t, reviewer, http.StatusOK, "GET", "/api/review/submissions/"+itoa(software), nil, &detail)
+	if detail.Hardware != nil {
+		t.Errorf("a software ship has hardware evidence: %+v", detail.Hardware)
 	}
 }

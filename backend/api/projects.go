@@ -48,6 +48,9 @@ type projectJSON struct {
 	// at once is unsubmitted on both.
 	OwnerUnsubmittedSeconds *int   `json:"owner_unsubmitted_seconds,omitempty"`
 	HackatimeError          string `json:"hackatime_error,omitempty"`
+	// The least new time shipping it now needs: minShipSeconds, or 0 after a
+	// soft reject. Only on GET /projects/{id}, with UnsubmittedSeconds.
+	MinShipSeconds *int `json:"min_ship_seconds,omitempty"`
 
 	Submissions []submissionJSON `json:"submissions"` // newest first
 
@@ -224,6 +227,28 @@ func sameNames(a, b []string) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(slices.Compact(a), slices.Compact(b))
+}
+
+// minShipSeconds is the least new time a ship can claim: an hour.
+const minShipSeconds = 3600
+
+// shipMinimum is the least new time shipping a project now needs, given its
+// submissions (newest first). A first ship and a ship after an approval need
+// minShipSeconds; shipping again after a soft reject doesn't, since it's the
+// same work, fixed up. (A hard reject stops it being shipped at all.)
+func shipMinimum(submissions []db.Submission) int {
+	if len(submissions) > 0 && submissions[0].Status == db.SubmissionStatusRejected {
+		return 0
+	}
+	return minShipSeconds
+}
+
+// shortHours is time for people, in minutes under an hour: "40m", "1h", "2.5h".
+func shortHours(seconds int) string {
+	if seconds < 3600 {
+		return fmt.Sprintf("%dm", seconds/60)
+	}
+	return hoursText(seconds)
 }
 
 func hasPending(submissions []db.Submission) bool {
@@ -474,8 +499,10 @@ func (a *API) getProject(w http.ResponseWriter, r *http.Request) {
 				unsubmitted = 0
 			}
 			ownerUnsubmitted := max(0, totals.User-int(claimed))
+			minimum := shipMinimum(submissions)
 			out.HackatimeSeconds = &totals.Project
 			out.UnsubmittedSeconds = &unsubmitted
+			out.MinShipSeconds = &minimum
 			out.OwnerUnsubmittedSeconds = &ownerUnsubmitted
 		}
 	}
@@ -902,6 +929,10 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 		} else {
 			respond.Error(w, http.StatusUnprocessableEntity, "There's no new Hackatime time on this project since it was last approved.")
 		}
+		return
+	}
+	if minimum := shipMinimum(submissions); newSeconds < minimum {
+		respond.Error(w, http.StatusUnprocessableEntity, fmt.Sprintf("A ship needs at least %s of new time, and this one has %s. Keep building, then ship it.", shortHours(minimum), shortHours(newSeconds)))
 		return
 	}
 

@@ -7,7 +7,7 @@ package api
 //   - first place: reviews that put or keep their reviewer alone in the lead
 //     for the week pay 1.1x (reviewpay.go).
 //
-// Days and weeks (Monday to Sunday) are Eastern. A soft reject is a quarter
+// Days and weeks (Monday to Sunday) are Eastern. A final check (fraud check or HQ sign-off) is half a review. A soft reject is a quarter
 // of a review, a hard one its check softened too, and redos don't count;
 // the dashboard counts the same way. Shipments are tickets whatever the
 // reviewer's paid in, straight onto their balance as a review_bonus entry,
@@ -153,8 +153,9 @@ func (a *API) giveBonus(ctx context.Context, k bonusKey) error {
 	return tx.Commit(ctx)
 }
 
-// RunReviewBonuses gives shipments as they're earned, every interval, and
-// prices any review that didn't price itself.
+// RunReviewBonuses gives shipments as they're earned, every interval,
+// prices any review that didn't price itself, and unlocks the hardware bank
+// if the hardware queue's low enough (hardwarebank.go).
 func (a *API) RunReviewBonuses(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -165,6 +166,7 @@ func (a *API) RunReviewBonuses(ctx context.Context, interval time.Duration) {
 		if err := a.GrantReviewBonuses(ctx, time.Now(), nil); err != nil && ctx.Err() == nil {
 			log.Printf("giving review bonuses: %v", err)
 		}
+		a.UnlockHardwareBanks(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -174,7 +176,7 @@ func (a *API) RunReviewBonuses(ctx context.Context, interval time.Duration) {
 }
 
 type shipmentJSON struct {
-	Reviews  float64 `json:"reviews"` // done so far: a soft reject is 0.25
+	Reviews  float64 `json:"reviews"` // done so far: a soft reject is 0.25, a final check 0.5
 	Goal     int64   `json:"goal"`    // reviews it takes
 	Tickets  int32   `json:"tickets"`
 	Earned   bool    `json:"earned"` // reached

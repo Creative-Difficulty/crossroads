@@ -8,7 +8,9 @@ package api
 //	soften   it goes out as a soft reject, with the reviewer's feedback
 //	requeue  the ship goes back to the review queue; its owner is told nothing
 //
-// Its owner hears nothing until then. Hard rejects from before the check
+// Its owner hears nothing until then. One nobody has checked after two days
+// is upheld by itself (AutoUpholdHardRejects), if an admin has turned that
+// on in the review settings (off by default). Hard rejects from before the check
 // existed had already taken effect: upholding one changes nothing, softening
 // one lets the project back in, and requeueing one is undoing the rejection.
 // Reviewer pay pays a hard reject as a full review only once it's upheld
@@ -22,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"log"
+
 	"github.com/jackc/pgx/v5"
 
 	"github.com/scherepi/crossroads-backend/auth"
@@ -33,13 +37,19 @@ const (
 	verdictUpheld   = "upheld"
 	verdictSoftened = "softened"
 	verdictRequeued = "requeued"
+
+	// How long a held hard reject waits for a check before it's upheld by
+	// itself.
+	hardRejectAutoUphold = 48 * time.Hour
 )
 
 type hardRejectJSON struct {
 	SubmissionID    int64     `json:"submission_id"`
 	ProjectID       int64     `json:"project_id"`
 	ProjectName     string    `json:"project_name"`
-	OwnerName       string    `json:"owner_name"`
+	OwnerName       string    `json:"owner_name"`       // can be one they chose
+	OwnerFirstName  string    `json:"owner_first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	OwnerLastName   string    `json:"owner_last_name"`
 	ReviewerName    string    `json:"reviewer_name"`
 	Stage           string    `json:"stage"` // where it was rejected: review, fraud, hq
 	Feedback        *string   `json:"feedback"`
@@ -66,7 +76,8 @@ func (a *API) hardRejectChecks(w http.ResponseWriter, r *http.Request) {
 	out := []hardRejectJSON{}
 	for _, row := range rows {
 		out = append(out, hardRejectJSON{SubmissionID: row.SubmissionID, ProjectID: row.ProjectID, ProjectName: row.ProjectName,
-			OwnerName: row.OwnerName, ReviewerName: row.ReviewerName, Stage: stageName(row.Stage), Feedback: row.Feedback,
+			OwnerName: row.OwnerName, OwnerFirstName: row.OwnerFirstName, OwnerLastName: row.OwnerLastName,
+			ReviewerName: row.ReviewerName, Stage: stageName(row.Stage), Feedback: row.Feedback,
 			Reason: row.Reason, NewSeconds: row.NewSeconds, RejectedAt: row.CreatedAt, Held: row.Held,
 			ForfeitedStamps: row.ForfeitedStamps, ShippedAgain: row.ShippedAgain})
 	}
@@ -137,7 +148,13 @@ func (a *API) applyHardRejectCheck(r *http.Request, viewer *db.User, id int64, v
 		}
 		return a.reopen(r, viewer, id, note, restore)
 	}
+	return a.settleHardReject(ctx, row, &viewer.ID, verdict, note, restore)
+}
 
+// settleHardReject records the check of the ship's waiting hard reject, by
+// someone (by) or, nil, by itself.
+func (a *API) settleHardReject(ctx context.Context, row db.GetSubmissionForReviewRow, by *int64, verdict, note string, restore bool) error {
+	id := row.Submission.ID
 	tx, err := a.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -166,14 +183,19 @@ func (a *API) applyHardRejectCheck(r *http.Request, viewer *db.User, id int64, v
 	verdictNote := nonEmpty(note)
 	record := func(v, line string) error {
 		if err := q.SetHardRejectVerdict(ctx, db.SetHardRejectVerdictParams{ShipEventID: check.ShipEventID, Verdict: &v,
-			CheckedBy: &viewer.ID, Note: verdictNote}); err != nil {
+			CheckedBy: by, Note: verdictNote}); err != nil {
 			return err
+		}
+		// One that upheld itself has no one to put on the timeline: the
+		// hard reject itself is there, and the check is kept above.
+		if by == nil {
+			return nil
 		}
 		if note != "" {
 			line += "\n" + note
 		}
 		_, err := q.AddShipEvent(ctx, db.AddShipEventParams{SubmissionID: s.ID, Kind: db.ShipEventKindInternalComment,
-			ActorID: &viewer.ID, Stage: s.Status, Internal: &line})
+			ActorID: by, Stage: s.Status, Internal: &line})
 		return err
 	}
 	save := func() error {
@@ -198,7 +220,7 @@ func (a *API) applyHardRejectCheck(r *http.Request, viewer *db.User, id int64, v
 		if err := q.BlockResubmit(ctx, db.BlockResubmitParams{ID: s.ProjectID, ResubmitBlockedBy: event.ActorID, ResubmitBlockReason: &reason}); err != nil {
 			return err
 		}
-		forfeited, err := forfeitStamps(ctx, q, s.ProjectID, viewer.ID)
+		forfeited, err := forfeitStamps(ctx, q, s.ProjectID, by)
 		if err != nil {
 			return err
 		}
@@ -227,11 +249,11 @@ func (a *API) applyHardRejectCheck(r *http.Request, viewer *db.User, id int64, v
 			return err
 		}
 		if err := q.SetHardRejectVerdict(ctx, db.SetHardRejectVerdictParams{ShipEventID: check.ShipEventID, Verdict: new(verdictRequeued),
-			CheckedBy: &viewer.ID, Note: verdictNote}); err != nil {
+			CheckedBy: by, Note: verdictNote}); err != nil {
 			return err
 		}
 		if _, err := q.AddShipEvent(ctx, db.AddShipEventParams{SubmissionID: s.ID, Kind: db.ShipEventKindReopened,
-			ActorID: &viewer.ID, Stage: db.SubmissionStatusRejectCheck, Internal: new("Checked the hard reject: back to the queue.\n" + note)}); err != nil {
+			ActorID: by, Stage: db.SubmissionStatusRejectCheck, Internal: new("Checked the hard reject: back to the queue.\n" + note)}); err != nil {
 			return err
 		}
 
@@ -250,8 +272,8 @@ func (a *API) applyHardRejectCheck(r *http.Request, viewer *db.User, id int64, v
 		}
 		if err == nil { // it was still blocked
 			var restored int64
-			if restore {
-				if restored, err = restoreStamps(ctx, q, s.ProjectID, viewer.ID); err != nil {
+			if restore && by != nil {
+				if restored, err = restoreStamps(ctx, q, s.ProjectID, *by); err != nil {
 					return err
 				}
 			}
@@ -270,4 +292,48 @@ func (a *API) waitingHardReject(ctx context.Context, q *db.Queries, id int64) (d
 		return check, problem(http.StatusConflict, "There's no hard reject waiting for a check on this ship: someone may have just checked it. Reload.")
 	}
 	return check, err
+}
+
+// AutoUpholdHardRejects upholds the held hard rejects nobody has checked in
+// hardRejectAutoUphold, as if HQ had: the project can't be shipped again, its
+// tickets are taken back, and its owner is told. Off in the review settings,
+// it does nothing.
+func (a *API) AutoUpholdHardRejects(ctx context.Context, now time.Time) error {
+	settings, err := a.Queries.GetReviewSettings(ctx)
+	if err != nil || !settings.AutoUpholdHardRejects {
+		return err
+	}
+	ids, err := a.Queries.ListOverdueHardRejects(ctx, now.Add(-hardRejectAutoUphold))
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		row, err := a.Queries.GetSubmissionForReview(ctx, id)
+		if err == nil {
+			err = a.settleHardReject(ctx, row, nil, "uphold", "Nobody checked it within two days, so it was agreed with automatically.", false)
+		}
+		// Checked by someone in the meantime: nothing to do.
+		var checked *reviewError
+		if err != nil && !(errors.As(err, &checked) && checked.Status == http.StatusConflict) {
+			log.Printf("auto-upholding the hard reject on ship %d: %v", id, err)
+		}
+	}
+	return nil
+}
+
+// RunHardRejectAutoUphold upholds overdue hard rejects every interval until
+// ctx is done.
+func (a *API) RunHardRejectAutoUphold(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := a.AutoUpholdHardRejects(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Printf("auto-upholding hard rejects: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

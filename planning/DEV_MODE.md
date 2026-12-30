@@ -34,6 +34,8 @@ To start with an admin setup and a dozen test users in every state already there
 
 You can also sign in from a link: `http://localhost:5173/dev/login?name=alice&role=participant&next=/home`. Without `role=`, the user keeps their role, or gets one an admin set for `alice@dev.localhost` before they first signed in, the way signing in with Hack Club Auth does. Add `verified=0` to try the shop's "verify first" path; it will fail with a "couldn't reach Hack Club Auth" error unless real credentials are set, because checkout asks Hack Club Auth again.
 
+A brand new `/dev/login` name starts at `/start`, the onboarding. The seed's people don't.
+
 ### The dev panel
 
 Once signed in, a purple **Dev mode** box sits bottom right. It has:

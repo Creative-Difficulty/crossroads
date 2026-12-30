@@ -1,8 +1,8 @@
 package api
 
-// The shop sells the event ticket, price locks for it, physical items and
-// travel stipends for stamps. Buying anything needs an identity verified by
-// Hack Club Auth. tickets.go has ticket batches and price locks.
+// The shop sells the event ticket, price locks for it, physical items (and
+// digital ones, which work the same way) and grants for stamps. Buying
+// anything needs an identity verified by Hack Club Auth. tickets.go has ticket batches and price locks.
 
 import (
 	"context"
@@ -58,7 +58,8 @@ type shopItemJSON struct {
 	// In the Smugglers' Emporium rather than the shop.
 	Emporium bool `json:"emporium"`
 	// Grants: what one piece is worth, and the rate per approved hour it's
-	// priced at. price is what one piece costs; buy as many as you like.
+	// priced at, or null for a set price a piece (the old travel stipends).
+	// price is what one piece costs; buy as many as you like.
 	GrantCents        *int32 `json:"grant_cents"`
 	GrantCentsPerHour *int32 `json:"grant_cents_per_hour"`
 	// Where it can go, by home country (regions.go).
@@ -69,6 +70,11 @@ type shopItemJSON struct {
 	// Whether discount stamps go on it (coupons.go): never on the rail pass
 	// or its price lock, and admins untick it for anything else.
 	TakesCoupons bool `json:"takes_coupons"`
+	// Whether it comes first in the shop's default order, before what's on
+	// sale.
+	Featured bool `json:"featured"`
+	// The special stamp type buying it gives, one an order, or null.
+	SpecialStampTypeID *int64 `json:"special_stamp_type_id"`
 	// The coupon the signed-in person stuck on it, if they have: price has
 	// it taken off. For a grant, both prices are one piece's. Not filled in
 	// for admins.
@@ -83,38 +89,47 @@ var itemCategories = []string{"peripherals", "everyday", "games", "hardware"}
 
 func toShopItemJSON(item db.ShopItem, bought int64) shopItemJSON {
 	return shopItemJSON{
-		ID:                item.ID,
-		Kind:              item.Kind,
-		Name:              item.Name,
-		Description:       item.Description,
-		ImageURL:          item.ImageUrl,
-		Price:             item.Price,
-		StipendCents:      item.StipendCents,
-		Stock:             item.Stock,
-		MaxPerUser:        item.MaxPerUser,
-		Active:            item.Active,
-		DiscountPercent:   item.DiscountPercent,
-		DiscountEndsAt:    item.DiscountEndsAt,
-		TakesCoupons:      takesCoupons(item),
-		Position:          item.Position,
-		BatchSize:         item.BatchSize,
-		BatchStep:         item.BatchStep,
-		Bought:            bought,
-		Emporium:          item.Emporium,
-		GrantCents:        item.GrantCents,
-		GrantCentsPerHour: item.GrantCentsPerHour,
-		Regions:           toRegionsJSON(item),
-		Category:          item.Category,
+		ID:                 item.ID,
+		Kind:               item.Kind,
+		Name:               item.Name,
+		Description:        item.Description,
+		ImageURL:           item.ImageUrl,
+		Price:              item.Price,
+		StipendCents:       item.StipendCents,
+		Stock:              item.Stock,
+		MaxPerUser:         item.MaxPerUser,
+		Active:             item.Active,
+		DiscountPercent:    item.DiscountPercent,
+		DiscountEndsAt:     item.DiscountEndsAt,
+		TakesCoupons:       takesCoupons(item),
+		Featured:           item.Featured,
+		SpecialStampTypeID: item.SpecialStampTypeID,
+		Position:           item.Position,
+		BatchSize:          item.BatchSize,
+		BatchStep:          item.BatchStep,
+		Bought:             bought,
+		Emporium:           item.Emporium,
+		GrantCents:         item.GrantCents,
+		GrantCentsPerHour:  item.GrantCentsPerHour,
+		Regions:            toRegionsJSON(item),
+		Category:           item.Category,
 	}
 }
 
-// grantPrice is what pieces of a grant cost: the stamps for the approved
-// hours they're worth at the grant's rate, rounded up so the rate is never
-// better than stated.
+// grantPrice is what pieces of a grant cost. A grant with a rate costs the
+// stamps for the approved hours its pieces are worth, rounded up so the rate
+// is never better than stated; one without (the old travel stipends) costs
+// its price a piece.
 func grantPrice(item db.ShopItem, pieces int32, stampsPerHour int) int32 {
-	cents := int64(pieces) * int64(*item.GrantCents) * int64(stampsPerHour)
-	perHour := int64(*item.GrantCentsPerHour)
-	return int32((cents + perHour - 1) / perHour)
+	var price int64
+	if item.GrantCentsPerHour == nil {
+		price = int64(pieces) * int64(item.Price)
+	} else {
+		cents := int64(pieces) * int64(*item.GrantCents) * int64(stampsPerHour)
+		perHour := int64(*item.GrantCentsPerHour)
+		price = (cents + perHour - 1) / perHour
+	}
+	return int32(min(price, math.MaxInt32))
 }
 
 // maxGrantPieces caps one grant order: $1,000 at $5 a piece.
@@ -168,6 +183,8 @@ type orderJSON struct {
 	GrantCents      *int32          `json:"grant_cents"`  // grants: what it's worth in all
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+	// The special stamp the item came with, when buying it just now gave one.
+	SpecialStamp *specialStampJSON `json:"special_stamp,omitempty"`
 }
 
 func toOrderJSON(order db.Order, item db.ShopItem) orderJSON {
@@ -372,7 +389,7 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if item.Kind == db.ShopItemKindPhysical && body.ShippingAddress == nil && locked.Address != nil {
+	if shipped(item.Kind) && body.ShippingAddress == nil && locked.Address != nil {
 		body.ShippingAddress = &db.Address{}
 		if err := json.Unmarshal(locked.Address, body.ShippingAddress); err != nil {
 			respond.ServerError(w, r, err)
@@ -381,10 +398,10 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 	}
 	var address []byte
 	switch {
-	case item.Kind == db.ShopItemKindPhysical && body.ShippingAddress == nil:
+	case shipped(item.Kind) && body.ShippingAddress == nil:
 		respond.Error(w, http.StatusUnprocessableEntity, "Add a shipping address so we can send it to you.")
 		return
-	case item.Kind == db.ShopItemKindPhysical:
+	case shipped(item.Kind):
 		if problem := cleanAddress(body.ShippingAddress); problem != "" {
 			respond.Error(w, http.StatusUnprocessableEntity, problem)
 			return
@@ -517,6 +534,11 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 		respond.ServerError(w, r, err)
 		return
 	}
+	stamp, err := giveBoughtStamp(r.Context(), q, item, order)
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)
 		return
@@ -528,7 +550,52 @@ func (a *API) buy(w http.ResponseWriter, r *http.Request) {
 			log.Printf("refunding price locks: %v", err)
 		}
 	}
-	respond.JSON(w, http.StatusCreated, toOrderJSON(order, item))
+	j := toOrderJSON(order, item)
+	j.SpecialStamp = stamp
+	respond.JSON(w, http.StatusCreated, j)
+}
+
+// giveBoughtStamp gives the buyer the special stamp the item comes with, if
+// it comes with one and its supply hasn't run out. The stamp waits on Home
+// to be seen, like an admin's gift.
+func giveBoughtStamp(ctx context.Context, q *db.Queries, item db.ShopItem, order db.Order) (*specialStampJSON, error) {
+	if item.SpecialStampTypeID == nil {
+		return nil, nil
+	}
+	stampType, err := q.ClaimSpecialStampSupply(ctx, *item.SpecialStampTypeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil // all given out: the order still goes through
+	}
+	if err != nil {
+		return nil, err
+	}
+	stamp, err := q.GiveBoughtSpecialStamp(ctx, db.GiveBoughtSpecialStampParams{
+		UserID: order.UserID, SpecialStampTypeID: stampType.ID, BoughtWithOrderID: &order.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	j := toSpecialStampJSON(stamp, stampType)
+	return &j, nil
+}
+
+// stampProblem says what's wrong with the stamp an item gives, if anything:
+// it has to exist, and the Stamp of Excellence only comes from reviewers.
+func stampProblem(ctx context.Context, q *db.Queries, item db.ShopItem) (string, error) {
+	if item.SpecialStampTypeID == nil {
+		return "", nil
+	}
+	t, err := q.GetSpecialStampType(ctx, *item.SpecialStampTypeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "That special stamp type doesn't exist.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if t.ReviewerAward {
+		return "The Stamp of Excellence only comes from reviewers.", nil
+	}
+	return "", nil
 }
 
 // checkVerified returns a problem, and the status to respond with, unless
@@ -577,6 +644,12 @@ func (a *API) checkVerified(r *http.Request, user *db.User) (int, string) {
 	}
 }
 
+// shipped says if a kind is sold like a physical item, with a shipping
+// address. Digital is only a different label (migration 75).
+func shipped(kind db.ShopItemKind) bool {
+	return kind == db.ShopItemKindPhysical || kind == db.ShopItemKindDigital
+}
+
 // shopItemFields is the body of POST and PATCH /admin/shop-items. Fields left
 // out aren't changed.
 type shopItemFields struct {
@@ -594,7 +667,8 @@ type shopItemFields struct {
 	BatchStep    optional[int32]  `json:"batch_step"`
 	Emporium     *bool            `json:"emporium"`
 	// Grants: what a piece is worth and the rate per approved hour, in
-	// cents. A grant's price follows from them, so price is ignored.
+	// cents. With a rate, the price follows from them and price is ignored;
+	// with grant_cents_per_hour null, price is what a piece costs.
 	GrantCents        optional[int32] `json:"grant_cents"`
 	GrantCentsPerHour optional[int32] `json:"grant_cents_per_hour"`
 	// Where it can go: {"rule": "only", "countries": ["US"]} or
@@ -603,6 +677,10 @@ type shopItemFields struct {
 	Category optional[string] `json:"category"`
 	// Whether discount stamps go on it; true unless set.
 	TakesCoupons *bool `json:"takes_coupons"`
+	// Whether it comes first in the shop; false unless set.
+	Featured *bool `json:"featured"`
+	// The special stamp type buying it gives, one an order, or null for none.
+	SpecialStampTypeID optional[int64] `json:"special_stamp_type_id"`
 	// Its own discount (sale.go): a percent from 1 to 99, or null for none,
 	// and when it ends by itself, or null for until it's taken off. Taking
 	// the percent off takes the end with it.
@@ -645,6 +723,12 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 	}
 	if f.TakesCoupons != nil {
 		item.TakesCoupons = *f.TakesCoupons
+	}
+	if f.Featured != nil {
+		item.Featured = *f.Featured
+	}
+	if f.SpecialStampTypeID.Set {
+		item.SpecialStampTypeID = f.SpecialStampTypeID.Value
 	}
 	if f.Position != nil {
 		item.Position = *f.Position
@@ -689,9 +773,13 @@ func (f shopItemFields) apply(item *db.ShopItem, stampsPerHour int) string {
 		item.Price = grantPrice(*item, 1, stampsPerHour)
 	}
 	switch {
-	case isGrant != (item.GrantCents != nil && item.GrantCentsPerHour != nil):
-		return "Grants need grant_cents and grant_cents_per_hour, and nothing else can have them."
-	case isGrant && (*item.GrantCents <= 0 || *item.GrantCentsPerHour <= 0):
+	case item.Kind == db.ShopItemKindStipend:
+		return "Stipends are grants now: make it a grant, with grant_cents what it's worth and no grant_cents_per_hour to keep its price."
+	case isGrant != (item.GrantCents != nil):
+		return "Grants need grant_cents, and nothing else can have it."
+	case !isGrant && item.GrantCentsPerHour != nil:
+		return "Only grants have grant_cents_per_hour."
+	case isGrant && (*item.GrantCents <= 0 || (item.GrantCentsPerHour != nil && *item.GrantCentsPerHour <= 0)):
 		return "grant_cents and grant_cents_per_hour have to be above 0."
 	case !isGrant && f.HCB != nil:
 		return "Only grants have HCB settings."
@@ -787,11 +875,12 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		one := int32(1)
 		item.MaxPerUser = &one
 	}
-	// A grant defaults to $5 pieces at $6.50 an hour. Like anything else, it's
-	// in the shop unless emporium says the Emporium.
+	// A grant defaults to $5 pieces at its price a piece; grant_cents_per_hour
+	// prices it by the hour instead. Like anything else, it's in the shop
+	// unless emporium says the Emporium.
 	if fields.Kind != nil && *fields.Kind == db.ShopItemKindGrant {
-		piece, rate := int32(500), int32(650)
-		item.GrantCents, item.GrantCentsPerHour = &piece, &rate
+		piece := int32(500)
+		item.GrantCents = &piece
 	}
 	if problem := fields.apply(&item, a.StampsPerHour); problem != "" {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
@@ -812,6 +901,13 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	q := a.Queries.WithTx(tx)
+	if problem, err := stampProblem(r.Context(), q, item); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	} else if problem != "" {
+		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return
+	}
 	item, err = q.CreateShopItem(r.Context(), db.CreateShopItemParams{
 		Kind: item.Kind, Name: item.Name, Description: item.Description, ImageUrl: item.ImageUrl, Price: item.Price,
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
@@ -819,6 +915,7 @@ func (a *API) adminCreateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
+		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)
@@ -877,6 +974,20 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
+	// Physical and digital items are sold exactly the same way, so one can
+	// become the other. Nothing else changes kind: its orders and rules
+	// depend on it.
+	if item.Kind != before.Kind && !(shipped(before.Kind) && shipped(item.Kind)) {
+		respond.Error(w, http.StatusUnprocessableEntity, "Only physical and digital items can switch kinds.")
+		return
+	}
+	if problem, err := stampProblem(r.Context(), q, item); err != nil {
+		respond.ServerError(w, r, err)
+		return
+	} else if problem != "" {
+		respond.Error(w, http.StatusUnprocessableEntity, problem)
+		return
+	}
 	item, err = q.UpdateShopItem(r.Context(), db.UpdateShopItemParams{
 		ID: item.ID, Kind: item.Kind, Name: item.Name, Description: item.Description, ImageUrl: item.ImageUrl, Price: item.Price,
 		StipendCents: item.StipendCents, Stock: item.Stock, MaxPerUser: item.MaxPerUser, Active: item.Active,
@@ -884,6 +995,7 @@ func (a *API) adminUpdateShopItem(w http.ResponseWriter, r *http.Request) {
 		Emporium: item.Emporium, GrantCents: item.GrantCents, GrantCentsPerHour: item.GrantCentsPerHour,
 		RegionRule: item.RegionRule, RegionCountries: toRegionsJSON(item).Countries, Category: item.Category,
 		TakesCoupons: item.TakesCoupons, DiscountPercent: item.DiscountPercent, DiscountEndsAt: item.DiscountEndsAt,
+		Featured: item.Featured, SpecialStampTypeID: item.SpecialStampTypeID,
 	})
 	if err != nil {
 		respond.ServerError(w, r, err)

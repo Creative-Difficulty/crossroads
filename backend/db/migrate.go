@@ -41,7 +41,11 @@ func migrator(pool *pgxpool.Pool) (*goose.Provider, func() error, error) {
 		return nil, nil, err
 	}
 	sqlDB := stdlib.OpenDBFromPool(pool)
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithSessionLocker(locker))
+	// Out of order: a migration numbered below one already applied still
+	// runs. dev and main each get migrations of their own, and a database
+	// that ran one branch's first has gaps once the other's are merged in
+	// (as dev-backend had for 70 and 71, after running dev's 73 to 78).
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, files, goose.WithSessionLocker(locker), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		sqlDB.Close()
 		return nil, nil, err

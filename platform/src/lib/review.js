@@ -2,8 +2,9 @@
 // (backend/api/stages.go); this only names and explains them.
 
 // The queues, keyed by the API's stage names: software and hardware ships
-// waiting for a reviewer, then the fraud check and HQ sign-off, which hold
-// both.
+// waiting for a reviewer, then their fraud checks (Hack Club's global fraud
+// team doesn't take hardware, so it has its own), then HQ sign-off, which
+// holds both.
 export const STAGES = {
 	review: {
 		label: 'Review',
@@ -22,7 +23,14 @@ export const STAGES = {
 		label: 'Fraud check',
 		status: 'fraud_check',
 		perm: 'can_fraud_review',
-		blurb: 'Approved ships the automatic checks flagged. Pass them, cut hours, or reject them.'
+		blurb: 'Approved software ships the automatic checks flagged. Pass them, cut hours, or reject them.'
+	},
+	// The fraud check for hardware projects, with its own reviewers.
+	hardware_fraud: {
+		label: 'Hardware fraud',
+		status: 'fraud_check',
+		perm: 'can_hardware_fraud_review',
+		blurb: 'Approved hardware ships the checks flagged. Hack Club\'s fraud team doesn\'t take hardware, so this is ours: check the timelapses, the repo and the build are theirs, then pass, cut hours, or reject.'
 	},
 	hq: {
 		label: 'HQ sign-off',
@@ -39,7 +47,7 @@ export const canDecideStage = (me, stage) => !!me?.[STAGES[stage]?.perm];
 // HQ powers waits for HQ or an admin to check it (backend/api/hardrejects.go)
 // before it takes effect. HQ and admins see every rejection, can let a
 // project be shipped again, and can undo a rejection.
-export const canHardReject = (me) => !!(me?.can_review || me?.can_fraud_review || me?.can_hq_review);
+export const canHardReject = (me) => !!(me?.can_review || me?.can_fraud_review || me?.can_hardware_fraud_review || me?.can_hq_review);
 export const canManageRejections = (me) => !!me?.can_hq_review;
 // Pre-reviews (backend/api/prereview.go): the fraud check, HQ and admins,
 // and base reviewers when an admin turns that on. /api/me works it out.
@@ -71,6 +79,11 @@ export const STATUS_LABELS = {
 };
 export const statusTone = (status) =>
 	({ pending: 'info', fraud_check: 'warn', awaiting_hq: 'info', approved: 'good', rejected: 'warn', reject_check: 'warn' })[status] ?? '';
+
+// A maker's legal name, as Hack Club Auth has it and the Unified YSWS DB gets
+// it: "" if there's none on file. Review shows this, never the name they chose
+// for the site, since judging whether it's real is part of reviewing.
+export const legalName = (first, last) => [first, last].map((part) => part?.trim()).filter(Boolean).join(' ');
 
 // What each timeline event says, for the timeline on the review page.
 export const EVENT_LABELS = {

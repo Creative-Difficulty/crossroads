@@ -32,7 +32,9 @@ type pastReviewJSON struct {
 	ProjectID       int64     `json:"project_id"`
 	ProjectName     string    `json:"project_name"`
 	UserID          int64     `json:"user_id"`
-	UserName        string    `json:"user_name"`
+	UserName        string    `json:"user_name"`  // can be one they chose
+	FirstName       string    `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName        string    `json:"last_name"`
 	Status          string    `json:"status"` // approved or rejected
 	NewSeconds      int32     `json:"new_seconds"`
 	ApprovedSeconds *int32    `json:"approved_seconds"`
@@ -76,6 +78,7 @@ func (a *API) pastReviews(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		items = append(items, pastReviewJSON{
 			ID: row.ID, ProjectID: row.ProjectID, ProjectName: row.ProjectName, UserID: row.UserID, UserName: row.UserName,
+			FirstName: row.FirstName, LastName: row.LastName,
 			Status: string(row.Status), NewSeconds: row.NewSeconds, ApprovedSeconds: row.ApprovedSeconds,
 			SubmittedAt: row.SubmittedAt, DecidedAt: row.DecidedAt, DecidedBy: nonEmpty(row.DecidedByName),
 			Feedback: row.Feedback, ResubmitBlocked: row.ResubmitBlocked, ForfeitedStamps: row.ForfeitedStamps, ShippedAgain: row.ShippedAgain,
@@ -213,7 +216,7 @@ func (a *API) blockResubmit(ctx context.Context, viewer *db.User, project db.Pro
 	if hasPending(submissions) {
 		return problem(http.StatusConflict, "It has a ship in review. Hard-reject that ship instead.")
 	}
-	if _, err := forfeitStamps(ctx, q, project.ID, viewer.ID); err != nil {
+	if _, err := forfeitStamps(ctx, q, project.ID, &viewer.ID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -257,7 +260,7 @@ func (a *API) allowResubmit(ctx context.Context, viewer *db.User, project db.Pro
 
 // forfeitStamps takes back every ticket a hard-rejected project has earned,
 // as by, and returns how many. Its owner's row has to be locked.
-func forfeitStamps(ctx context.Context, q *db.Queries, projectID, by int64) (int64, error) {
+func forfeitStamps(ctx context.Context, q *db.Queries, projectID int64, by *int64) (int64, error) {
 	entries, err := q.ForfeitProjectStamps(ctx, db.ForfeitProjectStampsParams{ProjectID: projectID, CreatedBy: by})
 	return -ledgerTotal(entries), err
 }

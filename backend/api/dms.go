@@ -8,7 +8,8 @@ package api
 // change happened. RunProjectDMs sends them with the Slack app's bot, under
 // the name Tickets, Please, and tries again later when Slack doesn't take
 // one. People can turn them off in the platform's settings (dms_enabled);
-// what's waiting for them then isn't sent.
+// what's waiting for them then isn't sent. Reviewers get two kinds about
+// their reviews (reviewfeedback.go), each with a setting of its own.
 //
 // Only the real site DMs people. Every other build sends its DMs to
 // DMRedirect, the test channel: dev-db is a copy of the real database, with

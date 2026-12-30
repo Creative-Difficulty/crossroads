@@ -32,7 +32,7 @@
 		</p>
 		{#if error}<p class="callout warn small">{error}</p>{/if}
 		<button class="btn primary" onclick={() => signIn(next)}>Sign in with Hack Club</button>
-		<span class="small muted">New here? Signing in creates your account.</span>
+		<span class="small muted">New here? <a href="/start">Get your ticket</a> first.</span>
 	</div>
 
 	{#if dev}

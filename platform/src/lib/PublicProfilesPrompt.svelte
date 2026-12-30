@@ -4,6 +4,7 @@
 	// ahead (POST /me/profile-public), so it can't be closed without an
 	// answer; it comes back next time until they do.
 	import { api } from './api.js';
+	import { event } from './analytics.js';
 	import { session, refresh } from './session.svelte.js';
 
 	let dialog;
@@ -31,6 +32,7 @@
 			const name = draft.trim();
 			if (name !== shown) await api('PATCH', '/me', { name });
 			await api('POST', '/me/profile-public');
+			event('Profile Made Public');
 			await refresh();
 			dialog.close();
 		} catch (e) {

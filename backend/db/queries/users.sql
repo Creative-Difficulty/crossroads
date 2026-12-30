@@ -4,16 +4,19 @@ select * from users where id = $1;
 -- name: UpsertUserFromHCA :one
 insert into users (
     hca_id, slack_id, email, name, first_name, last_name, birthday, phone_number, address,
-    verification_status, ysws_eligible
+    verification_status, ysws_eligible, hca_first_name, hca_last_name
 )
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $5, $6)
 on conflict (hca_id) do update set
     slack_id = excluded.slack_id,
     email = excluded.email,
     -- A name they chose themselves stays; otherwise Hack Club Auth's wins.
     name = case when users.name_customized then users.name else excluded.name end,
-    first_name = excluded.first_name,
-    last_name = excluded.last_name,
+    hca_first_name = excluded.hca_first_name,
+    hca_last_name = excluded.hca_last_name,
+    -- A legal name corrected by HQ stays too; otherwise Hack Club Auth's wins.
+    first_name = case when users.legal_name_customized then users.first_name else excluded.first_name end,
+    last_name = case when users.legal_name_customized then users.last_name else excluded.last_name end,
     birthday = excluded.birthday,
     phone_number = excluded.phone_number,
     address = excluded.address,
@@ -41,6 +44,18 @@ returning *;
 update users set name = $2, name_customized = $3 where id = $1
 returning *;
 
+-- name: SetUserLegalName :one
+-- A legal name corrected by an HQ reviewer; Hack Club Auth sign-ins leave it alone.
+update users set first_name = $2, last_name = $3, legal_name_customized = true
+where id = $1
+returning *;
+
+-- name: ResetUserLegalName :one
+-- Back to the legal names Hack Club Auth last sent.
+update users set first_name = hca_first_name, last_name = hca_last_name, legal_name_customized = false
+where id = $1
+returning *;
+
 -- name: MakeProfilePublic :one
 -- They've seen that profiles are public and said to go ahead (migration 65).
 -- Going public again keeps when they first did.
@@ -55,7 +70,9 @@ select exists (select 1 from users where hca_id = $1);
 -- The settings page's choices; a null one stays as it is.
 update users
 set dms_enabled = coalesce(sqlc.narg(dms_enabled), dms_enabled),
-    on_landing_page = coalesce(sqlc.narg(on_landing_page), on_landing_page)
+    on_landing_page = coalesce(sqlc.narg(on_landing_page), on_landing_page),
+    feedback_dms_enabled = coalesce(sqlc.narg(feedback_dms_enabled), feedback_dms_enabled),
+    sent_back_dms_enabled = coalesce(sqlc.narg(sent_back_dms_enabled), sent_back_dms_enabled)
 where id = sqlc.arg(id)
 returning *;
 
@@ -65,7 +82,7 @@ update users set emporium_access_at = $2, emporium_note = $3, emporium_granted_b
 returning *;
 
 -- name: SetUserPermissions :one
-update users set can_review = $2, can_fraud_review = $3, can_hq_review = $4 where id = $1
+update users set can_review = $2, can_fraud_review = $3, can_hq_review = $4, can_hardware_fraud_review = $5 where id = $1
 returning *;
 
 -- name: GetUserByEmail :one

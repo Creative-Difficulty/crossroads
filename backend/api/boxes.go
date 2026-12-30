@@ -94,6 +94,8 @@ type specialStampJSON struct {
 	// A Stamp of Excellence: the project it was awarded to, the only one it
 	// can go on (featured.go).
 	AwardedProjectID *int64 `json:"awarded_project_id"`
+	// The order it came with, for a stamp a shop item gives.
+	BoughtWithOrderID *int64 `json:"bought_with_order_id"`
 }
 
 func toSpecialStampJSON(s db.SpecialStamp, t db.SpecialStampType) specialStampJSON {
@@ -110,7 +112,8 @@ func toSpecialStampJSON(s db.SpecialStamp, t db.SpecialStampType) specialStampJS
 		ShopItemID:   s.ShopItemID,
 		OrderID:      s.OrderID,
 
-		AwardedProjectID: s.AwardedProjectID,
+		AwardedProjectID:  s.AwardedProjectID,
+		BoughtWithOrderID: s.BoughtWithOrderID,
 	}
 }
 

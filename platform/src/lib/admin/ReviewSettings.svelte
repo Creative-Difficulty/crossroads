@@ -1,11 +1,12 @@
 <script>
-	// The fraud check settings (GET/PATCH /api/admin/review-settings). They
-	// apply to approvals from now on.
+	// The fraud check and hard reject check settings (GET/PATCH
+	// /api/admin/review-settings). The fraud check ones apply to approvals from
+	// now on.
 	import { onMount } from 'svelte';
 	import { api, get } from '../api.js';
 
 	let settings = $state(null);
-	let form = $state({ everything: false, largeHours: 20, longDayHours: 14, prereviews: false });
+	let form = $state({ everything: false, largeHours: 20, longDayHours: 14, prereviews: false, autoUphold: false });
 	let msg = $state(null);
 	let busy = $state(false);
 
@@ -15,7 +16,8 @@
 			everything: s.fraud_check_everything,
 			largeHours: s.large_ship_seconds / 3600,
 			longDayHours: s.long_day_seconds / 3600,
-			prereviews: s.prereviews_for_reviewers
+			prereviews: s.prereviews_for_reviewers,
+			autoUphold: s.auto_uphold_hard_rejects
 		};
 	}
 	onMount(async () => {
@@ -36,7 +38,8 @@
 					fraud_check_everything: form.everything,
 					large_ship_seconds: Math.round(form.largeHours * 3600),
 					long_day_seconds: Math.round(form.longDayHours * 3600),
-					prereviews_for_reviewers: form.prereviews
+					prereviews_for_reviewers: form.prereviews,
+					auto_uphold_hard_rejects: form.autoUphold
 				})
 			);
 			msg = { tone: 'good', text: 'Saved. The fraud check settings apply to approvals from now on.' };
@@ -70,6 +73,8 @@
 		</div>
 		<label class="check"><input type="checkbox" bind:checked={form.prereviews} /> Reviewers see pre-reviews</label>
 		<p class="small muted">The pre-reviews tab and each ship's pre-review. Off, only the fraud check, HQ and admins see them; reviewers with just Review see nothing of them.</p>
+		<label class="check"><input type="checkbox" bind:checked={form.autoUphold} /> Agree with hard rejects nobody checks within 2 days</label>
+		<p class="small muted">A hard reject from a reviewer without HQ powers waits for HQ or an admin to check it. With this on, one still waiting after 2 days is upheld as if HQ had: the project can't be shipped again, its tickets are taken back, and its owner is told. Off (the default), they wait however long it takes.</p>
 		<div class="row"><button class="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
 	{/if}
 	<div role="status" aria-live="polite">{#if msg}<p class="callout {msg.tone} small">{msg.text}</p>{/if}</div>

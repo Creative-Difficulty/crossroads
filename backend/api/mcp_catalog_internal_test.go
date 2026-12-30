@@ -92,6 +92,12 @@ func TestMCPOutputScrubbed(t *testing.T) {
 	if v := mcpRedact(map[string]any{"first_name": "Jane", "phone_number": "1"}).(map[string]any); v["first_name"] != redactedText || v["phone_number"] != redactedText {
 		t.Errorf("redacted: %v", v)
 	}
+	// The review panel's legal names, under the names its rows give them.
+	for _, k := range []string{"owner_first_name", "owner_last_name", "maker_first_name", "maker_last_name"} {
+		if v := mcpRedact(map[string]any{k: "Jane"}).(map[string]any); v[k] != redactedText {
+			t.Errorf("%s: %v", k, v[k])
+		}
+	}
 	long := toolJSON(strings.Repeat("é", mcpMaxOutput))
 	if text := long["content"].([]map[string]any)[0]["text"].(string); !utf8.ValidString(text) || len(text) > mcpMaxOutput+200 {
 		t.Errorf("cut %d bytes, valid %v", len(text), utf8.ValidString(text))

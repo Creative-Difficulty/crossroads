@@ -63,7 +63,7 @@ returning id, user_id, kind, amount, submission_id, order_id, created_by, note, 
 `
 
 type ForfeitProjectStampsParams struct {
-	CreatedBy int64
+	CreatedBy *int64
 	ProjectID int64
 }
 
