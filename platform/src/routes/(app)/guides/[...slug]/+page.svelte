@@ -35,10 +35,11 @@
 	.prose :global(:is(h5, h6)) { font-size: 26px; color: var(--muted); }
 
 	/* Text: app.css flattens bold for Cute Font; links only have their underline.
-	   Small print: an image's caption (an italic line after it) and the credits. */
+	   Small print: an image's caption (a paragraph after it that is one italic
+	   line, marked by #lib/docs.js) and the credits. */
 	.prose :global(:is(strong, b, th)) { font-weight: 700; }
 	.prose :global(a) { text-decoration: underline; text-underline-offset: 4px; }
-	.prose :global(p:has(> img) + p > em:only-child) { display: block; margin-top: -8px; font-size: 23px; color: var(--muted); }
+	.prose :global(p:has(> img) + p.caption > em) { display: block; margin-top: -8px; font-size: 23px; color: var(--muted); }
 	.prose :global(hr + p) { font-size: 23px; color: var(--muted); }
 
 	/* Boxes. Callouts are <aside class="callout">; app.css's .callout border goes. */

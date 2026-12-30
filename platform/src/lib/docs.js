@@ -50,6 +50,12 @@ const marked = new Marked({
 			if (!/^https?:\/\//.test(href)) return false;
 			return `<a href="${attr(href)}"${title ? ` title="${attr(title)}"` : ''} target="_blank" rel="noreferrer">${this.parser.parseInline(tokens)}</a>`;
 		},
+		// An image's caption: a paragraph that is one italic line and nothing else.
+		// The page styles it when it follows an image.
+		paragraph({ tokens }) {
+			if (tokens.length !== 1 || tokens[0].type !== 'em') return false;
+			return `<p class="caption">${this.parser.parseInline(tokens)}</p>\n`;
+		},
 		image({ href, title, text }) {
 			return `<img src="${attr(href)}" alt="${attr(text)}"${title ? ` title="${attr(title)}"` : ''} loading="lazy">`;
 		}
