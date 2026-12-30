@@ -627,7 +627,7 @@
 						{#if p.repo_url}<a class="btn small ghost" href={p.repo_url} target="_blank" rel="noreferrer" data-track="repo">Repo</a>{/if}
 						{#if p.hardware && d.hardware?.fart_url}<a class="btn small ghost" href={d.hardware.fart_url} target="_blank" rel="noopener noreferrer" data-track="hw.fart">Open in FART</a>{/if}
 						<span class="muted small">shipped {date(sub.submitted_at)}{#if recounted}, time added {date(sub.counted_at)}{/if}</span>
-						{#if d.user.id !== session.me.id}<FixLinks project={p} onsaved={reloadAll} />{/if}
+						{#if d.user.id !== session.me.id}<FixLinks project={p} user={d.user} canEditName={session.me.can_hq_review} onsaved={reloadAll} />{/if}
 						<!-- Hard-rejected projects can't be featured, and nobody awards their own. -->
 						{#if d.excellence || (d.user.id !== session.me.id && !d.resubmit_block)}<ExcellenceAward project={p} bind:excellence={d.excellence} />{/if}
 					</div>

@@ -377,15 +377,16 @@ func (a *API) skipSubmission(w http.ResponseWriter, r *http.Request) {
 }
 
 type reviewUserJSON struct {
-	ID                 int64   `json:"id"`
-	Name               string  `json:"name"`       // can be one they chose
-	FirstName          string  `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
-	LastName           string  `json:"last_name"`
-	Email              string  `json:"email"`
-	SlackID            *string `json:"slack_id"`
-	VerificationStatus string  `json:"verification_status"`
-	YSWSEligible       bool    `json:"ysws_eligible"`
-	ReviewerNote       *string `json:"reviewer_note"`
+	ID                  int64   `json:"id"`
+	Name                string  `json:"name"`       // can be one they chose
+	FirstName           string  `json:"first_name"` // legal, from Hack Club Auth: what the Unified YSWS DB gets
+	LastName            string  `json:"last_name"`
+	LegalNameCustomized bool    `json:"legal_name_customized"`
+	Email               string  `json:"email"`
+	SlackID             *string `json:"slack_id"`
+	VerificationStatus  string  `json:"verification_status"`
+	YSWSEligible        bool    `json:"ysws_eligible"`
+	ReviewerNote        *string `json:"reviewer_note"`
 	// Whether they're in the Smugglers' Emporium, and why, so an admin can
 	// let them in for a project worth it.
 	InEmporium   bool    `json:"in_emporium"`
@@ -690,7 +691,8 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		ResubmitBlock: block,
 		User: reviewUserJSON{
 			ID: row.User.ID, Name: row.User.Name, FirstName: row.User.FirstName, LastName: row.User.LastName,
-			Email: row.User.Email, SlackID: row.User.SlackID,
+			LegalNameCustomized: row.User.LegalNameCustomized,
+			Email:               row.User.Email, SlackID: row.User.SlackID,
 			VerificationStatus: row.User.VerificationStatus, YSWSEligible: row.User.YswsEligible, ReviewerNote: row.User.ReviewerNote,
 			InEmporium: row.User.InEmporium(), EmporiumNote: row.User.EmporiumNote,
 		},

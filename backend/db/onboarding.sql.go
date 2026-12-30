@@ -93,7 +93,7 @@ func (q *Queries) GetOnboardingProgress(ctx context.Context, userID int64) (GetO
 
 const setOnboardingStage = `-- name: SetOnboardingStage :one
 update users set onboarding_stage = $2 where id = $1
-returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage
+returning id, hca_id, slack_id, email, name, verification_status, ysws_eligible, role, stamps, created_at, updated_at, first_name, last_name, birthday, phone_number, address, can_review, can_fraud_review, can_hq_review, reviewer_note, emporium_access_at, emporium_note, emporium_granted_by, name_customized, dms_enabled, on_landing_page, profile_html, corkboard, profile_public_at, can_hardware_fraud_review, feedback_dms_enabled, sent_back_dms_enabled, onboarding_stage, legal_name_customized, hca_first_name, hca_last_name
 `
 
 type SetOnboardingStageParams struct {
@@ -138,6 +138,9 @@ func (q *Queries) SetOnboardingStage(ctx context.Context, arg SetOnboardingStage
 		&i.FeedbackDmsEnabled,
 		&i.SentBackDmsEnabled,
 		&i.OnboardingStage,
+		&i.LegalNameCustomized,
+		&i.HcaFirstName,
+		&i.HcaLastName,
 	)
 	return i, err
 }
