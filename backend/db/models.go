@@ -1454,4 +1454,6 @@ type User struct {
 	SentBackDmsEnabled     bool
 	OnboardingStage        OnboardingStage
 	LegalNameCustomized    bool
+	HcaFirstName           string
+	HcaLastName            string
 }

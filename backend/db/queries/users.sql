@@ -4,14 +4,16 @@ select * from users where id = $1;
 -- name: UpsertUserFromHCA :one
 insert into users (
     hca_id, slack_id, email, name, first_name, last_name, birthday, phone_number, address,
-    verification_status, ysws_eligible
+    verification_status, ysws_eligible, hca_first_name, hca_last_name
 )
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $5, $6)
 on conflict (hca_id) do update set
     slack_id = excluded.slack_id,
     email = excluded.email,
     -- A name they chose themselves stays; otherwise Hack Club Auth's wins.
     name = case when users.name_customized then users.name else excluded.name end,
+    hca_first_name = excluded.hca_first_name,
+    hca_last_name = excluded.hca_last_name,
     -- A legal name corrected by HQ stays too; otherwise Hack Club Auth's wins.
     first_name = case when users.legal_name_customized then users.first_name else excluded.first_name end,
     last_name = case when users.legal_name_customized then users.last_name else excluded.last_name end,
@@ -45,6 +47,12 @@ returning *;
 -- name: SetUserLegalName :one
 -- A legal name corrected by an HQ reviewer; Hack Club Auth sign-ins leave it alone.
 update users set first_name = $2, last_name = $3, legal_name_customized = true
+where id = $1
+returning *;
+
+-- name: ResetUserLegalName :one
+-- Back to the legal names Hack Club Auth last sent.
+update users set first_name = hca_first_name, last_name = hca_last_name, legal_name_customized = false
 where id = $1
 returning *;
 

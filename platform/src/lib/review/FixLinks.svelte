@@ -1,7 +1,8 @@
 <script>
 	// On the review page: fix a project's demo link, screenshot, or (for HQ)
-	// the maker's legal name instead of rejecting it for a wrong detail. The
-	// maker sees a note on their project saying what changed.
+	// the maker's legal name instead of rejecting it for a wrong detail.
+	// Demo link and screenshot changes show as a note on the project; legal
+	// name corrections are only for Unified and fulfilment.
 	import { api } from '#lib/api.js';
 	import ImageDrop from '#lib/ImageDrop.svelte';
 
@@ -24,21 +25,27 @@
 		dialog.showModal();
 	}
 
-	async function save(e) {
-		e.preventDefault();
+	async function save(e, resetName = false) {
+		e?.preventDefault();
 		busy = true;
 		error = '';
 		try {
+			const payload = { demo_url: demo, screenshot_url: shot };
 			if (canEditName && user) {
-				const trimmedFirst = first.trim();
-				const trimmedLast = last.trim();
-				const changed = trimmedFirst !== (user.first_name ?? '').trim() || trimmedLast !== (user.last_name ?? '').trim();
-				if (changed) {
-					if (!trimmedFirst || !trimmedLast) throw new Error('First and last name are both needed for the Unified YSWS DB.');
-					await api('PATCH', `/review/users/${user.id}/legal-name`, { first_name: trimmedFirst, last_name: trimmedLast });
+				if (resetName) {
+					payload.reset_legal_name = true;
+				} else {
+					const trimmedFirst = first.trim();
+					const trimmedLast = last.trim();
+					const changed = trimmedFirst !== (user.first_name ?? '').trim() || trimmedLast !== (user.last_name ?? '').trim();
+					if (changed) {
+						if (!trimmedFirst || !trimmedLast) throw new Error('First and last name are both needed for the Unified YSWS DB.');
+						payload.first_name = trimmedFirst;
+						payload.last_name = trimmedLast;
+					}
 				}
 			}
-			await api('PATCH', `/review/projects/${project.id}`, { demo_url: demo, screenshot_url: shot });
+			await api('PATCH', `/review/projects/${project.id}`, payload);
 			dialog.close();
 			await onsaved?.();
 		} catch (err) {
@@ -57,14 +64,19 @@
 			<div class="grid-halves">
 				<label class="field">
 					<span>First name</span>
-					<input type="text" bind:value={first} maxlength="50" required />
+					<input type="text" bind:value={first} maxlength="50" />
 				</label>
 				<label class="field">
 					<span>Last name</span>
-					<input type="text" bind:value={last} maxlength="50" required />
+					<input type="text" bind:value={last} maxlength="50" />
 				</label>
 			</div>
 			<p class="small muted">Their legal name for the Unified YSWS DB and fulfilment. Hack Club Auth sign-ins keep a correction.</p>
+			{#if user?.legal_name_customized}
+				<div class="row">
+					<button type="button" class="btn small ghost" disabled={busy} onclick={() => save(null, true)} title="Undo the correction and use the names Hack Club Auth last sent">Use Hack Club Auth name</button>
+				</div>
+			{/if}
 		{/if}
 		<label class="field">
 			<span>Demo link</span>
@@ -76,7 +88,7 @@
 			<ImageDrop bind:value={shot} id="fix-screenshot" label="Drop a screenshot of it working" />
 			<input type="url" bind:value={shot} required placeholder="or a link: https://" aria-label="Screenshot link" />
 		</div>
-		<p class="small muted">They see a note on their project saying what you changed.</p>
+		<p class="small muted">Demo link and screenshot changes show as a note on their project.</p>
 		{#if error}<p class="callout warn small" role="alert">{error}</p>{/if}
 		<div class="row">
 			<button class="btn small primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>

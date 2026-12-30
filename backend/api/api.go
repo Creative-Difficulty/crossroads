@@ -233,6 +233,7 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Delete("/projects/{projectID}/excellence", a.revokeExcellence)
 		r.Put("/users/{userID}/note", a.setReviewerNote)
 		r.Patch("/users/{userID}/legal-name", a.reviewerSetLegalName)
+		r.Delete("/users/{userID}/legal-name", a.reviewerResetLegalName)
 		r.Get("/templates", a.listFeedbackTemplates)
 		r.Post("/templates", a.createFeedbackTemplate)
 		r.Patch("/templates/{templateID}", a.updateFeedbackTemplate)

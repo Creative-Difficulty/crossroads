@@ -80,7 +80,7 @@ func (q *Queries) CreateAccessToken(ctx context.Context, arg CreateAccessTokenPa
 }
 
 const getAccessTokenUser = `-- name: GetAccessTokenUser :one
-select access_tokens.id, access_tokens.user_id, access_tokens.token_hash, access_tokens.hint, access_tokens.name, access_tokens.scopes, access_tokens.created_at, access_tokens.expires_at, access_tokens.last_used_at, access_tokens.revoked_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized from access_tokens
+select access_tokens.id, access_tokens.user_id, access_tokens.token_hash, access_tokens.hint, access_tokens.name, access_tokens.scopes, access_tokens.created_at, access_tokens.expires_at, access_tokens.last_used_at, access_tokens.revoked_at, users.id, users.hca_id, users.slack_id, users.email, users.name, users.verification_status, users.ysws_eligible, users.role, users.stamps, users.created_at, users.updated_at, users.first_name, users.last_name, users.birthday, users.phone_number, users.address, users.can_review, users.can_fraud_review, users.can_hq_review, users.reviewer_note, users.emporium_access_at, users.emporium_note, users.emporium_granted_by, users.name_customized, users.dms_enabled, users.on_landing_page, users.profile_html, users.corkboard, users.profile_public_at, users.can_hardware_fraud_review, users.feedback_dms_enabled, users.sent_back_dms_enabled, users.onboarding_stage, users.legal_name_customized, users.hca_first_name, users.hca_last_name from access_tokens
 join users on users.id = access_tokens.user_id
 where access_tokens.token_hash = $1
     and access_tokens.revoked_at is null
@@ -141,6 +141,8 @@ func (q *Queries) GetAccessTokenUser(ctx context.Context, tokenHash []byte) (Get
 		&i.User.SentBackDmsEnabled,
 		&i.User.OnboardingStage,
 		&i.User.LegalNameCustomized,
+		&i.User.HcaFirstName,
+		&i.User.HcaLastName,
 	)
 	return i, err
 }
