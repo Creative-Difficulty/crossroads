@@ -2,7 +2,8 @@
 	// A hardware ship's repo, for its reviewer: Fabricate's review checklist
 	// (hackclub/halflife's lib/review-checklist.ts), the design files by kind,
 	// and FART's viewer for its boards and models (backend/api/hardwarechecks.go).
-	// No bill of materials: Crossroads doesn't pay for parts.
+	// The BOM, README and file rules follow the shipping guide
+	// (src/content/docs/hardware/shipping-design.md) and the reviewers' canvas.
 	//
 	// The ticks are the reviewer's own notes to self, kept in this browser
 	// only: they don't block a decision, and nobody else sees them.
@@ -24,12 +25,16 @@
 		{
 			key: 'readme', label: 'README', found: hardware?.readme_images ? 'has pictures' : 'no pictures',
 			ok: hardware?.readme_images,
-			needs: ['At least one photo or render of the project as a whole', 'What the project is, and how it works', 'It can be AI-written, but can\'t describe features that don\'t exist']
+			needs: ['What the project is, how it works and why they made it', 'A screenshot of the full assembly; with a PCB, the schematic and the board layout too', 'A section declaring any AI they used', 'It can\'t describe features that don\'t exist']
+		},
+		{
+			key: 'bom', label: 'BOM', found: '', ok: null,
+			needs: ['BOM.csv in the root of the repo', 'Written by hand, not exported from the PCB editor: only the parts they\'ll actually buy', 'Each part\'s name, its price in USD and a link to its product page (the PCB itself needs no link)', 'A line for the total']
 		},
 		...(hasPCB
 			? [{
 				key: 'pcb', label: 'PCB', found: `${count('pcb')} source, ${count('gerbers')} gerber`, ok: check('hw_pcb_source')?.status === 'pass',
-				needs: ['KiCad: the .kicad_pro, .kicad_sch and .kicad_pcb', 'EasyEDA: the .json or .epro export, with both the schematic and the board', 'Gerbers, or a zip of them, are recommended alongside', 'Open it in FART: the board and schematic should be theirs, not a copied reference design']
+				needs: ['KiCad: the .kicad_pro, .kicad_sch and .kicad_pcb', 'EasyEDA: the .json or .epro export, with both the schematic and the board', 'Gerbers in a .zip', 'Open it in FART: the board and schematic should be theirs, not a copied reference design']
 			}]
 			: []),
 		...(hasCAD

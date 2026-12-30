@@ -10,7 +10,7 @@ _have any questions? ask in #crossroads-help!_
 
 Create a project on the platform and select "Hardware: PCBs, CAD, builds" as the category.
 
-> Tip: If you have a JOURNAL.md in your repo, you can continue journaling in it by choosing "JOURNAL.md" as the method to track time for your project.
+> Tip: If you have a JOURNAL.md in your repo, you can continue journaling in it by choosing "JOURNAL.md" as the method to track time for your project. Keep it in the main folder of your public GitHub repo. There's nothing to import: when you ship, your reviewer reads the file as it is in your repo and sets your hours.
 
 To earn tickets, you'll need to track your time by journaling frequently ([how to write good journal entries](/guides/hardware/journaling)) - that creates a paper trail of your work, documenting the design process. **Use the platform's built-in journaling system for this**, if you're not continuing a JOURNAL.md.
 
@@ -32,6 +32,8 @@ CAD-only projects are judged on a case-by-case basis so almost any project can g
 We favour technical projects (e.g. gearboxes) done in a dedicated CAD editor.
 
 For all CAD work, Use real CAD software. Tinkercad is great for starting out, but not accepted in projects. Challenge yourself to learn Onshape, Fusion, or another technical CAD editor :D
+
+Route your PCB yourself. Autorouters aren't allowed.
 
 Don't use a breadboard. They're a good starting point, but design a PCB or use a perfboard for your project and make a cool case in CAD!
 
