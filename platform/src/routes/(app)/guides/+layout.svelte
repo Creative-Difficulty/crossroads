@@ -5,7 +5,11 @@
 
 	let { children } = $props();
 	const current = (href) => page.url.pathname === href;
+	// The tab's title, set here for every docs page so that none keeps the last one's.
+	const title = $derived(nav.flatMap((item) => item.pages ?? item).find((link) => current(link.href))?.title);
 </script>
+
+<svelte:head><title>{title ? `${title} · Crossroads` : 'Crossroads'}</title></svelte:head>
 
 <div class="docs">
 	<nav class="card docs-nav" aria-label="Docs">

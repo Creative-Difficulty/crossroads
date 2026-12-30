@@ -3,8 +3,6 @@
 	let { data } = $props();
 </script>
 
-<svelte:head><title>{data.title} · Crossroads</title></svelte:head>
-
 <div class="stack">
 	<h1>{data.title}</h1>
 	<article class="card prose">{@html data.html}</article>
