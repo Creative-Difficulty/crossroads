@@ -8,13 +8,15 @@ Once you're done designing your project, you have to organize it all and ship it
 
 First, check that all of your project's files are actually in the repository. Commonly that's: your CAD, your PCB files, firmware, and wiring diagram, whichever of these your project has.
 
-For CAD, include a .STEP file of every part and of the complete assembly, plus the source: the .f3z or .f3d files for Fusion, a public link for Onshape and other online editors.
+For CAD, include a .STEP file of every part and of the complete assembly, plus the source: the .f3z or .f3d files for Fusion, a public link in your README for Onshape and other online editors.
+
+If your project is on the simpler side (e.g. a macropad) or is a handheld device (e.g. an MP3 player or a wristwatch), it needs a fitting enclosure designed in CAD.
 
 For a PCB, include the source files (for KiCad that's the .kicad_pro, .kicad_sch and .kicad_pcb, for EasyEDA export all files from EasyEDA Pro) and your gerbers in a .zip file.
 
 With all of them there, other people can actually build your project.
 
-It should look something like this:
+Right now, it probably looks something like this:
 
 ![A repository with CAD, PCB and firmware files all mixed together at the top level](https://cdn.hackclub.com/019faa27-0dd7-78d7-ab11-79af1ad1b14e/paste-1785266113485.png)
 
@@ -40,10 +42,12 @@ Write it by hand. Don't copy over the BOM your PCB editor exports, it lists ever
 Each item in your BOM must include:
 - the name/model of the item
 - price in **USD**
-- a link to the product page, where you plan to buy it (your PCB doesn't need this)
+- a link to the product page, where you plan to buy it
 - For components whose purpose isn't immediately obvious: a short explanation of why it's needed
 
-End it with a line for the total price in USD.
+If you have 3D-printed parts (like a case) and want them printed through Printing Legion, add them too: calculate with 50$/kg of filament used.
+
+Add a line for the total price of all parts needed in USD.
 
 Save it as a **CSV** (comma-separated values) file. It's plain text and opens on almost every platform.
 
@@ -58,7 +62,7 @@ It's tempting to skip this step, but it makes ordering your parts much easier la
 
 ## 4. Write a README.md
 
-The README.md is what ties your project together. It should have a short description of your project (what it does, how it works and why you made it) and screenshots of it.
+The README.md is what ties your project together. It should have a short description of your project (what it does, how it works and why you made it) and screenshots of it. The more complex your project is, the more detailed your README should be.
 
 If you used AI in any part of your project (e.g. firmware), you must declare it in a dedicated section here, so people have an idea of what you did yourself.
 
@@ -75,10 +79,9 @@ Every project also needs a screenshot of the full assembly, depending on what yo
 - CAD only: your complete model in your CAD software
 - CAD + PCB: import your PCB's 3D model into your CAD software and screenshot the whole assembly, with the board sitting in its case or enclosure
 
-You can put assets (for example the screenshots in your README) into the `assets` folder.
+You can put assets (for example the screenshots in your README) into an `assets` folder.
 
-If your project requires assembly, make sure to include a section on it! Ideally, people who have never heard of your project should be able to recreate it just by reading your README and BOM.
-
+If your project requires assembly, make sure to include a section on it! Ideally, people who have never heard of your project should be able to recreate it just by reading that section along with the rest of your README and BOM.
 
 Need more inspiration? These projects have great READMEs:
 - https://github.com/Jacube1234/GD-Hackpad
@@ -93,6 +96,8 @@ You can also add this snippet to your README. It adds a button that opens your r
 [![View PCB on KiCanvas](https://hack.club/pcb-badge)](https://kicanvas.org/?repo=https://github.com/<OWNER>/<REPOSITORY>/tree/main/pcb)
 ```
 
+If your PCB files aren't in a `pcb` folder on the `main` branch, change the end of the link to match.
+
 It shows up like this:
 
 [![View PCB on KiCanvas](https://hack.club/pcb-badge)](https://kicanvas.org/?repo=https://github.com/hackclub/orpheus-pico)
@@ -102,9 +107,9 @@ It shows up like this:
 
 Open your project on Crossroads and fill in every required field.
 
-If you're journaling in a JOURNAL.md, make sure it's up to date and pushed to the main folder of your repo before shipping. Your reviewer reads it as it is at that moment.
+If you're journaling in a JOURNAL.md, make sure its up to date and in your repo before shipping.
 
-For the demo link, use your public Onshape link if you have a CAD design there. If not, use the link to a 3D viewer (for other CAD-only projects), Kicanvas (for PCB projects), whatever shows your project best! If none of these fit, you can use your repository URL
+For the demo link, use your public Onshape link if you have a CAD design there. If not, use the link to a 3D viewer (for other CAD-only projects), KiCanvas (for PCB projects), whatever shows your project best! If none of these fit, you can use your repository URL
 
 .....and click ship!
 

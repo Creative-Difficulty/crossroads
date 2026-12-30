@@ -2,7 +2,7 @@
 title: "Writing good journal entries"
 ---
 
-# Why journal?
+## Why journal?
 
 We journal for ourselves, and for others!
 
@@ -39,6 +39,8 @@ The most important part of a journal entry is explaining _why_, not just _what_.
 ### 2. Screenshot and document everything. Take lots of pictures
 
 _Everything._ Screenshot your work at every meaningful step, not just when it’s polished. Show the messy intermediates. Show the before and after when you fix something. Same goes for pictures when you're working IRL.
+
+On Crossroads, every entry needs at least one picture or video, and can claim at most 10 hours. Split longer work into several entries.
 
 ### 3. Make mistakes. Describe them. Fix them
 
