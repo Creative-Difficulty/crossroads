@@ -880,11 +880,13 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 	// The repo's main language, for the review queue, asked for while
 	// Hackatime is, and for hardware whether it's only CAD. If GitHub can't
 	// say, the ship goes ahead without them.
+	// Capture the URLs before replacing project with the locked row below.
+	repoURL, demoURL := deref(project.RepoUrl), deref(project.DemoUrl)
 	language := make(chan *string, 1)
-	go func() { language <- a.repoLanguage(r.Context(), deref(project.RepoUrl)) }()
+	go func() { language <- a.repoLanguage(r.Context(), repoURL) }()
 	cad := make(chan *bool, 1)
 	if project.Hardware {
-		go func() { cad <- a.cadOnly(r.Context(), deref(project.RepoUrl), deref(project.DemoUrl)) }()
+		go func() { cad <- a.cadOnly(r.Context(), repoURL, demoURL) }()
 	} else {
 		cad <- nil
 	}
@@ -988,6 +990,17 @@ func (a *API) submit(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	// Keep the reservation from the insert through the first scheduler tick.
+	// If nobody can receive it, publish it to the queue in this same commit.
+	if _, err := nextWaiter(r.Context(), q, submission.ID, user.ID, project.Hardware); errors.Is(err, pgx.ErrNoRows) {
+		if err := q.EndOffering(r.Context(), submission.ID); err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+	} else if err != nil {
+		respond.ServerError(w, r, err)
+		return
 	}
 	if err := sh.tx.Commit(r.Context()); err != nil {
 		respond.ServerError(w, r, err)

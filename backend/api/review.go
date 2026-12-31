@@ -69,6 +69,9 @@ type claimJSON struct {
 	UserID    int64     `json:"user_id"`
 	Name      string    `json:"name"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// The ship is being held for them to accept (offers.go); it isn't theirs
+	// until they do.
+	Offered bool `json:"offered,omitempty"`
 }
 
 // activeClaim is the claim on a ship, or nil if there's none or it ran out.
@@ -105,6 +108,7 @@ type queueItemJSON struct {
 	Reship      bool       `json:"reship"`
 	Changes     *string    `json:"changes"`
 	Claim       *claimJSON `json:"claim"`
+	Assigning   bool       `json:"assigning,omitempty"`
 	SkippedByMe bool       `json:"skipped_by_me"`
 	Mine        bool       `json:"mine"` // their own project: they can't review it
 	// Sent back by the fraud check or HQ to the reviewer who approved it, to
@@ -191,6 +195,10 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	items := []queueItemJSON{}
 	for _, row := range rows {
+		claim := activeClaim(row.ClaimedBy, row.ClaimExpiresAt, row.ClaimedByName)
+		if claim != nil {
+			claim.Offered = row.OnOffer
+		}
 		items = append(items, queueItemJSON{
 			ID:                row.ID,
 			ProjectID:         row.ProjectID,
@@ -215,7 +223,8 @@ func (a *API) reviewQueue(w http.ResponseWriter, r *http.Request) {
 			Priority:          row.Priority,
 			Reship:            row.Reship,
 			Changes:           row.Changes,
-			Claim:             activeClaim(row.ClaimedBy, row.ClaimExpiresAt, row.ClaimedByName),
+			Claim:             claim,
+			Assigning:         row.OnOffer && claim == nil,
 			SkippedByMe:       row.Skipped,
 			Mine:              row.UserID == viewer.ID,
 			Returned:          returned(row, viewer.ID),
@@ -313,6 +322,25 @@ func (a *API) claimSubmission(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusForbidden, "You can't decide ships at "+stageLabel(row.Submission.Status, row.Project.Hardware)+".")
 		return
 	}
+	if row.Submission.Offering && row.Submission.Status == db.SubmissionStatusPending {
+		// A live hold can only be converted by accepting that exact offer.
+		offer, err := a.Queries.GetOpenOfferForUser(r.Context(), reviewer.ID)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && offer.SubmissionID != id) {
+			respond.Error(w, http.StatusConflict, "This ship is reserved for the reviewers waiting for an offer.")
+			return
+		}
+		if err != nil {
+			respond.ServerError(w, r, err)
+			return
+		}
+		s, err := a.respondToOffer(r.Context(), reviewer, offer.ID, true)
+		if err != nil {
+			respondProblem(w, r, err)
+			return
+		}
+		respond.JSON(w, http.StatusOK, activeClaim(s.ClaimedBy, s.ClaimExpiresAt, reviewer.Name))
+		return
+	}
 	s, err := a.Queries.ClaimSubmission(r.Context(), db.ClaimSubmissionParams{UserID: &reviewer.ID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Someone else holds it, or it was decided a moment ago.
@@ -335,12 +363,33 @@ func (a *API) claimSubmission(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, activeClaim(s.ClaimedBy, s.ClaimExpiresAt, reviewer.Name))
 }
 
+// A hold uses the claim columns too. An assistant must not be able to
+// end it early with release or skip and then claim the ship from the queue.
+func (a *API) canReleaseClaim(w http.ResponseWriter, r *http.Request, id int64) bool {
+	if auth.Token(r.Context()) == nil {
+		return true
+	}
+	row, err := a.Queries.GetSubmissionForReview(r.Context(), id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true // preserve the normal release and skip responses
+	}
+	if err != nil {
+		respond.ServerError(w, r, err)
+		return false
+	}
+	if row.Submission.Offering && row.Submission.Status == db.SubmissionStatusPending {
+		respond.Error(w, http.StatusForbidden, offerSessionMessage)
+		return false
+	}
+	return true
+}
+
 // releaseClaim is DELETE /review/submissions/{id}/claim: lets go of a ship.
 // Admins can let go of anyone's claim.
 func (a *API) releaseClaim(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
 	id, ok := idParam(w, r, "submissionID")
-	if !ok {
+	if !ok || !a.canReleaseClaim(w, r, id) {
 		return
 	}
 	if _, err := a.Queries.ReleaseClaim(r.Context(), db.ReleaseClaimParams{
@@ -357,7 +406,7 @@ func (a *API) releaseClaim(w http.ResponseWriter, r *http.Request) {
 func (a *API) skipSubmission(w http.ResponseWriter, r *http.Request) {
 	reviewer := auth.User(r.Context())
 	id, ok := idParam(w, r, "submissionID")
-	if !ok {
+	if !ok || !a.canReleaseClaim(w, r, id) {
 		return
 	}
 	if _, err := a.Queries.ReleaseClaim(r.Context(), db.ReleaseClaimParams{ID: id, UserID: &reviewer.ID}); err != nil {
@@ -596,6 +645,9 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		claim = activeClaim(s.ClaimedBy, s.ClaimExpiresAt, holder.Name)
+		if claim != nil {
+			claim.Offered = s.Offering && s.Status == db.SubmissionStatusPending
+		}
 	}
 
 	block, err := a.resubmitBlock(r, row.Project)
@@ -622,6 +674,8 @@ func (a *API) getSubmissionForReview(w http.ResponseWriter, r *http.Request) {
 		cantDecide = "It's your own project."
 	case !permissionsOf(viewer).canDecide(s.Status, row.Project.Hardware):
 		cantDecide = "You can't decide ships at " + stageLabel(s.Status, row.Project.Hardware) + "."
+	case s.Offering && s.Status == db.SubmissionStatusPending && claim == nil:
+		cantDecide = assigningMessage
 	case claim != nil && claim.UserID != viewer.ID:
 		cantDecide = claim.Name + " is reviewing this right now."
 	}

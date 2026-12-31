@@ -204,6 +204,11 @@ func (a *API) signedInRoutes(r chi.Router) {
 		r.Get("/reviews", a.reviewReviewLog)
 		r.Get("/insights", a.reviewInsights)
 		r.Post("/next", a.claimNext)
+		// Being told about new ships, and the ones held for you (offers.go).
+		r.Get("/notify", a.reviewNotify)
+		r.Put("/notify", a.setReviewNotify)
+		r.Post("/offers/{offerID}/accept", a.acceptOffer)
+		r.Post("/offers/{offerID}/pass", a.passOffer)
 		r.Route("/submissions/{submissionID}", func(r chi.Router) {
 			r.Get("/", a.getSubmissionForReview)
 			r.Post("/", a.reviewSubmission)

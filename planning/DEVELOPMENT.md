@@ -108,6 +108,7 @@ What's where:
 | `api/projects_test.go` | Projects, linking Hackatime, submitting (plus the shared fakes and helpers) |
 | `api/dupes_test.go` | Every way of getting the same time paid twice |
 | `api/review_test.go` | The review queue, approvals, payouts, milestones (plus helpers for reviewers at each stage) |
+| `api/offers_test.go`, `api/offer_regression_test.go` | New ship alerts, eligibility, claim handoffs, expiry and simultaneous answers |
 | `api/stages_test.go` | The stages: HQ sign-off, the fraud check, sending back, stale decisions, claims and Next, comments, templates, permissions |
 | `api/sidekick_test.go` | Sidekick's protocol: the secret, the two-stage flow, timelines, notes |
 | `api/boxes_test.go` | Boxes, supply caps, special stamps, admin setup |

@@ -978,7 +978,7 @@ func (q *Queries) PeelCoupon(ctx context.Context, id int64) (SpecialStamp, error
 }
 
 const pendingSubmissionForProject = `-- name: PendingSubmissionForProject :one
-select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at from submissions where project_id = $1 and status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check')
+select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, offering from submissions where project_id = $1 and status in ('pending', 'fraud_check', 'awaiting_hq', 'reject_check')
 for update
 `
 
@@ -1016,6 +1016,7 @@ func (q *Queries) PendingSubmissionForProject(ctx context.Context, projectID int
 		&i.ReturnedTo,
 		&i.Changes,
 		&i.CountedAt,
+		&i.Offering,
 	)
 	return i, err
 }

@@ -13,6 +13,7 @@
 	import ReviewDashboard from '#lib/review/ReviewDashboard.svelte';
 	import ReviewBonuses from '#lib/review/ReviewBonuses.svelte';
 	import DerbyTagline from '#lib/review/DerbyTagline.svelte';
+	import ShipNotify from '#lib/review/ShipNotify.svelte';
 	import PastReviews from '#lib/review/PastReviews.svelte';
 	import Prereviews from '#lib/review/Prereviews.svelte';
 	import ReviewStats from '#lib/review/ReviewStats.svelte';
@@ -65,6 +66,23 @@
 	$effect(() => {
 		nextMsg = '';
 		if (queue) load(stage);
+	});
+
+	// Other reviewers don't receive this offer's notifications. Refresh a
+	// transient handoff after the next tick, or a hold when it expires.
+	$effect(() => {
+		if (!queue || !data) return;
+		let nextChange = Infinity;
+		for (const item of data.items) {
+			if (item.assigning) nextChange = 0;
+			else if (item.claim?.offered) {
+				const expires = Date.parse(item.claim.expires_at);
+				nextChange = Math.min(nextChange, Math.max(0, expires - Date.now()));
+			}
+		}
+		if (!Number.isFinite(nextChange)) return;
+		const timer = setTimeout(() => load(stage), Math.min(nextChange, 60_000) + 2200);
+		return () => clearTimeout(timer);
 	});
 
 	// Ships the fraud check or HQ sent back to the reviewer who approved them,
@@ -183,6 +201,11 @@
 		{/if}
 	</div>
 </div>
+
+<!-- A timed offer stays within reach even when the dashboard is long. -->
+{#if canDecideStage(session.me, 'review')}
+	<ShipNotify show={stage === 'review' || stage === 'hardware'} onchange={() => queue && load(stage)} />
+{/if}
 
 <ReviewDashboard />
 <ReviewBonuses />
@@ -319,7 +342,11 @@
 							{/if}
 							<td class="small">{date(q.submitted_at)}</td>
 							<td class="small">
-								{#if q.claim}
+								{#if q.assigning}
+									Offering to waiting reviewers…
+								{:else if q.claim?.offered}
+									Held for {q.claim.user_id === session.me.id ? 'you' : q.claim.name} until {time(q.claim.expires_at)}
+								{:else if q.claim}
 									{q.claim.user_id === session.me.id ? 'You' : q.claim.name}, until {time(q.claim.expires_at)}
 								{:else}<span class="muted" aria-label="Nobody">–</span>{/if}
 								{#if q.skipped_by_me}<br /><span class="muted">You skipped it</span>{/if}

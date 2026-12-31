@@ -31,6 +31,7 @@ backend/
     announcements.go  Slack announcements: drafts, posting, engagement
     reviewfeedback.go HQ's feedback for reviewers: their list, and the DMs about it and send-backs
     dms.go            Tickets, Please: Slack DMs about people's projects, and sending them
+    offers.go         new ship alerts: new ships held for the reviewers waiting, one at a time
     reviewleaders.go  Tickets, Please's Sunday and Wednesday posts of the top three reviewers
     derby.go   the review derby: weekly picks of a reviewer, and the boxes for picking the winner
     riders.go         GET /api/riders: participants who said yes, with Slack pictures, for the landing page's trains

@@ -37,6 +37,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
 )
 
@@ -655,9 +656,20 @@ func withOverride(notes *string, s db.Submission, seconds int32) *string {
 	return new(*notes + "\n" + line)
 }
 
+const assigningMessage = "This ship is being offered to waiting reviewers. Check the queue again shortly."
+
 // checkClaim refuses to let reviewer act on a ship someone else is holding.
 func checkClaim(ctx context.Context, q *db.Queries, s db.Submission, reviewer *db.User) error {
-	if s.ClaimedBy == nil || *s.ClaimedBy == reviewer.ID || !s.ClaimExpiresAt.After(time.Now()) {
+	now := time.Now()
+	if s.Offering && s.Status == db.SubmissionStatusPending {
+		if auth.Token(ctx) != nil {
+			return problem(http.StatusForbidden, offerSessionMessage)
+		}
+		if s.ClaimedBy == nil || s.ClaimExpiresAt == nil || !s.ClaimExpiresAt.After(now) {
+			return problem(http.StatusConflict, assigningMessage)
+		}
+	}
+	if s.ClaimedBy == nil || *s.ClaimedBy == reviewer.ID || !s.ClaimExpiresAt.After(now) {
 		return nil
 	}
 	holder, err := q.GetUser(ctx, *s.ClaimedBy)

@@ -43,6 +43,17 @@ func TestMCPCatalogCoversRoutes(t *testing.T) {
 	}
 }
 
+func TestOfferRoutesStayOffMCP(t *testing.T) {
+	for _, route := range []string{
+		"GET /api/review/notify", "PUT /api/review/notify",
+		"POST /api/review/offers/{offerID}/accept", "POST /api/review/offers/{offerID}/pass",
+	} {
+		if entry := mcpCatalog[route]; entry.tool != "" || entry.why == "" {
+			t.Errorf("%s must stay on the review page", route)
+		}
+	}
+}
+
 // noApproval are the staff writes that don't wait to be approved, and why.
 var noApproval = map[string]string{
 	"superadmin_test_announcement": "it goes to the superadmin's own DMs",
