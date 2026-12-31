@@ -333,7 +333,7 @@ func (q *Queries) ListProjectsWithOwnerByUser(ctx context.Context, arg ListProje
 }
 
 const listSubmissionsForProjects = `-- name: ListSubmissionsForProjects :many
-select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, journal, journal_repo, journal_commit from submissions where project_id = any($1::bigint[])
+select id, project_id, status, hackatime_projects, hackatime_seconds, new_seconds, approved_seconds, reviewer_id, reviewed_at, feedback, internal_notes, submitted_at, airtable_record_id, checks, fraud_reasons, fraud_reviewer_id, fraud_reviewed_at, hq_reviewer_id, hq_reviewed_at, claimed_by, claim_expires_at, unified_submitted_at, override_reason, technical_features, deflation_reason, notes_for_reviewers, returned_to, changes, counted_at, offering, journal, journal_repo, journal_commit from submissions where project_id = any($1::bigint[])
 order by project_id, id
 `
 
@@ -376,6 +376,7 @@ func (q *Queries) ListSubmissionsForProjects(ctx context.Context, projectIds []i
 			&i.ReturnedTo,
 			&i.Changes,
 			&i.CountedAt,
+			&i.Offering,
 			&i.Journal,
 			&i.JournalRepo,
 			&i.JournalCommit,

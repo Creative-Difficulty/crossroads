@@ -327,6 +327,10 @@ Reviewer and admin shapes are listed with their routes below.
 | GET | `/api/orders` | signed in | Their orders |
 | GET | `/api/review/queue?stage=` | reviewer | One review queue, and how many are in each |
 | POST | `/api/review/next` | reviewer | Claim the next ship in a queue |
+| GET | `/api/review/notify` | reviewer | New ship alerts: whether they're on, and the ship held for you |
+| PUT | `/api/review/notify` | reviewer | Turn new ship alerts on or off |
+| POST | `/api/review/offers/{id}/accept` | reviewer | Take a ship that's held for you |
+| POST | `/api/review/offers/{id}/pass` | reviewer | Let it go to the next reviewer |
 | GET | `/api/review/submissions/{id}` | reviewer | Everything about one ship |
 | GET | `/api/journal-md/{sha}` | anyone | The JOURNAL.md at a commit a JOURNAL.md mode submission pinned, as text, cached for a year |
 | GET | `/api/journal-md/{sha}/html` | anyone | The same file as GitHub renders it |
@@ -812,7 +816,7 @@ interface Check {
   summary?: string; // why, when it doesn't pass
   fraud: boolean;   // a fraud signal: failing or inconclusive sends it to the fraud check
 }
-interface Claim { user_id: number; name: string; expires_at: string }
+interface Claim { user_id: number; name: string; expires_at: string; offered?: true } // offered: only held for them so far (New ship alerts)
 ```
 
 ### `GET /api/review/queue?stage=review|hardware|fraud|hq`
@@ -841,7 +845,8 @@ interface Queue {
     priority: boolean;     // a priority review (Express) stamp is on it
     reship: boolean;       // the project was approved before
     changes: string | null; // a re-ship's: what changed since then
-    claim: Claim | null;   // who's on it right now
+    claim: Claim | null;   // who's on it right now; offered: true while it's only held for them (New ship alerts)
+    assigning?: true;      // reserved while the server selects the next reviewer
     skipped_by_me: boolean;
     mine: boolean;         // their own project
     // Sent back by the fraud check or HQ to the reviewer who approved it:
@@ -937,11 +942,41 @@ How reviewers and admins use the platform (`backend/api/usage.go`, `platform/src
 
 ### Claims
 
-- **`POST /api/review/submissions/{id}/claim`** → `200 Claim`. Claims it, or renews their claim, for 30 minutes. `409` if someone else holds it ("Ana is reviewing this right now (until 14:05 UTC).") or it's been decided. `403` for their own project or a stage they can't decide.
+- **`POST /api/review/submissions/{id}/claim`** → `200 Claim`. Claims it, or renews their claim, for 30 minutes. During an offer round this accepts the signed-in reviewer’s own active offer. An assistant trying to accept it gets `403`. Other attempts return `409`, including during handoffs. `409` if someone else holds it ("Ana is reviewing this right now (until 14:05 UTC).") or it's been decided. `403` for their own project or a stage they can't decide.
 - **`DELETE /api/review/submissions/{id}/claim`** → `204`. Lets go of their claim; admins can clear anyone's.
 - **`POST /api/review/submissions/{id}/skip`** → `204`. Lets go, and Next won't give it to them for 3 hours.
 
 Claims are advisory but enforced at decision time: nobody can decide a ship someone else holds. Deciding drops the claim. Opening the review page doesn't claim.
+
+### New ship alerts
+
+New ships held for the reviewers waiting for one, one at a time (`backend/api/offers.go`; [REVIEW_FLOW.md](REVIEW_FLOW.md#working-through-a-queue) has the rules). The queue and ship page show `offered: true` on a live hold. Next skips a reserved ship throughout the round, including handoffs. Reviewers with an active claim receive no new offers until the claim ends. These four routes are for the review page only. Assistant tools cannot accept, release, skip or decide a reserved ship.
+
+- **`GET /api/review/notify`** → `200 Notify`. With `?wait=25&since={token}` it holds the request until something has changed since the answer that came with that token, or that many seconds (25 at most) have passed, and then answers the same way. The review page asks like that in a loop while alerts are on: asking is what makes a reviewer someone to offer ships to, and they stop being one 15 seconds after the last answer.
+- **`PUT /api/review/notify`** `{"stages": ["review", "hardware"], "dm": false}` → `200 Notify`. On for those queues, off with none. `403` for a queue whose first reviews they can't decide (software and hardware are separate permissions), `422` for any other stage.
+- **`POST /api/review/offers/{id}/accept`** → `200 {submission_id}`: the ship is theirs for 30 minutes. A repeat accept returns the same ship while that claim is still live. `403` if their permission for that queue's first reviews was revoked, `409` if the offer ended or the reviewer is busy, `404` for someone else's offer.
+- **`POST /api/review/offers/{id}/pass`** → `204`. The ship goes to the next reviewer waiting at once, and counts as a skip. `409` and `404` as above.
+
+```ts
+interface Notify {
+  stages: ('review' | 'hardware')[]; // the queues they're told about; none is off
+  dm: boolean;       // a Slack DM with each offer too
+  can_dm: boolean;   // Slack is set up and they have a Slack ID
+  lapsed: boolean;   // it turned itself off after two offers ran out
+  reviewing: boolean; // an active claim pauses new offers
+  offer: {
+    id: number; submission_id: number; project_name: string;
+    stage: 'review' | 'hardware';
+    category: string | null; repo_language: string | null;
+    new_seconds: number;
+    expires_at: string;
+    seconds_left: number; // by the server's clock, for the countdown
+  } | null;
+  open: number;          // ships in those queues they could take now; while there are any, nothing is offered
+  offer_seconds: number; // how long an offer lasts
+  token: string;         // changes when anything above does; send it back as ?since=
+}
+```
 
 ### `GET /api/review/submissions/{id}`
 

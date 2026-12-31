@@ -8,8 +8,8 @@ where projects.user_id = $1
 order by submissions.id desc;
 
 -- name: CreateSubmission :one
-insert into submissions (project_id, hackatime_projects, hackatime_seconds, new_seconds, notes_for_reviewers, changes, journal, journal_repo, journal_commit)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+insert into submissions (project_id, hackatime_projects, hackatime_seconds, new_seconds, notes_for_reviewers, changes, journal, journal_repo, journal_commit, offering)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)
 returning *;
 
 -- name: UpdateSubmissionTime :one

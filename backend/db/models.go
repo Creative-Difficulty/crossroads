@@ -269,6 +269,73 @@ func AllProjectDmKindValues() []ProjectDmKind {
 	}
 }
 
+type ReviewOfferState string
+
+const (
+	ReviewOfferStateOffered   ReviewOfferState = "offered"
+	ReviewOfferStateAccepted  ReviewOfferState = "accepted"
+	ReviewOfferStatePassed    ReviewOfferState = "passed"
+	ReviewOfferStateMissed    ReviewOfferState = "missed"
+	ReviewOfferStateWithdrawn ReviewOfferState = "withdrawn"
+)
+
+func (e *ReviewOfferState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ReviewOfferState(s)
+	case string:
+		*e = ReviewOfferState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ReviewOfferState: %T", src)
+	}
+	return nil
+}
+
+type NullReviewOfferState struct {
+	ReviewOfferState ReviewOfferState
+	Valid            bool // Valid is true if ReviewOfferState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullReviewOfferState) Scan(value interface{}) error {
+	if value == nil {
+		ns.ReviewOfferState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ReviewOfferState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullReviewOfferState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ReviewOfferState), nil
+}
+
+func (e ReviewOfferState) Valid() bool {
+	switch e {
+	case ReviewOfferStateOffered,
+		ReviewOfferStateAccepted,
+		ReviewOfferStatePassed,
+		ReviewOfferStateMissed,
+		ReviewOfferStateWithdrawn:
+		return true
+	}
+	return false
+}
+
+func AllReviewOfferStateValues() []ReviewOfferState {
+	return []ReviewOfferState{
+		ReviewOfferStateOffered,
+		ReviewOfferStateAccepted,
+		ReviewOfferStatePassed,
+		ReviewOfferStateMissed,
+		ReviewOfferStateWithdrawn,
+	}
+}
+
 type ShipEventKind string
 
 const (
@@ -1174,6 +1241,16 @@ type ReviewLeaderPost struct {
 	PostedAt  *time.Time
 }
 
+type ReviewOffer struct {
+	ID           int64
+	SubmissionID int64
+	UserID       int64
+	State        ReviewOfferState
+	OfferedAt    time.Time
+	ExpiresAt    time.Time
+	EndedAt      *time.Time
+}
+
 type ReviewPay struct {
 	ShipEventID   int64
 	ReviewerID    int64
@@ -1224,6 +1301,16 @@ type ReviewSkip struct {
 	UserID       int64
 	SubmissionID int64
 	SkippedAt    time.Time
+}
+
+type ReviewWaiter struct {
+	UserID       int64
+	Stages       []string
+	Dm           bool
+	WaitingSince time.Time
+	SeenAt       time.Time
+	Misses       int32
+	Lapsed       bool
 }
 
 type ReviewerPayProfile struct {
@@ -1425,6 +1512,7 @@ type Submission struct {
 	ReturnedTo         *int64
 	Changes            *string
 	CountedAt          time.Time
+	Offering           bool
 	Journal            bool
 	JournalRepo        *string
 	JournalCommit      *string

@@ -96,7 +96,8 @@ select
     exists (
         select 1 from submissions earlier
         where earlier.project_id = submissions.project_id and earlier.id < submissions.id and earlier.status = 'approved'
-    ) as reship
+    ) as reship,
+    (submissions.status = 'pending' and submissions.offering)::boolean as on_offer
 from submissions
 join projects on projects.id = submissions.project_id
 join users on users.id = projects.user_id
@@ -138,6 +139,8 @@ where submissions.id = (
     select s.id from submissions s
     join projects p on p.id = s.project_id
     where s.status = sqlc.arg(status)
+        -- Keep the reservation through the first tick and between offers.
+        and not (s.status = 'pending' and s.offering)
         and p.user_id <> sqlc.arg(user_id)
         and case when p.hardware then sqlc.arg(can_hardware)::boolean else sqlc.arg(can_software)::boolean end
         and (s.claimed_by is null or s.claimed_by = sqlc.arg(user_id) or s.claim_expires_at <= now())
@@ -175,6 +178,7 @@ returning *;
 update submissions set claimed_by = sqlc.arg(user_id), claim_expires_at = now() + interval '30 minutes'
 where id = sqlc.arg(id)
     and status in ('pending', 'fraud_check', 'awaiting_hq')
+    and not (status = 'pending' and offering)
     and (claimed_by is null or claimed_by = sqlc.arg(user_id) or claim_expires_at <= now())
 returning *;
 

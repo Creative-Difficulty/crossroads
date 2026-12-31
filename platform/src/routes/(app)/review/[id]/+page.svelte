@@ -601,7 +601,10 @@
 			</a>
 			<span class="where muted">Ship #{id}</span>
 			<span class="claim">
-				{#if stage && mine}
+				{#if stage && mine && d.claim.offered}
+					Held for you until {time(d.claim.expires_at)}
+					<button class="link-btn" data-track="claim" onclick={claim}>Review it</button>
+				{:else if stage && mine}
 					Yours until {time(d.claim.expires_at)}
 					<button class="link-btn" data-track="claim.renew" onclick={claim}>Renew</button>
 				{:else if stage && d.claim}
