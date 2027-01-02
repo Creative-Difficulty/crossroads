@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/scherepi/crossroads-backend/auth"
 	"github.com/scherepi/crossroads-backend/db"
 )
 
@@ -218,7 +219,8 @@ func TestJournalMd(t *testing.T) {
 	}
 	read := func(sha string) (status int, text string, header http.Header) {
 		rec := httptest.NewRecorder()
-		e.router.ServeHTTP(rec, httptest.NewRequest("GET", "/api/journal-md/"+sha, nil))
+		req := httptest.NewRequest("GET", "/api/journal-md/"+sha, nil)
+		e.router.ServeHTTP(rec, req.WithContext(auth.WithUser(req.Context(), reviewer)))
 		return rec.Code, rec.Body.String(), rec.Header()
 	}
 	const forGood = "public, max-age=31536000, immutable"
@@ -250,11 +252,19 @@ func TestJournalMd(t *testing.T) {
 		t.Errorf("the project: %+v", p)
 	}
 
-	// The first ship: nothing before it to compare with. Read without signing in.
+	// The first ship: nothing before it to compare with. Only reviewers can read it.
 	firstID := e.ship(t, user, id).ID
 	first := pinned(firstID)
 	if first.Repo != "https://github.com/dev-example/journal-board" || len(first.Commit) != 40 || first.Last != nil {
 		t.Fatalf("first ship: %+v", first)
+	}
+	for _, file := range []string{first.Commit, first.Commit + "/html"} {
+		if status := e.call(t, nil, "GET", "/api/journal-md/"+file, nil, nil); status != http.StatusUnauthorized {
+			t.Errorf("reading %s signed out: got %d, want 401", file, status)
+		}
+		if status := e.call(t, user, "GET", "/api/journal-md/"+file, nil, nil); status != http.StatusForbidden {
+			t.Errorf("reading %s as a maker: got %d, want 403", file, status)
+		}
 	}
 	status, old, header := read(first.Commit)
 	if status != http.StatusOK || !strings.Contains(old, "Total time spent") || header.Get("Cache-Control") != forGood {

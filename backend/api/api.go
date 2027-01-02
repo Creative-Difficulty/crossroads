@@ -106,10 +106,11 @@ func (a *API) Routes() chi.Router {
 	r := chi.NewRouter()
 	// The landing page asks who's riding its trains before anyone signs in.
 	r.Get("/riders", a.listRiders)
-	// A JOURNAL.md at a commit a ship pinned, from a public repo: cached by
-	// Cloudflare, so it's the same for everyone (journalmd.go).
-	r.Get("/journal-md/{sha}", a.getJournalMd)
-	r.Get("/journal-md/{sha}/html", a.getJournalMd)
+	// A JOURNAL.md at a commit a ship pinned (journalmd.go). For reviewers, so
+	// nobody else can use up our GitHub rate limit by asking over and over.
+	reviewers := auth.RequireRole(db.UserRoleReviewer, db.UserRoleAdmin)
+	r.With(reviewers).Get("/journal-md/{sha}", a.getJournalMd)
+	r.With(reviewers).Get("/journal-md/{sha}/html", a.getJournalMd)
 	// Sidekick signs its requests with a shared secret instead of a session.
 	if a.SidekickSecret != "" {
 		r.Post("/sidekick", a.sidekick)

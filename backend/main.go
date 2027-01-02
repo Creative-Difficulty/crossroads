@@ -185,8 +185,10 @@ func main() {
 		if !strings.HasPrefix(publicURL, "https://") || endpoint == "" {
 			log.Fatal("R2_BUCKET is set, so R2_PUBLIC_URL has to be its public https address, and AWS_ENDPOINT_URL_S3 its S3 API's")
 		}
+		// WhenRequired: the SDK's default sends the checksum after the body, in
+		// a streaming format Cloudflare's docs say R2 doesn't support.
 		uploadStore.Bucket = &uploads.Bucket{Name: bucket, PublicURL: publicURL, Client: s3.New(s3.Options{
-			Region: "auto", BaseEndpoint: &endpoint, RequestChecksumCalculation: aws.RequestChecksumCalculationWhenSupported,
+			Region: "auto", BaseEndpoint: &endpoint, RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 			Credentials: credentials.NewStaticCredentialsProvider(os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY"), ""),
 		})}
 	} else if !devMode {

@@ -108,8 +108,9 @@ func journalProblem(repo string, err error) (int, string) {
 // name in the repo in X-Journal-Path), at a commit a JOURNAL.md mode
 // submission pinned. GET /api/journal-md/{sha}/html is the same file as
 // GitHub renders it, which the review page sanitises again and shows. Both are
-// read from the repo on GitHub, which is public, so anyone can ask; a commit
-// no submission pinned is 404 without asking GitHub. A commit never changes,
+// read from the repo on GitHub, on our rate limit, so only reviewers can ask; a
+// commit no submission pinned is 404 without asking GitHub. The repo is public,
+// so it's fine for Cloudflare to answer anyone from its cache. A commit never changes,
 // so the answer is sent to be cached for a year; errors aren't.
 func (a *API) getJournalMd(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

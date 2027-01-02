@@ -341,6 +341,7 @@ func TestWhoIsNotOfferedAShip(t *testing.T) {
 	// A hardware ship does go to whoever waits on hardware.
 	body := projectNamed("board", "ht-board")
 	body["hardware"] = true
+	body["journal_mode"] = "hackatime"
 	delete(body, "category")
 	owner := e.newUser(t, "UOWNER")
 	board := e.submitHours(t, owner, "UOWNER", e.createProject(t, owner, body), "ht-board", 3600)
@@ -589,6 +590,7 @@ func TestOffersFollowSoftwareAndHardwareReviewers(t *testing.T) {
 
 	body := projectNamed("board", "ht-board")
 	body["hardware"] = true
+	body["journal_mode"] = "hackatime"
 	delete(body, "category")
 	owner := e.newUser(t, "UOWNER")
 	board := e.submitHours(t, owner, "UOWNER", e.createProject(t, owner, body), "ht-board", 3600)
